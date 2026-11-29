@@ -2144,7 +2144,9 @@ impl Game {
                         mine
                     };
                     for (o, list) in mine {
-                        if self.st.borrow().tree.contains(o) {
+                        // Only objects with scripts get an entry: an entry, even an empty one,
+                        // makes a collider speak for itself instead of for its parent.
+                        if !list.is_empty() && self.st.borrow().tree.contains(o) {
                             self.scripts.entry(o).or_default().extend(list);
                         }
                     }

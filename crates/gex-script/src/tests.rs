@@ -666,6 +666,28 @@ fn tutorial_one_works() {
     assert!(errs.is_empty(), "{:?}", errs);
 }
 
+/// A SPAWNed object's unscripted collider speaks for the object, as a loaded one's does.
+#[test]
+fn spawned_colliders_speak_for_their_object() {
+    let blueprint = r#"(root: (name: "Main", kind: Some(Object2D), scripts: ["res://main.jlb"], children: [
+        (name: "Player", kind: Some(Sprite2D), props: {"width": Num(40.0), "height": Num(40.0)},
+            scripts: ["res://player.jlb"], children: [(name: "Collider2D", kind: Some(Collider2D), props: {"width": Num(40.0), "height": Num(40.0)})]),
+    ]))"#;
+    let coin = r#"(root: (name: "Coin", kind: Some(Sprite2D), children: [(name: "Collider2D", kind: Some(Collider2D))]))"#;
+    let player = "DEF on_collide_start(other) {\n\tPRINT(\"hit \" + NAME_OF(other))\n\tDESTROY(other)\n}\n";
+    let main = "DEF on_create() {\n\tSPAWN(\"res://coin.jblueprint\", 5, 5)\n}\n";
+    let p = project("spawned_collider", &[("main.jblueprint", blueprint), ("coin.jblueprint", coin), ("player.jlb", player), ("main.jlb", main)]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    for _ in 0..5 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let t = g.tree();
+    assert!(t.walk().into_iter().all(|i| t.objects[i].name != "Coin"), "the whole coin is gone, not just its collider");
+    drop(t);
+    let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    assert!(logs.iter().any(|l| l == "hit Coin"), "{:?}", logs);
+}
+
 /// Scripts from docs/TUTORIAL-2-ADVANCED.md: a chasing enemy, sprite animation, a condition event.
 #[test]
 fn tutorial_two_snippets_work() {
