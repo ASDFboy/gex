@@ -10,6 +10,8 @@ gex-core.workspace = true
 gex-assets.workspace = true
 egui-wgpu.workspace = true
 bytemuck.workspace = true
+# Big pictures kept BC7-compressed in video memory (pure Rust, MIT/Apache).
+texture-compressor = "0.2"
 # Label2D text drawn into textures (free, MIT/Apache): the fonts egui ships, and a rasterizer.
 
 [dev-dependencies]

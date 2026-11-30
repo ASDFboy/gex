@@ -1358,6 +1358,9 @@ pub struct PlayerApp {
     vfs: gex_assets::Vfs,
     list: gex_core::render::RenderList,
     renderer: Option<gex_render::Renderer>,
+    /// Slow frames, written down (see hitch.rs), and the game step that arrived this frame.
+    hitch: crate::hitch::HitchLog,
+    step: Option<gex_script::world::FrameStats>,
     tex: Option<egui::TextureId>,
     last: std::time::Instant,
     ended: bool,
@@ -1391,7 +1394,7 @@ impl PlayerApp {
         let mut list = gex_core::render::extract(&tree);
         list.graphics = project.config.graphics.clone();
         list.display = project.config.display.clone();
-        Ok(PlayerApp { handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: std::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, last_real_full: None, pending_full: None, report_full: None })
+        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: std::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, last_real_full: None, pending_full: None, report_full: None })
     }
 }
 
@@ -1469,8 +1472,9 @@ impl eframe::App for PlayerApp {
         let ctx = ui.ctx().clone();
         for m in self.handle.poll() {
             match m {
-                gex_script::thread::FromGame::Frame { list, logs, .. } => {
+                gex_script::thread::FromGame::Frame { list, logs, stats, .. } => {
                     self.list = list;
+                    self.step = Some(stats);
                     print_logs(logs);
                 }
                 gex_script::thread::FromGame::Stopped { logs } => {
@@ -1572,6 +1576,11 @@ impl eframe::App for PlayerApp {
             for p in probs {
                 eprintln!("ERROR: {}", p);
             }
+            if self.hitch.wants_gpu() {
+                self.hitch.set_gpu(&rs.adapter.get_info());
+            }
+            let focused = ctx.input(|i| i.focused);
+            self.hitch.frame(self.step.take().as_ref(), self.renderer.as_ref().map(|r| &r.stats), "", focused);
             let design = gex_core::glam::Vec2::new(design[0] as f32, design[1] as f32);
             let (map, scale) = viewport::ui_mapping(&self.list.display, design, view);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));

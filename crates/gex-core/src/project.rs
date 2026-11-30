@@ -43,11 +43,18 @@ pub struct ProjectConfig {
     pub vsync: Option<bool>,
     /// A .png for the window and the exported program's icon.
     pub icon: String,
+    /// Which version of the file this is (see migrate): 0 for files from before 0.5.6, which
+    /// wrote down every setting, defaults too.
+    #[serde(default)]
+    pub format: u32,
 }
+
+/// The project file's current version.
+pub const PROJECT_FORMAT: u32 = 1;
 
 impl Default for ProjectConfig {
     fn default() -> Self {
-        ProjectConfig { name: "New Game".into(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new() }
+        ProjectConfig { name: "New Game".into(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), format: PROJECT_FORMAT }
     }
 }
 
@@ -78,6 +85,21 @@ impl ProjectConfig {
         if let Some(v) = self.vsync.take() {
             self.display.vsync = v;
         }
+        // Files from before 0.5.6 wrote every setting down, defaults too, so the old blurry
+        // defaults stuck to every project: those become the new ones (nobody chose them).
+        if self.format < 1 {
+            let g = &mut self.graphics;
+            if g.antialiasing == "fxaa" {
+                g.antialiasing = "off".into();
+            }
+            if g.sprite_filter == "pixel" {
+                g.sprite_filter = "sharp".into();
+            }
+            if self.display.scale_filter == "smooth" {
+                self.display.scale_filter = "pixel".into();
+            }
+        }
+        self.format = PROJECT_FORMAT;
     }
 }
 
@@ -248,5 +270,30 @@ mod tests {
         assert!(!saved.contains("window_size") && saved.contains("display"), "{}", saved);
         let again: ProjectConfig = ron::from_str(&saved).unwrap();
         assert_eq!(again.display, c.display);
+    }
+
+    #[test]
+    fn only_chosen_settings_are_written_and_old_defaults_update() {
+        // A file from before 0.5.6: every setting written, the old blurry defaults among them.
+        let old = r#"(name: "Old", main_blueprint: "res://m.jblueprint", display: (width: 640, height: 360, scale_filter: "smooth", vsync: false), graphics: (antialiasing: "fxaa", sprite_filter: "pixel", bloom: false))"#;
+        let mut c: ProjectConfig = ron::from_str(old).unwrap();
+        c.migrate();
+        assert_eq!((c.graphics.antialiasing.as_str(), c.graphics.sprite_filter.as_str(), c.display.scale_filter.as_str()), ("off", "sharp", "pixel"));
+        assert!(!c.graphics.bloom && !c.display.vsync, "real choices stay");
+        let saved = ron::ser::to_string(&c).unwrap();
+        for gone in ["antialiasing", "sprite_filter", "scale_filter", "anisotropy", "gravity_2d", "fullscreen"] {
+            assert!(!saved.contains(gone), "{} is a default: {}", gone, saved);
+        }
+        for kept in ["width:640", "height:360", "bloom:false", "vsync:false", "format:1"] {
+            assert!(saved.replace(' ', "").contains(kept), "{}: {}", kept, saved);
+        }
+        // Read back (no more migrating): the same.
+        let mut again: ProjectConfig = ron::from_str(&saved).unwrap();
+        again.migrate();
+        assert_eq!((again.display, again.graphics), (c.display.clone(), c.graphics.clone()));
+        // A newer file asking for the old look keeps it.
+        let mut chosen: ProjectConfig = ron::from_str(r#"(format: 1, graphics: (antialiasing: "fxaa"))"#).unwrap();
+        chosen.migrate();
+        assert_eq!(chosen.graphics.antialiasing, "fxaa");
     }
 }

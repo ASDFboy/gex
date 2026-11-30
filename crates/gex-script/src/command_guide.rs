@@ -269,6 +269,9 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
      "Gets pictures ready in the background, so they show without a pause the first time they're drawn: PRELOAD(file, file...), a table of files, or a folder (every picture in it, and in its folders).\n\n\
       Pictures are always loaded in the background (one that isn't ready yet isn't drawn for a moment, instead of the game stopping while it loads); PRELOAD starts them early, after whatever is being drawn now. Every picture in the project is got ready by itself when the game starts (as many as fit in about 768 MB), so PRELOAD is for pictures from mounts, and for big games: preload what the next screen needs while this one shows.",
      "DEF on_create() {\n\tPRELOAD(\"res://assets/cards\")\n}"),
+    ("LOADING_PROGRESS", "Drawing",
+     "How much of the pictures being got ready is ready, from 0 to 1 (1 when nothing is loading): every picture in the project starts loading when the game starts, along with PRELOADs. A loading screen can wait for 1 instead of a fixed time, so the next screen shows with nothing popping in. Without a window (tests) it's always 1.",
+     "DEF on_step(dt) {\n\tIF LOADING_PROGRESS() >= 1 {\n\t\tCHANGE_BLUEPRINT(\"res://blueprints/menu.jblueprint\")\n\t}\n}"),
     ("IMAGE_SIZE", "Drawing",
      "A picture's size in pixels: [w:, h:], or NULL when it can't be read. Read once per file and remembered.",
      "s = IMAGE_SIZE(\"res://cards.png\")\nPRINT(s.w + \" x \" + s.h)"),

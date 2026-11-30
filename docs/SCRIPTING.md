@@ -256,6 +256,7 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 | `DRAW_IMAGE(file, x, y, w, h, [options])` | draws an image this frame |
 | `DRAW_SPRITE(file, x, y, [options])` | draws a picture at its own size, like GameMaker's `draw_sprite_ext`: `frame`/`hframes`/`vframes` or `region: [x, y, w, h]`, `w`, `h`, `scale`, `scale_x`, `scale_y`, `rotation`, `pivot_x`, `pivot_y`, `color`, `alpha`, `layer`, `blend`, `flip_h`, `flip_v`, `brightness`, `hue`, `saturation`, `invert`, `shader`, `values`, `filter`, `lit` |
 | `PRELOAD(files...)` | gets pictures ready in the background (files, a table of them, or a folder) so they show without a pause the first time |
+| `LOADING_PROGRESS()` | 0 to 1: how much of the pictures being got ready is ready (1 when nothing's loading). A loading screen can wait for 1: `IF LOADING_PROGRESS() >= 1 { CHANGE_BLUEPRINT("res://menu.jblueprint") }` |
 | `IMAGE_SIZE(file)` | a picture's size: `[w:, h:]` |
 | `TEXT_SIZE(text, size, font, wrap)` | how big text is drawn: `[w:, h:]` |
 | `CLEAR_CANVAS(canvas, color)` | empties a Canvas2D or surface |

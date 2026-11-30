@@ -18,6 +18,15 @@ pub enum Src {
     Bytes(Vec<u8>),
 }
 
+/// Big pictures kept BC7-compressed in video memory: a quarter of the memory, and almost no
+/// visible change. Compressing takes a while, so it's done once and kept in a cache.
+pub struct Compress {
+    /// The cache folder.
+    pub dir: PathBuf,
+    /// Pictures with fewer pixels stay as they are (they hardly take any memory).
+    pub min_pixels: u32,
+}
+
 pub struct Job {
     pub key: (String, bool),
     pub path: String,
@@ -28,6 +37,8 @@ pub struct Job {
     pub generation: u64,
     /// Needed for this frame (not a preload).
     pub urgent: bool,
+    /// Compress it (when it's big and comes from a file).
+    pub compress: Option<Arc<Compress>>,
 }
 
 /// A decoded picture: its size and its mip levels (largest first).
@@ -35,6 +46,10 @@ pub struct Decoded {
     pub w: u32,
     pub h: u32,
     pub levels: Vec<Vec<u8>>,
+    /// The levels are BC7 blocks of a picture padded out to whole 4×4 blocks (`padded`: its
+    /// size then; the picture is the top-left w×h of it).
+    pub bc7: bool,
+    pub padded: [u32; 2],
 }
 
 pub struct Done {
@@ -48,6 +63,9 @@ pub struct Done {
 
 struct Queue {
     jobs: Mutex<VecDeque<Job>>,
+    /// Pictures needed at once that were shown uncompressed: compressed into the cache when
+    /// there's nothing else to do, for next time.
+    later: Mutex<Vec<(PathBuf, String, bool, Arc<Compress>)>>,
     ready: Condvar,
     /// Bytes decoded and not uploaded yet.
     backlog: AtomicUsize,
@@ -60,7 +78,7 @@ pub struct Loader {
 
 impl Loader {
     pub fn new() -> Loader {
-        let queue = Arc::new(Queue { jobs: Mutex::new(VecDeque::new()), ready: Condvar::new(), backlog: AtomicUsize::new(0) });
+        let queue = Arc::new(Queue { jobs: Mutex::new(VecDeque::new()), later: Mutex::new(Vec::new()), ready: Condvar::new(), backlog: AtomicUsize::new(0) });
         let (tx, done) = channel::<Done>();
         // Leave a core for the game and one for drawing.
         let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).saturating_sub(2).clamp(1, 6);
@@ -122,17 +140,46 @@ fn work(q: Arc<Queue>, tx: Sender<Done>) {
                 // Preloads wait while plenty is decoded already (so they don't pile up in memory).
                 let full = q.backlog.load(Ordering::Relaxed) >= BACKLOG;
                 if jobs.front().is_some_and(|j| j.urgent || !full) {
-                    break jobs.pop_front().unwrap();
+                    break Some(jobs.pop_front().unwrap());
+                }
+                if jobs.is_empty() && !full {
+                    if let Some(l) = q.later.lock().unwrap().pop() {
+                        drop(jobs);
+                        cache_later(l);
+                        jobs = q.jobs.lock().unwrap();
+                        continue;
+                    }
                 }
                 jobs = if full { q.ready.wait_timeout(jobs, std::time::Duration::from_millis(20)).unwrap().0 } else { q.ready.wait(jobs).unwrap() };
             }
         };
+        let Some(job) = job else { continue };
         let result = (|| -> Result<Decoded, String> {
+            let file = match &job.src {
+                Src::File(p) => Some(p.clone()),
+                Src::Bytes(_) => None,
+            };
+            let compress = job.compress.as_ref().zip(file.as_ref());
+            if let Some((c, f)) = compress {
+                if let Some(d) = cache_read(c, f, job.mips) {
+                    return Ok(d);
+                }
+            }
             let bytes = match job.src {
                 Src::File(p) => std::fs::read(&p).map_err(|e| format!("{}: {}", job.path, e))?,
                 Src::Bytes(b) => b,
             };
             let img = gex_assets::decode_image(&job.path, &bytes)?;
+            if let Some((c, f)) = compress.filter(|(c, _)| img.width as u64 * img.height as u64 >= c.min_pixels as u64) {
+                if job.urgent {
+                    // On screen now: shown as it is, compressed for next time.
+                    q.later.lock().unwrap().push((f.clone(), job.path.clone(), job.mips, c.clone()));
+                } else {
+                    let d = bc7(img.width, img.height, img.pixels, job.mips);
+                    cache_write(c, f, &d, job.mips);
+                    return Ok(d);
+                }
+            }
             Ok(decoded(img.width, img.height, img.pixels, job.mips))
         })();
         let bytes = result.as_ref().map(|d| d.levels.iter().map(|l| l.len()).sum()).unwrap_or(0);
@@ -155,7 +202,123 @@ pub fn decoded(w: u32, h: u32, rgba: Vec<u8>, mips: bool) -> Decoded {
             ch = nh;
         }
     }
-    Decoded { w, h, levels }
+    Decoded { w, h, levels, bc7: false, padded: [w, h] }
+}
+
+/// A picture as BC7 blocks: padded out to whole 4×4 blocks by repeating its edges (so filtering
+/// at the edge looks the same), with its mip levels.
+pub fn bc7(w: u32, h: u32, rgba: Vec<u8>, mips: bool) -> Decoded {
+    use texture_compressor::{encode, Effort, Format, ImageView, Settings};
+    let (pw, ph) = (w.div_ceil(4) * 4, h.div_ceil(4) * 4);
+    let mut padded = rgba;
+    if (pw, ph) != (w, h) {
+        let mut p = vec![0u8; pw as usize * ph as usize * 4];
+        for y in 0..ph as usize {
+            let sy = y.min(h as usize - 1);
+            let src = &padded[sy * w as usize * 4..(sy + 1) * w as usize * 4];
+            let dst = &mut p[y * pw as usize * 4..(y + 1) * pw as usize * 4];
+            dst[..src.len()].copy_from_slice(src);
+            let last = [src[src.len() - 4], src[src.len() - 3], src[src.len() - 2], src[src.len() - 1]];
+            for x in w as usize..pw as usize {
+                dst[x * 4..x * 4 + 4].copy_from_slice(&last);
+            }
+        }
+        padded = p;
+    }
+    let raw = decoded(pw, ph, padded, mips);
+    let settings = Settings::new(Format::Bc7, Effort::Fast);
+    let levels = raw
+        .levels
+        .iter()
+        .enumerate()
+        .map(|(l, px)| {
+            let (lw, lh) = ((pw >> l).max(1), (ph >> l).max(1));
+            ImageView::rgba8(px, lw, lh, lw as usize * 4).ok().and_then(|v| encode(v, &settings).ok()).unwrap_or_else(|| vec![0; lw.div_ceil(4) as usize * lh.div_ceil(4) as usize * 16])
+        })
+        .collect();
+    Decoded { w, h, levels, bc7: true, padded: [pw, ph] }
+}
+
+// ---------------------------------------------------------------- the compressed-picture cache
+
+/// Bump when what's written changes (older files are then made again).
+const CACHE_MAGIC: &[u8; 8] = b"GEXBC7\x00\x01";
+
+/// A cache file's name: a hash of the picture's full path (the same picture always has one).
+fn cache_file(c: &Compress, file: &std::path::Path, mips: bool) -> PathBuf {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in file.to_string_lossy().as_bytes() {
+        h = (h ^ *b as u64).wrapping_mul(0x100000001b3);
+    }
+    c.dir.join(format!("{:016x}{}.bc7", h, if mips { "m" } else { "" }))
+}
+
+/// What the cache file says about the picture it was made from: its size and when it changed.
+fn stamp(file: &std::path::Path) -> Option<(u64, u64)> {
+    let m = std::fs::metadata(file).ok()?;
+    let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos() as u64;
+    Some((m.len(), t))
+}
+
+fn cache_read(c: &Compress, file: &std::path::Path, mips: bool) -> Option<Decoded> {
+    let (len, time) = stamp(file)?;
+    let b = std::fs::read(cache_file(c, file, mips)).ok()?;
+    let mut at = 0usize;
+    let mut take = |n: usize| -> Option<&[u8]> {
+        let s = b.get(at..at + n)?;
+        at += n;
+        Some(s)
+    };
+    let u64_ = |s: &[u8]| u64::from_le_bytes(s.try_into().unwrap());
+    let u32_ = |s: &[u8]| u32::from_le_bytes(s.try_into().unwrap());
+    if take(8)? != CACHE_MAGIC || u64_(take(8)?) != len || u64_(take(8)?) != time {
+        return None;
+    }
+    let (w, h, pw, ph, n) = (u32_(take(4)?), u32_(take(4)?), u32_(take(4)?), u32_(take(4)?), u32_(take(4)?) as usize);
+    if pw != w.div_ceil(4) * 4 || ph != h.div_ceil(4) * 4 || n == 0 || n > 16 {
+        return None;
+    }
+    let mut levels = Vec::with_capacity(n);
+    for l in 0..n {
+        let want = ((pw >> l).max(1).div_ceil(4) * (ph >> l).max(1).div_ceil(4) * 16) as usize;
+        if u32_(take(4)?) as usize != want {
+            return None;
+        }
+        levels.push(take(want)?.to_vec());
+    }
+    Some(Decoded { w, h, levels, bc7: true, padded: [pw, ph] })
+}
+
+fn cache_write(c: &Compress, file: &std::path::Path, d: &Decoded, mips: bool) {
+    let Some((len, time)) = stamp(file) else { return };
+    let mut b = Vec::with_capacity(48 + d.levels.iter().map(|l| l.len() + 4).sum::<usize>());
+    b.extend_from_slice(CACHE_MAGIC);
+    b.extend_from_slice(&len.to_le_bytes());
+    b.extend_from_slice(&time.to_le_bytes());
+    for v in [d.w, d.h, d.padded[0], d.padded[1], d.levels.len() as u32] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    for l in &d.levels {
+        b.extend_from_slice(&(l.len() as u32).to_le_bytes());
+        b.extend_from_slice(l);
+    }
+    let path = cache_file(c, file, mips);
+    let _ = std::fs::create_dir_all(&c.dir);
+    // Written beside it first, so a half-written file is never read.
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    if std::fs::write(&tmp, &b).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// Compresses a picture into the cache (for one that was shown uncompressed).
+fn cache_later((file, path, mips, c): (PathBuf, String, bool, Arc<Compress>)) {
+    if cache_read(&c, &file, mips).is_some() {
+        return;
+    }
+    let Ok(bytes) = std::fs::read(&file) else { return };
+    let Ok(img) = gex_assets::decode_image(&path, &bytes) else { return };
+    cache_write(&c, &file, &bc7(img.width, img.height, img.pixels, mips), mips);
 }
 
 /// Halves an RGBA image (box filter).
@@ -169,10 +332,60 @@ pub fn half(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
         let o = &mut out[y * nw as usize * 4..(y + 1) * nw as usize * 4];
         for x in 0..nw as usize {
             let (x0, x1) = ((x * 2).min(w - 1) * 4, (x * 2 + 1).min(w - 1) * 4);
-            for c in 0..4 {
-                o[x * 4 + c] = ((r0[x0 + c] as u32 + r0[x1 + c] as u32 + r1[x0 + c] as u32 + r1[x1 + c] as u32) / 4) as u8;
+            let p = [&r0[x0..x0 + 4], &r0[x1..x1 + 4], &r1[x0..x0 + 4], &r1[x1..x1 + 4]];
+            let a: u32 = p.iter().map(|q| q[3] as u32).sum();
+            o[x * 4 + 3] = (a / 4) as u8;
+            for c in 0..3 {
+                // Weighted by alpha: see-through pixels' colors (often black) don't darken the
+                // edges of a shrunk picture.
+                o[x * 4 + c] = if a == 0 {
+                    ((p[0][c] as u32 + p[1][c] as u32 + p[2][c] as u32 + p[3][c] as u32) / 4) as u8
+                } else {
+                    ((p.iter().map(|q| q[c] as u32 * q[3] as u32).sum::<u32>() + a / 2) / a) as u8
+                };
             }
         }
     }
     (nw, nh, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compressed_pictures_pad_to_blocks_and_come_back_from_the_cache() {
+        let (w, h) = (37u32, 22u32);
+        let px: Vec<u8> = (0..w * h).flat_map(|i| [(i % 251) as u8, (i * 7 % 256) as u8, 90, if i % 5 == 0 { 0 } else { 255 }]).collect();
+        let d = bc7(w, h, px.clone(), true);
+        assert_eq!((d.w, d.h, d.padded), (37, 22, [40, 24]));
+        assert_eq!(d.levels.len(), 6, "40×24 down to 1×1");
+        for (l, data) in d.levels.iter().enumerate() {
+            let (lw, lh) = ((40u32 >> l).max(1), (24u32 >> l).max(1));
+            assert_eq!(data.len(), (lw.div_ceil(4) * lh.div_ceil(4) * 16) as usize, "level {}", l);
+        }
+        let dir = std::env::temp_dir().join(format!("gex-bc7-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("p.png");
+        std::fs::write(&file, b"stand-in").unwrap();
+        let c = Compress { dir: dir.join("cache"), min_pixels: 0 };
+        assert!(cache_read(&c, &file, true).is_none());
+        cache_write(&c, &file, &d, true);
+        let back = cache_read(&c, &file, true).expect("cached");
+        assert_eq!((back.w, back.h, back.padded, back.bc7), (37, 22, [40, 24], true));
+        assert_eq!(back.levels, d.levels);
+        assert!(cache_read(&c, &file, false).is_none(), "without mips is another file");
+        // The picture changed: the cached copy is old.
+        std::fs::write(&file, b"changed!!").unwrap();
+        assert!(cache_read(&c, &file, true).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shrinking_weights_colors_by_alpha() {
+        // A red pixel beside see-through black ones: the half-size pixel is red, not dark red.
+        let px = [255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let (_, _, out) = half(2, 2, &px);
+        assert_eq!(&out[..4], &[255, 0, 0, 63]);
+    }
 }

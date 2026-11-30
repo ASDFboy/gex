@@ -27,7 +27,7 @@ pub trait SettingValue: Sized {
     const KIND: &'static str;
     fn to_variant(&self) -> Variant;
     fn from_variant(v: &Variant) -> Option<Self>;
-    fn clamp_to(self, _min: f64, _max: f64) -> Self {
+    fn clamp_setting(self, _min: f64, _max: f64) -> Self {
         self
     }
 }
@@ -40,7 +40,7 @@ impl SettingValue for f32 {
     fn from_variant(v: &Variant) -> Option<Self> {
         v.as_f64().map(|x| x as f32)
     }
-    fn clamp_to(self, min: f64, max: f64) -> Self {
+    fn clamp_setting(self, min: f64, max: f64) -> Self {
         self.clamp(min as f32, max as f32)
     }
 }
@@ -53,7 +53,7 @@ impl SettingValue for u32 {
     fn from_variant(v: &Variant) -> Option<Self> {
         v.as_f64().map(|x| x.round().max(0.0) as u32)
     }
-    fn clamp_to(self, min: f64, max: f64) -> Self {
+    fn clamp_setting(self, min: f64, max: f64) -> Self {
         self.clamp(min as u32, max as u32)
     }
 }
@@ -142,15 +142,36 @@ impl SettingValue for [f32; 3] {
     }
 }
 
+/// Settings written even when they're the default: the game's own size.
+fn always_written(name: &str) -> bool {
+    matches!(name, "width" | "height")
+}
+
 macro_rules! settings {
     ($(#[$meta:meta])* $name:ident {
         $( ($section:literal, $field:ident, $ty:ty, $def:expr, $min:expr, $max:expr, [$($choice:literal),*], $doc:literal) ),* $(,)?
     }) => {
         $(#[$meta])*
-        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        #[derive(Clone, Debug, PartialEq, Deserialize)]
         #[serde(default)]
         pub struct $name {
             $( #[doc = $doc] pub $field: $ty, )*
+        }
+
+        /// Only the settings that aren't the default are written (and the game's size, always),
+        /// so a project picks up better defaults in later versions, and its file says only
+        /// what was chosen.
+        impl Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                use serde::ser::SerializeStruct;
+                let d = Self::default();
+                let n = 0 $( + (self.$field != d.$field || always_written(stringify!($field))) as usize )*;
+                let mut st = s.serialize_struct(stringify!($name), n)?;
+                $( if self.$field != d.$field || always_written(stringify!($field)) {
+                    st.serialize_field(stringify!($field), &self.$field)?;
+                } )*
+                st.end()
+            }
         }
 
         impl Default for $name {
@@ -192,7 +213,7 @@ macro_rules! settings {
                         let info = Self::info(name).unwrap();
                         let new = <$ty as SettingValue>::from_variant(v)
                             .ok_or_else(|| format!("{} needs a {} (got a {})", name, info.kind, v.type_name()))?
-                            .clamp_to(info.min, info.max);
+                            .clamp_setting(info.min, info.max);
                         if !info.choices.is_empty() {
                             let s = new.to_variant();
                             let s = s.as_str().unwrap_or("");
@@ -218,7 +239,8 @@ settings! {
         ("Picture", antialiasing, String, "off".into(), 0, 0, ["off", "fxaa"], "Smooths jagged edges: fxaa is a fast blur along edges; off keeps every pixel crisp."),
         ("Picture", fps_cap, u32, 0, 0, 1000, [], "The most frames drawn each second (0 = no limit beyond vsync). Lower saves power."),
         ("Textures", texture_filter, String, "smooth".into(), 0, 0, ["smooth", "pixel"], "3D textures: smooth blends between texels; pixel keeps them blocky (retro look)."),
-        ("Textures", sprite_filter, String, "pixel".into(), 0, 0, ["pixel", "smooth"], "2D sprites and tiles: pixel keeps pixel art sharp; smooth blends (for painted art)."),
+        ("Textures", texture_compression, String, "big".into(), 0, 0, ["big", "off"], "big: pictures 256×256 and bigger are kept compressed in video memory (BC7: a quarter of the memory, almost no visible change; made once in the background and kept in GEX's cache). off: always full size."),
+        ("Textures", sprite_filter, String, "sharp".into(), 0, 0, ["sharp", "pixel", "smooth"], "2D sprites and tiles: sharp keeps pixels crisp when enlarged and edges clean when shrunk (no blur); pixel is crisp squares even when shrunk (can shimmer); smooth blends (soft when enlarged)."),
         ("Textures", mipmaps, bool, true, 0, 0, [], "Smaller copies of each texture for far-away surfaces: less shimmering at a distance."),
         ("Textures", anisotropy, u32, 8, 1, 16, [], "Sharpness of textures seen at a slant, like a floor stretching away (1 = off, 16 = sharpest)."),
         ("Lighting", lighting, bool, true, 0, 0, [], "3D lights and ambient light. Off draws every 3D surface at its plain color."),

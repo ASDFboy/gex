@@ -161,6 +161,21 @@ struct GpuModel {
     lightmap: Option<Tex>,
 }
 
+/// What one render() did, for finding what makes a frame slow (the stutter log).
+#[derive(Clone, Debug, Default)]
+pub struct RenderStats {
+    /// Time render() took on the CPU.
+    pub ms: f32,
+    /// Picture data sent to the graphics card.
+    pub uploaded: u64,
+    /// Pictures that became ready to draw.
+    pub pictures: u32,
+    /// Shaders built.
+    pub shaders: u32,
+    /// Text pictures made.
+    pub texts: u32,
+}
+
 struct Tex {
     bind: wgpu::BindGroup,
     view: wgpu::TextureView,
@@ -170,6 +185,9 @@ struct Tex {
     /// The frame it was last drawn in, for a 2D picture loaded in the background (those can be
     /// let go when video memory runs short, and come back when drawn again); NEVER for the rest.
     used: std::cell::Cell<u64>,
+    /// How much of the texture the picture covers: less than 1 for a compressed picture
+    /// padded out to whole 4×4 blocks (sprites scale their texture coordinates by it).
+    uv_k: [f32; 2],
 }
 
 const NEVER: u64 = u64::MAX;
@@ -177,6 +195,8 @@ const NEVER: u64 = u64::MAX;
 /// What a game's warm-up thread hands over.
 enum Warm {
     Picture(String),
+    /// Every picture has been sent.
+    Listed,
     Shader(String, wgpu::RenderPipeline),
 }
 /// Video memory 2D pictures may take before the ones not drawn for a while are let go.
@@ -292,7 +312,7 @@ pub struct Renderer {
     shadow_size: u32,
     nearest_repeat: wgpu::Sampler,
     /// Settings the GPU objects were made with: anisotropy, mipmaps, shadow map size.
-    applied: (u32, bool, u32),
+    applied: (u32, bool, u32, bool, bool),
     /// Custom material shaders by file: the pipeline, or why it didn't build.
     custom: HashMap<String, Result<wgpu::RenderPipeline, String>>,
     /// Custom sprite shaders by file and blend.
@@ -300,6 +320,16 @@ pub struct Renderer {
     /// A game's warm-up (see start_warm): what it found, and the texture generation it's for.
     warm: Option<std::sync::mpsc::Receiver<Warm>>,
     warm_gen: u64,
+    /// The warm-up has listed everything it'll ask for.
+    warm_done: bool,
+    /// The last render()'s counts.
+    pub stats: RenderStats,
+    /// Big 2D pictures are kept compressed (the graphics card can, and texture_compression).
+    bc: bool,
+    compress: Option<std::sync::Arc<loader::Compress>>,
+    /// Uncompressed copies of compressed pictures, for 3D surfaces and the sky (whose texture
+    /// coordinates wrap around, which the padding of a compressed picture would show in).
+    whole: HashMap<String, Tex>,
     /// Fonts for 2D labels, and their text pictures by what they show.
     fonts: text::Fonts,
     texts: HashMap<String, TextTex>,
@@ -331,6 +361,9 @@ pub struct Renderer {
     tex_layout: wgpu::BindGroupLayout,
     linear: wgpu::Sampler,
     nearest: wgpu::Sampler,
+    /// Pixel pictures with sprite_filter "sharp": crisp when enlarged, mipmapped when shrunk.
+    sharp_samp: wgpu::Sampler,
+    sharp: bool,
     meshes: HashMap<&'static str, GpuMesh>,
     quad: GpuMesh,
     models: HashMap<String, Result<GpuModel, String>>,
@@ -372,6 +405,7 @@ fn lin3(c: [f32; 4]) -> [f32; 4] {
 
 impl Renderer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Renderer {
+        gex_core::loading::renderer_started();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("gex shaders"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders.wgsl").into()),
@@ -614,6 +648,14 @@ impl Renderer {
             ..Default::default()
         });
         let nearest_repeat = make_nearest_repeat(device);
+        let sharp_samp = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
 
         let mut meshes = HashMap::new();
         meshes.insert("cube", upload_mesh(device, &mesh::cube()));
@@ -677,7 +719,7 @@ impl Renderer {
             shadow_samp,
             shadow_size,
             nearest_repeat,
-            applied: (Graphics::default().anisotropy, Graphics::default().mipmaps, shadow_size),
+            applied: (Graphics::default().anisotropy, Graphics::default().mipmaps, shadow_size, Graphics::default().sprite_filter == "sharp", false),
             custom: HashMap::new(),
             mesh_pl,
             mat_layout,
@@ -705,6 +747,8 @@ impl Renderer {
             tex_layout,
             linear,
             nearest,
+            sharp_samp,
+            sharp: Graphics::default().sprite_filter == "sharp",
             meshes,
             quad,
             models: HashMap::new(),
@@ -727,6 +771,11 @@ impl Renderer {
             sprite_custom: HashMap::new(),
             warm: None,
             warm_gen: u64::MAX,
+            warm_done: false,
+            stats: RenderStats::default(),
+            bc: device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
+            compress: None,
+            whole: HashMap::new(),
             fonts: text::Fonts::default(),
             texts: HashMap::new(),
             frame_no: 0,
@@ -737,6 +786,7 @@ impl Renderer {
 
     /// Forgets loaded textures and models (after files change on disk).
     pub fn reload_textures(&mut self) {
+        self.whole.clear();
         self.textures[0].clear();
         self.textures[1].clear();
         self.loading[0].clear();
@@ -746,6 +796,7 @@ impl Renderer {
         self.loader.clear();
         self.loader.reset_backlog();
         self.warm = None;
+        gex_core::loading::forget();
         self.generation += 1;
         self.texts.clear();
         self.fonts = text::Fonts::default();
@@ -759,18 +810,34 @@ impl Renderer {
         gex_assets::model::clear_cache();
     }
 
+    /// The sampler pictures loaded for pixel (or smooth) drawing use.
+    fn sampler_for(&self, pixel: bool) -> &wgpu::Sampler {
+        match (pixel, self.sharp) {
+            (false, _) => &self.linear,
+            (true, true) => &self.sharp_samp,
+            (true, false) => &self.nearest,
+        }
+    }
+
+    /// Whether those pictures get smaller copies for being drawn shrunk.
+    fn mips_for(&self, pixel: bool) -> bool {
+        if pixel { self.sharp } else { self.mipmaps }
+    }
+
     /// Loads (once) the texture at an asset path. Pixel textures use nearest filtering.
     fn ensure_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vfs: &Vfs, path: &str, pixel: bool) {
         if path.is_empty() || path.starts_with('@') || self.textures[pixel as usize].contains_key(path) {
             return;
         }
-        let sampler = if pixel { &self.nearest } else { &self.linear };
-        let mips = !pixel && self.mipmaps;
+        let sampler = self.sampler_for(pixel);
+        let mips = self.mips_for(pixel);
         let t = gex_assets::load_image(vfs, path).map(|img| make_tex_levels(device, queue, &self.tex_layout, sampler, &loader::decoded(img.width, img.height, img.pixels, mips), TEX_FORMAT));
         if let Err(e) = &t {
             self.problems.push(format!("texture {}: {}", path, e));
         }
-        self.loading[pixel as usize].remove(path);
+        if self.loading[pixel as usize].remove(path).is_some() {
+            gex_core::loading::ready();
+        }
         self.textures[pixel as usize].insert(path.to_string(), t);
     }
 
@@ -805,9 +872,10 @@ impl Renderer {
                 }
             },
         };
-        let job = loader::Job { key: (path.to_string(), pixel), path: path.to_string(), src, mips: !pixel && self.mipmaps, generation: self.generation, urgent };
+        let job = loader::Job { key: (path.to_string(), pixel), path: path.to_string(), src, mips: self.mips_for(pixel), generation: self.generation, urgent, compress: self.compress.clone() };
         self.loader.ask(job, urgent);
         self.loading[i].insert(path.to_string(), urgent);
+        gex_core::loading::asked();
     }
 
     /// When a game starts, every picture in the project is got ready in the background (as many
@@ -819,9 +887,11 @@ impl Renderer {
         self.warm_gen = self.generation;
         let (tx, rx) = std::sync::mpsc::channel();
         self.warm = Some(rx);
+        self.warm_done = false;
         let held: u64 = self.textures.iter().flat_map(|m| m.values()).filter_map(|t| t.as_ref().ok()).map(|t| t.bytes).sum();
         let mut room = (PICTURE_BUDGET * 3 / 4).saturating_sub(held);
-        let mips = !sprite_pixel && self.mipmaps;
+        let mips = self.mips_for(sprite_pixel);
+        let packed = self.compress.is_some();
         let root = vfs.project_dir.clone();
         let (device, globals, tex) = (device.clone(), self.globals_layout.clone(), self.tex_layout.clone());
         let _ = std::thread::Builder::new().name("warm-up".into()).spawn(move || {
@@ -849,7 +919,11 @@ impl Renderer {
             }
             for (r, path) in pictures {
                 let Some([w, h]) = gex_assets::image_load::file_image_size(&path) else { continue };
-                let bytes = w as u64 * h as u64 * 4 * if mips { 4 } else { 3 } / 3;
+                let mut bytes = w as u64 * h as u64 * 4 * if mips { 4 } else { 3 } / 3;
+                // Kept compressed: a quarter of that.
+                if packed && w as u64 * h as u64 >= 256 * 256 {
+                    bytes /= 4;
+                }
                 if bytes <= room {
                     room -= bytes;
                     if tx.send(Warm::Picture(r)).is_err() {
@@ -857,6 +931,8 @@ impl Renderer {
                     }
                 }
             }
+            // (Listed: the renderer tells the game once it has asked for them all.)
+            let _ = tx.send(Warm::Listed);
             for (r, path) in shaders {
                 let Ok(src) = std::fs::read_to_string(&path) else { continue };
                 if src.contains("fn sprite(") {
@@ -877,6 +953,10 @@ impl Renderer {
         for w in got {
             match w {
                 Warm::Picture(p) => self.request_texture(device, queue, vfs, &p, sprite_pixel, false),
+                Warm::Listed => {
+                    self.warm_done = true;
+                    gex_core::loading::warm_listed();
+                }
                 Warm::Shader(p, pipe) => {
                     self.sprite_custom.entry((p, Blend::Normal)).or_insert(Ok(pipe));
                 }
@@ -939,7 +1019,9 @@ impl Renderer {
                     self.problems.push(format!("texture {}: {}", path, e));
                     let e = e.clone();
                     self.decoded_done();
-                    self.loading[i].remove(&path);
+                    if self.loading[i].remove(&path).is_some() {
+                        gex_core::loading::ready();
+                    }
                     self.textures[i].insert(path, Err(e));
                     continue;
                 }
@@ -948,11 +1030,11 @@ impl Renderer {
             if self.uploading.as_ref().is_none_or(|u| u.0 != d.key) {
                 let t = device.create_texture(&wgpu::TextureDescriptor {
                     label: None,
-                    size: wgpu::Extent3d { width: dec.w, height: dec.h, depth_or_array_layers: 1 },
+                    size: wgpu::Extent3d { width: dec.padded[0], height: dec.padded[1], depth_or_array_layers: 1 },
                     mip_level_count: dec.levels.len() as u32,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    format: TEX_FORMAT,
+                    format: if dec.bc7 { wgpu::TextureFormat::Bc7RgbaUnormSrgb } else { TEX_FORMAT },
                     usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
                 });
@@ -961,17 +1043,19 @@ impl Renderer {
             let u = self.uploading.as_mut().unwrap();
             // Bands of rows of each level in turn, until the budget's used.
             while budget > 0 && u.2 < dec.levels.len() {
-                let (lw, lh) = ((dec.w >> u.2).max(1), (dec.h >> u.2).max(1));
-                let row = lw as usize * 4;
+                let (lw, lh) = ((dec.padded[0] >> u.2).max(1), (dec.padded[1] >> u.2).max(1));
+                // Rows of pixels, or of 4×4 blocks (16 bytes each) for a compressed picture.
+                let (row, lh, px_rows, w_copy) = if dec.bc7 { (lw.div_ceil(4) as usize * 16, lh.div_ceil(4), 4, lw.div_ceil(4) * 4) } else { (lw as usize * 4, lh, 1, lw) };
                 let rows = ((budget / row).max(1) as u32).min(lh - u.3);
                 let data = &dec.levels[u.2][u.3 as usize * row..(u.3 + rows) as usize * row];
                 queue.write_texture(
-                    wgpu::TexelCopyTextureInfo { texture: &u.1, mip_level: u.2 as u32, origin: wgpu::Origin3d { x: 0, y: u.3, z: 0 }, aspect: wgpu::TextureAspect::All },
+                    wgpu::TexelCopyTextureInfo { texture: &u.1, mip_level: u.2 as u32, origin: wgpu::Origin3d { x: 0, y: u.3 * px_rows, z: 0 }, aspect: wgpu::TextureAspect::All },
                     data,
-                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(lw * 4), rows_per_image: Some(rows) },
-                    wgpu::Extent3d { width: lw, height: rows, depth_or_array_layers: 1 },
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row as u32), rows_per_image: Some(rows) },
+                    wgpu::Extent3d { width: w_copy, height: rows * px_rows, depth_or_array_layers: 1 },
                 );
                 budget = budget.saturating_sub(data.len());
+                self.stats.uploaded += data.len() as u64;
                 u.3 += rows;
                 if u.3 >= lh {
                     u.2 += 1;
@@ -985,9 +1069,10 @@ impl Renderer {
             let (_, tex, _, _) = self.uploading.take().unwrap();
             let size = [dec.w, dec.h];
             let bytes: u64 = dec.levels.iter().map(|l| l.len() as u64).sum();
+            let uv_k = [dec.w as f32 / dec.padded[0] as f32, dec.h as f32 / dec.padded[1] as f32];
             self.decoded_done();
             let view = tex.create_view(&Default::default());
-            let sampler = if pixel { &self.nearest } else { &self.linear };
+            let sampler = self.sampler_for(pixel);
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &self.tex_layout,
@@ -996,8 +1081,11 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
                 ],
             });
-            self.loading[i].remove(&path);
-            self.textures[i].insert(path, Ok(Tex { bind, view, size, bytes, used: std::cell::Cell::new(self.frame_no) }));
+            if self.loading[i].remove(&path).is_some() {
+                gex_core::loading::ready();
+            }
+            self.stats.pictures += 1;
+            self.textures[i].insert(path, Ok(Tex { bind, view, size, bytes, used: std::cell::Cell::new(self.frame_no), uv_k }));
         }
     }
 
@@ -1014,12 +1102,32 @@ impl Renderer {
     }
 
     /// The bind group a mesh draws with: its texture and normal map.
-    fn material(&mut self, device: &wgpu::Device, texture: &str, normal: &str, lightmap: &str, pixel: bool) {
+    /// A compressed (padded) picture used on a 3D surface or as the sky: an uncompressed copy.
+    fn ensure_whole(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vfs: &Vfs, path: &str) {
+        let padded = self.textures[0].get(path).is_some_and(|t| t.as_ref().is_ok_and(|t| t.uv_k != [1.0, 1.0]));
+        if padded && !self.whole.contains_key(path) {
+            if let Ok(img) = gex_assets::load_image(vfs, path) {
+                let t = make_tex_levels(device, queue, &self.tex_layout, &self.linear, &loader::decoded(img.width, img.height, img.pixels, self.mipmaps), TEX_FORMAT);
+                self.whole.insert(path.to_string(), t);
+            }
+        }
+    }
+
+    /// A smooth texture for 3D (the uncompressed copy, for a compressed picture).
+    fn tex_whole(&self, path: &str) -> &Tex {
+        match self.whole.get(path) {
+            Some(t) if self.textures[0].get(path).is_some_and(|t| t.as_ref().is_ok_and(|t| t.uv_k != [1.0, 1.0])) => t,
+            _ => self.tex(path, false),
+        }
+    }
+
+    fn material(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vfs: &Vfs, texture: &str, normal: &str, lightmap: &str, pixel: bool) {
         let key = (texture.to_string(), normal.to_string(), lightmap.to_string(), pixel);
         if self.materials.contains_key(&key) {
             return;
         }
-        let base = &self.tex(texture, false).view;
+        self.ensure_whole(device, queue, vfs, texture);
+        let base = &self.tex_whole(texture).view;
         let nor = match self.normals.get(normal) {
             Some(Ok(t)) => &t.view,
             _ => &self.flat_normal.view,
@@ -1092,6 +1200,7 @@ impl Renderer {
             return;
         }
         let r = vfs.read_text(path).and_then(|user| build_sprite_pipeline(device, &self.globals_layout, &self.tex_layout, path, &user, blend));
+        self.stats.shaders += 1;
         if let Err(e) = &r {
             self.problems.push(format!("shader {}: {}", path, e));
         }
@@ -1103,6 +1212,7 @@ impl Renderer {
         if self.post_custom.contains_key(path) {
             return;
         }
+        self.stats.shaders += 1;
         let r = (|| -> Result<wgpu::RenderPipeline, String> {
             let user = vfs.read_text(path)?;
             let src = format!(
@@ -1151,6 +1261,7 @@ impl Renderer {
             t.used = frame;
             return key;
         }
+        self.stats.texts += 1;
         let style = text::Style { font: &l.font, size: l.size, scale, color: base, align: l.anchor.x, wrap: l.wrap, outline: l.outline, outline_color: oc };
         let img = text::rasterize(&mut self.fonts, vfs, &l.text, &style, &mut self.problems);
         let tex = make_tex(device, queue, &self.tex_layout, &self.linear, img.w, img.h, &img.rgba, false, TEX_FORMAT);
@@ -1159,7 +1270,7 @@ impl Renderer {
             layout: &self.tex_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&tex.view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.nearest) }],
         });
-        let tex_px = Tex { bind, view: tex.view.clone(), size: tex.size, bytes: 0, used: std::cell::Cell::new(NEVER) };
+        let tex_px = Tex { bind, view: tex.view.clone(), size: tex.size, bytes: 0, used: std::cell::Cell::new(NEVER), uv_k: [1.0, 1.0] };
         self.texts.insert(key.clone(), TextTex { tex, tex_px, size: [img.w, img.h], scale: img.scale, pad: img.pad, used: frame });
         key
     }
@@ -1196,7 +1307,7 @@ impl Renderer {
                 layout: &self.tex_layout,
                 entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&v) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) }],
             });
-            Tex { bind, view: v, size, bytes: size[0] as u64 * size[1] as u64 * 4, used: std::cell::Cell::new(NEVER) }
+            Tex { bind, view: v, size, bytes: size[0] as u64 * size[1] as u64 * 4, used: std::cell::Cell::new(NEVER), uv_k: [1.0, 1.0] }
         };
         let tex = [bind(&self.linear), bind(&self.nearest)];
         let globals = device.create_buffer(&wgpu::BufferDescriptor { label: Some("canvas globals"), size: std::mem::size_of::<Globals>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -1364,11 +1475,13 @@ impl Renderer {
 
     /// Remakes what the graphics settings are baked into, when they change.
     fn apply_settings(&mut self, device: &wgpu::Device, g: &Graphics) {
-        let want = (g.anisotropy, g.mipmaps, g.shadow_resolution);
+        let want = (g.anisotropy, g.mipmaps, g.shadow_resolution, g.sprite_filter == "sharp", self.bc && g.texture_compression == "big");
         if want == self.applied {
             return;
         }
-        if want.0 != self.applied.0 || want.1 != self.applied.1 {
+        self.sharp = want.3;
+        self.compress = want.4.then(|| std::sync::Arc::new(loader::Compress { dir: gex_core::user_data_dir().join("cache").join("pictures"), min_pixels: 256 * 256 }));
+        if want.0 != self.applied.0 || want.1 != self.applied.1 || want.3 != self.applied.3 || want.4 != self.applied.4 {
             self.linear = make_linear(device, g.anisotropy);
             self.reload_textures();
         }
@@ -1505,6 +1618,15 @@ impl Renderer {
     /// registered with egui must be updated to the new view.
     #[allow(clippy::too_many_arguments)]
     pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vfs: &Vfs, size: [u32; 2], list: &RenderList, cams: &Cameras, overlay: &Overlay) -> bool {
+        let t = std::time::Instant::now();
+        self.stats = RenderStats::default();
+        let r = self.render_frame(device, queue, vfs, size, list, cams, overlay);
+        self.stats.ms = t.elapsed().as_secs_f32() * 1000.0;
+        r
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_frame(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vfs: &Vfs, size: [u32; 2], list: &RenderList, cams: &Cameras, overlay: &Overlay) -> bool {
         let gs = &list.graphics;
         self.apply_settings(device, gs);
         let rs = gs.render_scale.clamp(0.25, 2.0);
@@ -1527,6 +1649,9 @@ impl Renderer {
         self.upload_decoded(device, queue);
         if list.warm && self.warm_gen != self.generation {
             self.start_warm(device, vfs, sprite_pixel);
+        } else if list.warm && self.warm_done {
+            // Warmed up before (Play again in the editor): nothing more is coming.
+            gex_core::loading::warm_listed();
         }
         self.take_warm(device, queue, vfs, sprite_pixel);
         let mut last: (&str, bool) = ("", false);
@@ -1577,6 +1702,7 @@ impl Renderer {
         let sky_tex = env.as_ref().map(|e| e.sky_texture.clone()).unwrap_or_default();
         if cams.draw_3d && !sky_tex.is_empty() {
             self.ensure_texture(device, queue, vfs, &sky_tex, false);
+            self.ensure_whole(device, queue, vfs, &sky_tex);
         }
 
         // ---- 3D draws ----
@@ -1850,11 +1976,12 @@ impl Renderer {
                 vis_hi = vis_hi.max(p);
             }
             let cam_c = list.camera2d.map(|c| c.center).unwrap_or_default();
-            let push = |inst: &mut Vec<Instance>, batches: &mut Vec<SpriteBatch>, model: Mat4, color: [f32; 4], uv: [f32; 4], tex: &str, pixel: bool, blend: Blend, fx: ([f32; 4], [f32; 4], &str)| {
+            let push = |inst: &mut Vec<Instance>, batches: &mut Vec<SpriteBatch>, model: Mat4, color: [f32; 4], uv: [f32; 4], tex: &str, pixel: bool, blend: Blend, fx: ([f32; 4], [f32; 4], &str), k: [f32; 2]| {
                 let start = inst.len() as u32;
                 let mut i = Instance::flat(model, color, uv);
                 i.mat = fx.0;
                 i.extra0 = fx.1;
+                i.extra1 = [1.0 - k[0], 1.0 - k[1], 0.0, 0.0];
                 // A canvas holds its colors premultiplied by alpha: the shader is told so.
                 if is_canvas(tex) {
                     i.color[3] -= 2.0;
@@ -1894,11 +2021,11 @@ impl Renderer {
                     // Still loading: in the editor, a faint box where it goes.
                     if overlay.placeholders {
                         let model = s.model * local;
-                        push(&mut inst, &mut sprite_batches, model, [0.5, 0.5, 0.55, 0.25], [0.0, 0.0, 1.0, 1.0], "", true, Blend::Normal, ([0.0; 4], [0.0; 4], ""));
+                        push(&mut inst, &mut sprite_batches, model, [0.5, 0.5, 0.55, 0.25], [0.0, 0.0, 1.0, 1.0], "", true, Blend::Normal, ([0.0; 4], [0.0; 4], ""), [1.0, 1.0]);
                     }
                     continue;
                 }
-                let tex_size = self.tex(&s.texture, pixel).size;
+                let (tex_size, k) = { let t = self.tex(&s.texture, pixel); (t.size, t.uv_k) };
                 // Unlit sprites draw after the 2D light map, so the dark doesn't touch them.
                 let batches = if lit_2d && !s.lit { &mut unlit_batches } else { &mut sprite_batches };
                 let mut uv = region_uv(s.region, tex_size);
@@ -1933,7 +2060,7 @@ impl Renderer {
                     for ky in y0..=y1 {
                         for kx in x0..=x1 {
                             let t = Mat4::from_translation(Vec3::new(kx as f32 * size.x, ky as f32 * size.y, 0.0));
-                            push(&mut inst, batches, t * model, color, uv, &s.texture, pixel, s.blend, (s.effects, s.values, &s.shader));
+                            push(&mut inst, batches, t * model, color, uv, &s.texture, pixel, s.blend, (s.effects, s.values, &s.shader), k);
                         }
                     }
                 } else {
@@ -1948,14 +2075,14 @@ impl Renderer {
                     if hi.x < vis_lo.x || hi.y < vis_lo.y || lo.x > vis_hi.x || lo.y > vis_hi.y {
                         continue;
                     }
-                    push(&mut inst, batches, model, color, uv, &s.texture, pixel, s.blend, (s.effects, s.values, &s.shader));
+                    push(&mut inst, batches, model, color, uv, &s.texture, pixel, s.blend, (s.effects, s.values, &s.shader), k);
                 }
             }
             if lit_2d {
                 for l in &list.lights_2d {
                     let model = Mat4::from_translation(Vec3::new(l.pos.x - l.radius, l.pos.y - l.radius, 0.0)) * Mat4::from_scale(Vec3::new(l.radius * 2.0, l.radius * 2.0, 1.0));
                     let tex = if l.texture.is_empty() { "@glow" } else { l.texture.as_str() };
-                    push(&mut inst, &mut light_batches, model, srgb_to_linear(l.color), [0.0, 0.0, 1.0, 1.0], tex, true, Blend::Add, ([0.0; 4], [0.0; 4], ""));
+                    push(&mut inst, &mut light_batches, model, srgb_to_linear(l.color), [0.0, 0.0, 1.0, 1.0], tex, true, Blend::Add, ([0.0; 4], [0.0; 4], ""), [1.0, 1.0]);
                 }
             }
         }
@@ -1987,7 +2114,8 @@ impl Renderer {
                 if !self.texture_ready(&s.texture, pixel) || s.texture == c.key {
                     continue;
                 }
-                let mut uv = region_uv(s.region, self.tex(&s.texture, pixel).size);
+                let (tsize, k) = { let t = self.tex(&s.texture, pixel); (t.size, t.uv_k) };
+                let mut uv = region_uv(s.region, tsize);
                 if s.flip[0] {
                     uv.swap(0, 2);
                 }
@@ -2000,6 +2128,7 @@ impl Renderer {
                 let mut i = Instance::flat(model, srgb_to_linear(s.color), uv);
                 i.mat = s.effects;
                 i.extra0 = s.values;
+                i.extra1 = [1.0 - k[0], 1.0 - k[1], 0.0, 0.0];
                 if is_canvas(&s.texture) {
                     i.color[3] -= 2.0;
                 }
@@ -2069,7 +2198,7 @@ impl Renderer {
         // Material bind groups for this frame's draws.
         let keys: Vec<(String, String, String, bool)> = draws.iter().map(|d| (d.texture.clone(), d.normal.clone(), d.lightmap.clone(), d.pixel)).collect();
         for (t, n, l, px) in keys {
-            self.material(device, &t, &n, &l, px);
+            self.material(device, queue, vfs, &t, &n, &l, px);
         }
         // ---- shadow pass: two cascades side by side in one atlas ----
         if shadows {
@@ -2190,7 +2319,7 @@ impl Renderer {
             pass.set_bind_group(0, &self.globals_bg, &[]);
             if cams.draw_3d && env.is_some() && gs.sky {
                 pass.set_pipeline(&self.sky_pipe);
-                pass.set_bind_group(1, &self.tex(&sky_tex, false).bind, &[]);
+                pass.set_bind_group(1, &self.tex_whole(&sky_tex).bind, &[]);
                 pass.draw(0..3, 0..1);
             }
             if cams.draw_3d && !draws.is_empty() {
@@ -2534,7 +2663,7 @@ fn make_tex_levels(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::Bi
         ],
     });
     let bytes = d.levels.iter().map(|l| l.len() as u64).sum();
-    Tex { bind, view, size: [w, h], bytes, used: std::cell::Cell::new(NEVER) }
+    Tex { bind, view, size: [w, h], bytes, used: std::cell::Cell::new(NEVER), uv_k: [1.0, 1.0] }
 }
 
 #[cfg(test)]

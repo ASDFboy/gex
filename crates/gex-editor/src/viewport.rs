@@ -767,6 +767,13 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     if !playing {
         compass(ui, rect, st.mode_3d, &cams);
     }
+    if let Some(p) = &mut st.playing {
+        if p.hitch.wants_gpu() {
+            p.hitch.set_gpu(&rs.adapter.get_info());
+        }
+        let focused = ui.input(|i| i.focused);
+        p.hitch.frame(p.step.take().as_ref(), st.renderer.as_ref().map(|r| &r.stats), &p.blueprint, focused);
+    }
     for p in problems {
         st.log(gex_script::LogKind::Error, p);
     }

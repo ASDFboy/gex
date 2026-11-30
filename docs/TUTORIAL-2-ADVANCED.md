@@ -370,6 +370,11 @@ export. Keep `hl2://` projects for yourself. More in [HL2.md](HL2.md).
   watch is worked out each time the game stops.
 - **View → Profiler** (or the FPS in the status bar) shows each frame's time, split into
   scripts, physics and the rest, and which script was slowest.
+- **The stutter log**: every frame that takes much longer than usual (in Play and in built
+  games) is written to `<user data>/GEX/logs/<game> stutters.log` with what happened in it: the
+  game's step (scripts, physics, the slowest handler), pictures uploaded, shaders built, text
+  made, and time spent outside GEX (graphics card, window, other programs). The console says
+  where it is when the game stops, if anything stuttered. On Windows, user data is `%APPDATA%`.
 - Save a script while the game runs (Ctrl+S) and it reloads in place, keeping its outside
   variables. Great for tuning numbers.
 - A script with an error stops (the rest of the game doesn't); click the red Console line to

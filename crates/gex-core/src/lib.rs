@@ -3,6 +3,18 @@
 
 pub mod anim;
 pub mod input;
+
+/// Where GEX keeps things for this user (saves, logs, caches): %APPDATA% on Windows,
+/// $XDG_DATA_HOME or ~/.local/share elsewhere, then GEX/ inside it.
+pub fn user_data_dir() -> std::path::PathBuf {
+    let base = std::env::var_os("APPDATA")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local").join("share")))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    base.join("GEX")
+}
+pub mod loading;
 pub mod object;
 pub mod project;
 pub mod props;

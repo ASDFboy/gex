@@ -26,6 +26,11 @@ a sprite's `blend` and `filter`, a mesh's `rim` and `fog`, a light's `softness`,
 The game is drawn at its resolution (`width` × `height`) and then scaled to fill the window or
 the screen, the way `scale_mode` says. Full screen always covers the whole screen; F11 or Alt+Enter switch.
 
+The project file keeps only the settings you changed (and the game's size), so better defaults in
+later versions reach every project. Files from before 0.5.6 wrote every setting down: when one
+is opened, the old defaults that blurred things (`antialiasing: "fxaa"`, `scale_filter: "smooth"`,
+`sprite_filter: "pixel"`) become the new ones.
+
 Settings scripts change with SET_GRAPHICS, SET_PHYSICS, SET_DISPLAY and SET_ACTION last until the game
 stops, across CHANGE_BLUEPRINT. SAVE_DISPLAY() keeps the display settings on the player's computer: the
 exported game starts with them next time (playing in the editor always uses the project's).
@@ -69,7 +74,8 @@ exported game starts with them next time (playing in the editor always uses the 
 | Setting | Default | What it does |
 |---|---|---|
 | `texture_filter` | `"smooth"` | 3D textures: smooth blends between texels; pixel keeps them blocky (retro look). One of: smooth, pixel. |
-| `sprite_filter` | `"pixel"` | 2D sprites and tiles: pixel keeps pixel art sharp; smooth blends (for painted art). One of: pixel, smooth. |
+| `texture_compression` | `"big"` | big: pictures 256×256 and bigger are kept compressed in video memory (BC7: a quarter of the memory, almost no visible change; made once in the background and kept in GEX's cache, `<user data>/GEX/cache/pictures`). off: always full size. One of: big, off. |
+| `sprite_filter` | `"sharp"` | 2D sprites and tiles: sharp keeps pixels crisp when enlarged and edges clean when shrunk (no blur); pixel is crisp squares even when shrunk (can shimmer); smooth blends (soft when enlarged). One of: sharp, pixel, smooth. |
 | `mipmaps` | `true` | Smaller copies of each texture for far-away surfaces: less shimmering at a distance. |
 | `anisotropy` | `8` | Sharpness of textures seen at a slant, like a floor stretching away (1 = off, 16 = sharpest). (1 to 16) |
 

@@ -90,6 +90,9 @@ pub struct Playing {
     /// The last few seconds of frames: (time between frames, where the game's time went).
     pub stats: std::collections::VecDeque<(f32, gex_script::world::FrameStats)>,
     pub last_frame: Instant,
+    /// Slow frames, written down (see hitch.rs), and the game step that arrived this frame.
+    pub hitch: crate::hitch::HitchLog,
+    pub step: Option<gex_script::world::FrameStats>,
     /// The mouse is held for the game (MOUSE_LOCK), or Escape let it go for now.
     pub locked: bool,
     pub lock_suspended: bool,
@@ -1691,6 +1694,8 @@ impl EditorState {
             mouse_delta: [0.0; 2],
             stats: Default::default(),
             last_frame: Instant::now(),
+            hitch: crate::hitch::HitchLog::new(&self.project.config.name),
+            step: None,
             locked: false,
             lock_suspended: false,
         });
@@ -1705,6 +1710,9 @@ impl EditorState {
                     self.logs.extend(logs);
                     trim_logs(&mut self.logs);
                 }
+            }
+            if let Some(s) = p.hitch.summary() {
+                self.log(gex_script::LogKind::Info, s);
             }
             self.status = "stopped".into();
         }
@@ -1721,6 +1729,7 @@ impl EditorState {
                     if let Some(b) = blueprint {
                         p.blueprint = b;
                     }
+                    p.step = Some(stats.clone());
                     p.stats.push_back((p.last_frame.elapsed().as_secs_f32() * 1000.0, stats));
                     p.last_frame = Instant::now();
                     while p.stats.len() > 240 {
@@ -1742,6 +1751,9 @@ impl EditorState {
             }
         }
         if stopped {
+            if let Some(s) = self.playing.as_ref().and_then(|p| p.hitch.summary()) {
+                self.log(gex_script::LogKind::Info, s);
+            }
             self.playing = None;
             self.status = "the game ended".into();
             return;

@@ -88,13 +88,8 @@ pub fn path_value(points: Option<Vec<glam::Vec2>>) -> Value {
 
 /// Where a game's saves live: <user data>/GEX/saves/<game name>/.
 pub fn save_dir(game: &str) -> PathBuf {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
-        .unwrap_or_else(|| PathBuf::from("."));
     let safe: String = game.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).collect();
-    base.join("GEX").join("saves").join(if safe.trim().is_empty() { "game".to_string() } else { safe })
+    gex_core::user_data_dir().join("saves").join(if safe.trim().is_empty() { "game".to_string() } else { safe })
 }
 
 fn slot_path(game: &str, name: &str) -> Result<PathBuf, String> {

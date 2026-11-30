@@ -68,6 +68,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("DRAW_TEXT", "(x, y, text, size, color, [options])", "draws text this frame (tags like [color=red] work); options: [layer:, font:, align:, valign:, wrap:, outline:, outline_color:, rotation:, scale:]"),
     ("DRAW_IMAGE", "(file, x, y, w, h, [options])", "draws an image this frame; options as DRAW_SPRITE"),
     ("DRAW_SPRITE", "(file, x, y, [options])", "draws a picture this frame at its own size: options [frame:, hframes:, vframes:, region: [x, y, w, h], w:, h:, scale:, scale_x:, scale_y:, rotation:, pivot_x:, pivot_y:, color:, alpha:, layer:, blend:, flip_h:, flip_v:, brightness:, hue:, saturation:, invert:, shader:, values: [a, b, c, d], filter:, lit:]"),
+    ("LOADING_PROGRESS", "()", "0 to 1: how much of the pictures being got ready (everything in the project when the game starts, and PRELOADs) is ready; 1 when nothing's loading. A loading screen can wait for 1"),
     ("PRELOAD", "(files...)", "gets pictures ready in the background so they show without a pause the first time: files, a table of them, or a folder (every picture in it)"),
     ("IMAGE_SIZE", "(file)", "a picture's size in pixels: [w:, h:] (NULL if it can't be read)"),
     ("OBJECTS_AT", "(x, y, precise)", "the 2D objects at a world point (sprites by their picture, labels by their text, colliders and bodies by their shape), the one on top first; precise: only a sprite's visible pixels"),
@@ -1127,6 +1128,7 @@ impl Host for EngineHost {
                 }
                 Ok(Value::Null)
             }
+            "LOADING_PROGRESS" => Ok(num(gex_core::loading::progress())),
             "PRELOAD" => {
                 let mut files = Vec::new();
                 let add = |v: &Value, files: &mut Vec<String>| {

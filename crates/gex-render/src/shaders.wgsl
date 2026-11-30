@@ -360,7 +360,12 @@ struct SpriteOut {
     @location(3) values: vec4<f32>,
     // where the pixel is in the 2D world
     @location(4) world: vec2<f32>,
+    // how much of the texture the picture covers (less than 1: padded out for compression)
+    @location(5) k: vec2<f32>,
 };
+
+// The drawn sprite's k (see SpriteOut), for sprite_texture.
+var<private> sprite_k: vec2<f32> = vec2<f32>(1.0);
 
 @vertex
 fn vs_sprite(v: SpriteIn, i: InstanceIn) -> SpriteOut {
@@ -373,6 +378,7 @@ fn vs_sprite(v: SpriteIn, i: InstanceIn) -> SpriteOut {
     o.fx = i.mat;
     o.values = i.extra0;
     o.world = w.xy;
+    o.k = vec2<f32>(1.0) - i.extra1.xy;
     return o;
 }
 
@@ -418,7 +424,10 @@ fn sprite_fx(c0: vec3<f32>, fx: vec4<f32>) -> vec3<f32> {
 // The sprite's texture where it's drawn. A canvas (color alpha below -1, see is_canvas in
 // lib.rs) holds screen colors premultiplied by alpha: they're straightened and made linear.
 fn sprite_texel(o: SpriteOut) -> vec4<f32> {
-    let t = textureSample(tex, samp, o.uv);
+    sprite_k = o.k;
+    // Shrunk pictures read a sharper mip level than the graphics card would pick (which
+    // blurs): edges stay crisp, without the shimmer of reading single pixels.
+    let t = textureSampleBias(tex, samp, o.uv * o.k, -0.75);
     if (o.color.a < -0.5) {
         let s = vec4<f32>(decode(t.rgb / max(t.a, 0.0001)), t.a);
         return s * vec4<f32>(o.color.rgb, o.color.a + 2.0);
@@ -438,7 +447,7 @@ fn sprite_base(o: SpriteOut) -> vec4<f32> {
 
 // A custom sprite shader can read the texture anywhere with this (screen colors).
 fn sprite_texture(uv: vec2<f32>) -> vec4<f32> {
-    return encode(textureSample(tex, samp, uv));
+    return encode(textureSampleBias(tex, samp, uv * sprite_k, -0.75));
 }
 
 @fragment

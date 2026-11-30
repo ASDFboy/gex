@@ -89,6 +89,7 @@ impl GameHandle {
         let cancel = Arc::new(AtomicBool::new(false));
         let c2 = cancel.clone();
         let bp = breakpoints.clone();
+        gex_core::loading::game_started();
         let thread = std::thread::Builder::new()
             .name("game".into())
             // The interpreter walks the syntax tree recursively; give deep code room.
