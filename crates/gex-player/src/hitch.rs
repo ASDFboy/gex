@@ -54,6 +54,10 @@ impl HitchLog {
 
     /// Called once per drawn frame. `game`: the game's step that arrived this frame, if one did.
     pub fn frame(&mut self, game: Option<&FrameStats>, render: Option<&RenderStats>, blueprint: &str, focused: bool) {
+        // (A browser has nowhere to keep a log file.)
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         let now = Instant::now();
         let Some(prev) = self.last.replace(now) else { return };
         let ms = (now - prev).as_secs_f32() * 1000.0;

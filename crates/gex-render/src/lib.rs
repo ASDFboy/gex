@@ -1480,7 +1480,7 @@ impl Renderer {
 
     /// Remakes what the graphics settings are baked into, when they change.
     fn apply_settings(&mut self, device: &wgpu::Device, g: &Graphics) {
-        let want = (g.anisotropy, g.mipmaps, g.shadow_resolution, g.sprite_filter == "sharp", self.bc && g.texture_compression == "big");
+        let want = (g.anisotropy, g.mipmaps, g.shadow_resolution, g.sprite_filter == "sharp", self.bc && g.texture_compression == "big" && !cfg!(target_arch = "wasm32"));
         if want == self.applied {
             return;
         }

@@ -328,7 +328,7 @@ fn cache_write(c: &Compress, file: &std::path::Path, d: &Decoded, mips: bool) {
     let path = cache_file(c, file, mips);
     let _ = std::fs::create_dir_all(&c.dir);
     // Written beside it first, so a half-written file is never read.
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let tmp = path.with_extension(format!("tmp{}", if cfg!(target_arch = "wasm32") { 0 } else { std::process::id() }));
     if std::fs::write(&tmp, &b).is_ok() && std::fs::rename(&tmp, &path).is_err() {
         let _ = std::fs::remove_file(&tmp);
     }

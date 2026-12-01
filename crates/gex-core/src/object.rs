@@ -732,7 +732,9 @@ pub fn new_uid() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
     let t = crate::time::SystemTime::now().duration_since(crate::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
-    splitmix(t ^ ((std::process::id() as u64) << 32) ^ N.fetch_add(0x9E37_79B9, Ordering::Relaxed)) | 1
+    // (A browser has no process ids.)
+    let pid = if cfg!(target_arch = "wasm32") { 0 } else { std::process::id() as u64 };
+    splitmix(t ^ (pid << 32) ^ N.fetch_add(0x9E37_79B9, Ordering::Relaxed)) | 1
 }
 
 /// An object uid from its path (the same on every computer).

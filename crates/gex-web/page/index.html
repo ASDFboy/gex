@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>GEX_GAME_NAME</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #gex-start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+    color: #eee; font: 18px system-ui, sans-serif; background: #000; cursor: pointer; z-index: 2; }
+  #gex-start button { font: inherit; padding: 12px 28px; border-radius: 8px; border: 1px solid #666; background: #1c1c1c; color: #eee; cursor: pointer; }
+  #gex-status { position: fixed; left: 0; right: 0; bottom: 18px; text-align: center; color: #aaa; font: 14px system-ui, sans-serif; z-index: 3; }
+</style>
+</head>
+<body>
+<canvas id="gex-canvas"></canvas>
+<div id="gex-start"><div>GEX_GAME_NAME</div><button>Play</button></div>
+<div id="gex-status"></div>
+<script type="module">
+  import init, { start } from "./gex_web.js";
+  const status = document.getElementById("gex-status");
+  const cover = document.getElementById("gex-start");
+  // Browsers only let a page make sound after a click: the game starts on one.
+  cover.addEventListener("click", async () => {
+    cover.remove();
+    status.textContent = "Loading…";
+    try {
+      await init();
+      await start("gex-canvas");
+      document.getElementById("gex-canvas").focus();
+    } catch (e) {
+      status.textContent = "The game couldn't start: " + e;
+    }
+  }, { once: true });
+  if (location.protocol === "file:") {
+    status.textContent = "Open this page from a web server (itch.io, GitHub Pages, or python -m http.server): browsers don't run games straight from files.";
+  }
+</script>
+</body>
+</html>
