@@ -127,7 +127,7 @@ jobs:
             android-log.txt
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
@@ -165,7 +165,7 @@ jobs:
             mac-log.txt
 
   ios:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --target aarch64-apple-ios --target aarch64-apple-ios-sim
