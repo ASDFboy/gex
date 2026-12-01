@@ -1,5 +1,5 @@
 //! Exports a project with a player, like the editor does (used by CI to try the players).
-//! cargo run -p gex-export --example export -- <web|android|ios> <project folder> <player> <out>
+//! cargo run -p gex-export --example export -- <web|android|aab|ios> <project folder> <player> <out>
 //! The player: the web player's folder; the Android player's folder (lib/<abi>/libgex_android.so);
 //! the iOS player's GEX.app. Android apps are signed with a new key each time.
 
@@ -18,12 +18,16 @@ fn main() -> Result<(), String> {
     let out = std::path::Path::new(out);
     match kind.as_str() {
         "web" => gex_export::web::export(out, player, &game, false),
-        "android" => {
+        "android" | "aab" => {
             let mut libs = Vec::new();
             for e in std::fs::read_dir(player.join("lib")).map_err(|e| e.to_string())?.flatten() {
                 libs.push((e.file_name().to_string_lossy().into_owned(), e.path().join("libgex_android.so")));
             }
-            gex_export::android::export(out, &libs, &game, &gex_export::android::new_key("GEX test")?)
+            if kind == "aab" {
+                gex_export::aab::bundle(out, &libs, &game, &gex_export::aab::new_rsa_key("GEX test")?)
+            } else {
+                gex_export::android::export(out, &libs, &game, &gex_export::android::new_key("GEX test")?)
+            }
         }
         "ios" => gex_export::ios::export(out, player, &game),
         k => Err(format!("{}: web, android or ios", k)),

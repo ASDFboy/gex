@@ -93,7 +93,7 @@ pub fn new_key(name: &str) -> Result<String, String> {
 }
 
 /// One DER element.
-fn der(tag: u8, body: &[u8]) -> Vec<u8> {
+pub(crate) fn der(tag: u8, body: &[u8]) -> Vec<u8> {
     let mut out = vec![tag];
     let n = body.len();
     if n < 128 {
@@ -107,7 +107,7 @@ fn der(tag: u8, body: &[u8]) -> Vec<u8> {
     out
 }
 
-fn pem(label: &str, der: &[u8]) -> String {
+pub(crate) fn pem(label: &str, der: &[u8]) -> String {
     use base64::Engine;
     let b = base64::engine::general_purpose::STANDARD.encode(der);
     let mut s = format!("-----BEGIN {}-----\n", label);
@@ -140,9 +140,4 @@ mod tests {
         assert!(a.read("assets/game.gexpack").is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
-}
-
-/// An Android App Bundle (.aab), what Google Play takes.
-pub fn bundle(_dest: &Path, _libs: &[(String, std::path::PathBuf)], _game: &crate::Game, _key_pem: &str) -> Result<(), String> {
-    Err("Google Play bundles aren't made yet".into())
 }

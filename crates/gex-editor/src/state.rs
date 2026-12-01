@@ -2124,8 +2124,8 @@ impl EditorState {
                 }
                 (Platform::Android, Kind::Store) => {
                     let out = dest.join(format!("{}.aab", file_name));
-                    let key = gex_export::android::signing_key(&android_key_file())?;
-                    gex_export::android::bundle(&out, &android_libs(player)?, &game, &key)?;
+                    let key = gex_export::aab::upload_key(&config_dir().join("android-upload-key.pem"))?;
+                    gex_export::aab::bundle(&out, &android_libs(player)?, &game, &key)?;
                     out
                 }
                 (Platform::Android, _) => {

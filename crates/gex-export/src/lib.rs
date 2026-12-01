@@ -3,6 +3,7 @@
 //! Linux from the editor's export (the player program next to the game's folder), which this
 //! packs as an installer (setup .exe, .pkg, .deb) or a portable .zip.
 
+pub mod aab;
 pub mod android;
 pub mod archive;
 pub mod bom;

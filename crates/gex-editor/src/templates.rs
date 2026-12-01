@@ -248,6 +248,8 @@ mod tests {
         // Android and iOS.
         let (apk, _) = st.export(&out, Platform::Android, Kind::Installer, &players.join("android"), "Demo").unwrap();
         assert!(apk.extension().unwrap() == "apk" && std::fs::metadata(&apk).unwrap().len() > 1000);
+        let (aab, _) = st.export(&out, Platform::Android, Kind::Store, &players.join("android"), "Demo").unwrap();
+        assert!(zip_names(&aab).contains(&"base/manifest/AndroidManifest.xml".to_string()));
         let (ipa, _) = st.export(&out, Platform::Ios, Kind::Installer, &players.join("ios"), "Demo").unwrap();
         assert!(zip_names(&ipa).contains(&"Payload/GEX.app/game.gexpack".to_string()));
         // Windows, macOS and Linux, as installers and portable zips.
