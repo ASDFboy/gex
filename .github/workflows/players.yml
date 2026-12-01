@@ -192,10 +192,14 @@ jobs:
           xcrun simctl boot "$DEV"
           xcrun simctl bootstatus "$DEV" -b
           xcrun simctl install "$DEV" demo/Payload/GEX.app
-          xcrun simctl launch --stdout="$PWD/ios-out.txt" --stderr="$PWD/ios-err.txt" "$DEV" gex.game.gexdemo
+          SIMCTL_CHILD_RUST_BACKTRACE=1 xcrun simctl launch --stdout="$PWD/ios-out.txt" --stderr="$PWD/ios-err.txt" "$DEV" gex.game.gexdemo
           sleep 30
           xcrun simctl io "$DEV" screenshot ios.png
           cat ios-out.txt ios-err.txt | tail -40 || true
+          xcrun simctl spawn "$DEV" log show --last 2m --style compact --predicate 'process == "gex-ios" OR eventMessage CONTAINS "gex.game.gexdemo"' > ios-log.txt 2>&1 || true
+          tail -60 ios-log.txt
+          mkdir -p crash && cp ~/Library/Logs/DiagnosticReports/gex-ios* crash/ 2>/dev/null || true
+          ls crash; head -c 6000 crash/* 2>/dev/null || true
           xcrun simctl spawn "$DEV" launchctl list | grep gex.game.gexdemo
       - uses: actions/upload-artifact@v4
         if: always() && env.TEST == 'true'
@@ -204,3 +208,4 @@ jobs:
           path: |
             ios.png
             ios-*.txt
+            crash/*

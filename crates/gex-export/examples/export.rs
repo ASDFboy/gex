@@ -13,7 +13,7 @@ fn main() -> Result<(), String> {
     let text = std::fs::read_to_string(dir.join(gex_core::project::PROJECT_FILE)).map_err(|e| e.to_string())?;
     let pack = gex_player::pack::pack(dir, &text)?;
     let d = &p.config.display;
-    let game = gex_export::Game { name: p.config.name.clone(), pack, icon: None, landscape: d.width >= d.height };
+    let game = gex_export::Game { name: p.config.name.clone(), pack, icon: image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../gex-editor/assets/game-icon.png")).ok().map(|i| i.to_rgba8()), landscape: d.width >= d.height };
     let player = std::path::Path::new(player);
     let out = std::path::Path::new(out);
     match kind.as_str() {
