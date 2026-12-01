@@ -427,8 +427,11 @@ mod mf {
 
     pub struct Reader {
         reader: IMFSourceReader,
+        /// The decoded pictures' size (often rounded up to whole 16-pixel blocks)...
         w: u32,
         h: u32,
+        /// ...and the part of them that's the video (x, y, width, height).
+        shown: (u32, u32, u32, u32),
         /// Bytes from one row to the next (negative: the picture is stored bottom row first).
         stride: i32,
         length: f64,
@@ -464,7 +467,7 @@ mod mf {
                     .GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION)
                     .map(|pv| pv.Anonymous.Anonymous.Anonymous.uhVal as f64 / 10_000_000.0)
                     .unwrap_or(0.0);
-                let mut r = Reader { reader, w: 0, h: 0, stride: 0, length, skip_to: 0.0 };
+                let mut r = Reader { reader, w: 0, h: 0, shown: (0, 0, 0, 0), stride: 0, length, skip_to: 0.0 };
                 r.read_format()?;
                 Ok(r)
             }
@@ -477,6 +480,27 @@ mod mf {
                 let size = mt.GetUINT64(&MF_MT_FRAME_SIZE).map_err(|e| e.message())?;
                 (self.w, self.h) = ((size >> 32) as u32, size as u32);
                 self.stride = mt.GetUINT32(&MF_MT_DEFAULT_STRIDE).map(|s| s as i32).unwrap_or(self.w as i32 * 4);
+                // The decoder's pictures are whole 16-pixel blocks (a 180-line video comes out
+                // 192 lines): the video is the part its "aperture" says, or the size it was made.
+                self.shown = (0, 0, self.w, self.h);
+                let mut area = [0u8; 16];
+                let aperture = [MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_GEOMETRIC_APERTURE].into_iter().find(|k| mt.GetBlob(k, &mut area, None).is_ok());
+                if aperture.is_some() {
+                    let x = i16::from_le_bytes([area[2], area[3]]).max(0) as u32;
+                    let y = i16::from_le_bytes([area[6], area[7]]).max(0) as u32;
+                    let cx = i32::from_le_bytes(area[8..12].try_into().unwrap()).max(0) as u32;
+                    let cy = i32::from_le_bytes(area[12..16].try_into().unwrap()).max(0) as u32;
+                    if cx > 0 && cy > 0 && x + cx <= self.w && y + cy <= self.h {
+                        self.shown = (x, y, cx, cy);
+                    }
+                } else if let Ok(native) = self.reader.GetNativeMediaType(VIDEO, 0) {
+                    if let Ok(n) = native.GetUINT64(&MF_MT_FRAME_SIZE) {
+                        let (nw, nh) = ((n >> 32) as u32, n as u32);
+                        if nw > 0 && nh > 0 && nw <= self.w && nh <= self.h {
+                            self.shown = (0, 0, nw, nh);
+                        }
+                    }
+                }
                 Ok(())
             }
         }
@@ -507,14 +531,15 @@ mod mf {
                     buf.Lock(&mut p, None, Some(&mut len)).ok()?;
                     let data = std::slice::from_raw_parts(p, len as usize);
                     let (w, h) = (self.w as usize, self.h as usize);
+                    let (ox, oy, vw, vh) = (self.shown.0 as usize, self.shown.1 as usize, self.shown.2 as usize, self.shown.3 as usize);
                     let row = self.stride.unsigned_abs() as usize;
-                    let mut rgba = vec![255u8; w * h * 4];
+                    let mut rgba = vec![255u8; vw * vh * 4];
                     if row >= w * 4 && data.len() >= row * (h - 1) + w * 4 {
-                        for y in 0..h {
+                        for y in 0..vh {
                             // Bottom-up pictures (negative stride) start from the last row.
-                            let sy = if self.stride < 0 { h - 1 - y } else { y };
-                            let src = &data[sy * row..sy * row + w * 4];
-                            let dst = &mut rgba[y * w * 4..(y + 1) * w * 4];
+                            let sy = if self.stride < 0 { h - 1 - (y + oy) } else { y + oy };
+                            let src = &data[sy * row + ox * 4..sy * row + (ox + vw) * 4];
+                            let dst = &mut rgba[y * vw * 4..(y + 1) * vw * 4];
                             for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
                                 // RGB32 is blue, green, red, (unused).
                                 d[0] = s[2];
@@ -524,7 +549,7 @@ mod mf {
                         }
                     }
                     let _ = buf.Unlock();
-                    return Some((ts as f64 / 10_000_000.0, self.w, self.h, rgba));
+                    return Some((ts as f64 / 10_000_000.0, vw as u32, vh as u32, rgba));
                 }
                 None
             }
