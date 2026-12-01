@@ -14,3 +14,4 @@ path = "src/main.rs"
 gex-core.workspace = true
 gex-player.workspace = true
 eframe.workspace = true
+log = "0.4"

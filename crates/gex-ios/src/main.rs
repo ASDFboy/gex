@@ -2,8 +2,28 @@
 //! pack: the first time a version of the game runs, it's unpacked into the app's own storage,
 //! where the game's files and its saves live.
 
+/// Warnings and errors (from GEX, eframe, wgpu) go to stderr: Xcode's console and the
+/// simulator's --stderr show them.
+#[cfg(target_os = "ios")]
+struct Stderr;
+#[cfg(target_os = "ios")]
+impl log::Log for Stderr {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Warn || (m.level() <= log::Level::Info && m.target().starts_with("gex"))
+    }
+    fn log(&self, r: &log::Record) {
+        if self.enabled(r.metadata()) {
+            eprintln!("[{} {}] {}", r.level(), r.target(), r.args());
+        }
+    }
+    fn flush(&self) {}
+}
+
 #[cfg(target_os = "ios")]
 fn start() -> Result<(), String> {
+    static LOGGER: Stderr = Stderr;
+    let _ = log::set_logger(&LOGGER).map(|()| log::set_max_level(log::LevelFilter::Info));
+    eprintln!("GEX player starting");
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let bundle = exe.parent().ok_or("no app folder")?;
     // The app's own storage (it's kept across updates; the app folder isn't writable).
@@ -27,7 +47,13 @@ fn start() -> Result<(), String> {
         opts,
         Box::new(move |cc| {
             cc.egui_ctx.set_theme(eframe::egui::Theme::Dark);
-            gex_player::play::PlayerApp::new(project).map(|a| Box::new(a) as Box<dyn eframe::App>).map_err(|e| e.into())
+            match gex_player::play::PlayerApp::new(project) {
+                Ok(a) => Ok(Box::new(a) as Box<dyn eframe::App>),
+                Err(e) => {
+                    eprintln!("the game couldn't start: {}", e);
+                    Err(e.into())
+                }
+            }
         }),
     )
     .map_err(|e| e.to_string())
