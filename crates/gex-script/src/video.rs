@@ -80,6 +80,11 @@ impl VideoPlayer {
     /// Each game frame (the browser's player shows its newest picture then; here a thread does).
     pub fn pump(&mut self) {}
 
+    /// (Problems here show when it opens.)
+    pub fn take_error(&mut self) -> Option<String> {
+        None
+    }
+
     /// Opens the video (on its own thread, which then decodes it) and starts it.
     pub fn start(path: std::path::PathBuf, playing: bool, looping: bool) -> Result<VideoPlayer, String> {
         let key = format!("{}{}", gex_core::video::PREFIX, NEXT.fetch_add(1, Relaxed));
@@ -261,6 +266,9 @@ mod web {
         reported: std::cell::Cell<bool>,
         loops: u64,
         loops_seen: u64,
+        /// What the browser said when it couldn't play it (once).
+        error: std::rc::Rc<std::cell::RefCell<Option<String>>>,
+        _on_error: wasm_bindgen::closure::Closure<dyn FnMut(wasm_bindgen::JsValue)>,
     }
 
     // The web game runs on one thread (no threads in the browser build).
@@ -289,11 +297,39 @@ mod web {
             let ctx: web_sys::CanvasRenderingContext2d = canvas.get_context_with_context_options("2d", &opts).map_err(err)?.ok_or("no 2d canvas")?.dyn_into().map_err(|_| "no 2d canvas")?;
             let key = format!("{}{}", gex_core::video::PREFIX, NEXT.fetch_add(1, Relaxed));
             let shared = gex_core::video::open(&key);
-            let v = VideoPlayer { key, length: 0.0, sound: 0, el, canvas, ctx, url, shared, seq: 0, shown: -1.0, last_t: 0.0, looping, reported: std::cell::Cell::new(false), loops: 0, loops_seen: 0 };
+            let error = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let e2 = error.clone();
+            let on_error = wasm_bindgen::closure::Closure::<dyn FnMut(wasm_bindgen::JsValue)>::new(move |e: wasm_bindgen::JsValue| {
+                let why = js_sys::Reflect::get(&e, &"message".into()).ok().and_then(|m| m.as_string()).unwrap_or_else(|| "this browser can't play it".into());
+                e2.borrow_mut().get_or_insert(why);
+            });
+            el.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+            let v = VideoPlayer { key, length: 0.0, sound: 0, el, canvas, ctx, url, shared, seq: 0, shown: -1.0, last_t: 0.0, looping, reported: std::cell::Cell::new(false), loops: 0, loops_seen: 0, error, _on_error: on_error };
             if playing {
-                let _ = v.el.play();
+                v.play();
             }
             Ok(v)
+        }
+
+        /// Plays; a browser that can't (no decoder for it) says why, kept for take_error.
+        fn play(&self) {
+            if let Ok(p) = self.el.play() {
+                let e = self.error.clone();
+                let c = wasm_bindgen::closure::Closure::once(move |x: wasm_bindgen::JsValue| {
+                    let why = js_sys::Reflect::get(&x, &"message".into()).ok().and_then(|m| m.as_string()).unwrap_or_else(|| format!("{:?}", x));
+                    // (Pausing before it started isn't a failure.)
+                    if !why.contains("pause") {
+                        e.borrow_mut().get_or_insert(format!("this browser can't play it: {}", why));
+                    }
+                });
+                let _ = p.catch(&c);
+                c.forget();
+            }
+        }
+
+        /// What went wrong playing it, once.
+        pub fn take_error(&mut self) -> Option<String> {
+            self.error.borrow_mut().take()
         }
 
         /// Copies out the newest picture, when there's a new one.
@@ -331,7 +367,7 @@ mod web {
                     self.el.set_current_time(0.0);
                     self.reported.set(false);
                 }
-                let _ = self.el.play();
+                self.play();
             } else {
                 let _ = self.el.pause();
             }

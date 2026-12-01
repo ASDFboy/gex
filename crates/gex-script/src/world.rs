@@ -1793,6 +1793,10 @@ impl Game {
                 }
                 let Some(Video { player: Some(p), .. }) = st.videos.get_mut(&id) else { continue };
                 p.pump();
+                if let Some(e) = p.take_error() {
+                    st.log(LogKind::Error, format!("video {}: {}", path, e));
+                    continue;
+                }
                 p.set_looping(looping);
                 if p.take_ended() {
                     ended.push(id);

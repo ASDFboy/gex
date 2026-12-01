@@ -57,7 +57,9 @@ jobs:
           (cd site && python3 -m http.server 8642 >/dev/null 2>&1 &)
           (cd app && python3 -m http.server 8643 >/dev/null 2>&1 &)
           cd .github/ci && npm init -y >/dev/null && npm install playwright@1.49.1 >/dev/null
-          npx playwright install --with-deps chromium >/dev/null
+          # Google Chrome, as people have it (Playwright's own Chromium can't play H.264 video).
+          npx playwright install --with-deps chrome >/dev/null
+          export PW_CHANNEL=chrome
           node webshot.js http://localhost:8642/index.html ../../web.png 20000
           ! cmp -s ../../web.png ../../web-2.png || { echo "the video isn't moving"; exit 1; }
           node webapp.js http://localhost:8643/index.html ../../webapp.png
@@ -69,7 +71,7 @@ jobs:
           (cd net && python3 -m http.server 8644 >/dev/null 2>&1 &)
           GEX_REALTIME=1 ./target/release/examples/run_blueprint .github/ci/net-check res://host.jblueprint 60 > host-log.txt 2>&1 &
           sleep 2
-          cd .github/ci && node webshot.js http://localhost:8644/index.html ../../net.png 15000
+          cd .github/ci && PW_CHANNEL=chrome node webshot.js http://localhost:8644/index.html ../../net.png 15000
           cd ../.. && cat host-log.txt
           grep -q "joined 2" host-log.txt
       - uses: actions/upload-artifact@v4

@@ -5,7 +5,8 @@
 const { chromium } = require('playwright');
 (async () => {
   const [url, out] = process.argv.slice(2);
-  const browser = await chromium.launch();
+  // PW_CHANNEL=chrome: Google Chrome, which plays H.264 videos (Playwright's own Chromium doesn't).
+  const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
   const context = await browser.newContext({ viewport: { width: 1200, height: 675 } });
   const page = await context.newPage();
   const logs = [];
