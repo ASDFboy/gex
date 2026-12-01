@@ -32,6 +32,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("BROADCAST", "(event, inputs...)", "the same as EMIT: every object with on_<event> receives it"),
     ("TIMER", "(name, seconds, repeat)", "runs on_timer(name) and on_timer_<name>() later"),
     ("TWEEN", "(object, property, to, seconds, ease)", "slides a number, position or color to a new value; ease: linear, in, out (default), in_out, back, bounce, elastic; then on_tween_end(property)"),
+    ("VIDEO_PLAY", "(object)", "plays a Sprite2D's video (from the start if it had finished): sets its video_playing"),
+    ("VIDEO_PAUSE", "(object)", "pauses a Sprite2D's video where it is"),
+    ("VIDEO_SEEK", "(object, seconds)", "jumps a Sprite2D's video (and its sound) to that time"),
+    ("VIDEO_TIME", "(object)", "where a Sprite2D's video is, in seconds"),
+    ("VIDEO_LENGTH", "(object)", "how long a Sprite2D's video is, in seconds (0 until it's open)"),
     ("TWEEN_STOP", "(object, property)", "stops an object's tweens (just that property's, if given), leaving the value where it is"),
     ("TIMER_STOP", "(name)", "cancels this object's timer"),
     ("COLLIDING", "(object)", "the objects touching this one now, as a table of ids"),
@@ -322,6 +327,7 @@ fn look(s: &mut gex_core::render::Sprite, o: Option<&Rc<jlb::value::Table>>) {
         _ => None,
     };
     s.lit = opt_bool(o, "lit", true);
+    s.slice = opt_num(o, "slice", 0.0).max(0.0) as f32;
     let a = opt_num(o, "alpha", 1.0) as f32;
     s.color[3] *= a;
 }
@@ -700,6 +706,35 @@ impl Host for EngineHost {
                 st.tweens.retain(|t| !(t.object == id && t.prop == prop));
                 st.tweens.push(crate::tween::Tween { object: id, prop, from, to, time: 0.0, length: num_arg(&a, 3, 0.5).max(0.0), ease });
                 Ok(Value::Null)
+            }
+            "VIDEO_PLAY" | "VIDEO_PAUSE" => {
+                let id = target(st, a.first())?;
+                if let Some(n) = st.tree.get_mut(id) {
+                    n.props.insert("video_playing".into(), gex_core::Variant::Bool(name == "VIDEO_PLAY"));
+                }
+                Ok(Value::Null)
+            }
+            "VIDEO_SEEK" => {
+                let id = target(st, a.first())?;
+                let t = num_arg(&a, 1, 0.0).max(0.0);
+                if let Some(crate::world::Video { player: Some(p), path }) = st.videos.get_mut(&id) {
+                    p.seek(t);
+                    st.audio.stop(p.sound);
+                    let vol = st.tree.get(id).map(|n| n.num("video_volume", 1.0) as f32).unwrap_or(1.0);
+                    p.sound = st.audio.play_track(&st.vfs, path, vol, t).unwrap_or(0);
+                    if !p.playing() {
+                        st.audio.set_playing(p.sound, false);
+                    }
+                }
+                Ok(Value::Null)
+            }
+            "VIDEO_TIME" | "VIDEO_LENGTH" => {
+                let id = target(st, a.first())?;
+                let v = match st.videos.get(&id) {
+                    Some(crate::world::Video { player: Some(p), .. }) => if name == "VIDEO_TIME" { p.time().min(p.length.max(p.time())) } else { p.length },
+                    _ => 0.0,
+                };
+                Ok(num(v))
             }
             "TWEEN_STOP" => {
                 let id = target(st, a.first())?;

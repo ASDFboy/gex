@@ -24,6 +24,7 @@ pub mod settings;
 pub mod tiles;
 pub mod tree;
 pub mod variant;
+pub mod video;
 
 pub use glam;
 pub use object::{Object, ObjectId, ObjectKind, Transform};

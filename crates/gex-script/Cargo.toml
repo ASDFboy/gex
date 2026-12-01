@@ -14,7 +14,8 @@ rodio.workspace = true
 xmrs = "0.15"
 xmrsplayer = "0.15"
 # Opus (.opus): a pure-Rust decoder for Symphonia (the audio decoder rodio uses).
-symphonia = { version = "0.6", default-features = false, features = ["ogg"] }
+# Also a video's sound (AAC in .mp4).
+symphonia = { version = "0.6", default-features = false, features = ["ogg", "isomp4", "aac"] }
 symphonia-opus = "0.1"
 serde_json.workspace = true
 serde.workspace = true
@@ -23,3 +24,12 @@ slotmap.workspace = true
 rapier2d = "0.36"
 rapier3d = "0.36"
 glam = { version = "0.33" }
+
+# Video: Windows' own decoders (Media Foundation) on Windows; OpenH264 (BSD) and an .mp4
+# reader (MIT) elsewhere.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Foundation"] }
+
+[target.'cfg(not(windows))'.dependencies]
+openh264 = "0.9"
+mp4 = "0.14"

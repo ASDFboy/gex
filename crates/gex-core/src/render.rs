@@ -101,7 +101,7 @@ fn sprite_2d(id: ObjectId, n: &crate::Object, model: Mat4, z: f32, tint_down: [f
     let (mut w, mut h, mut color, mut centered, mut pivot) = (32.0f64, 32.0f64, [1.0f32; 4], true, [0.5f64, 0.5f64]);
     let (mut texture, mut layer, mut hf, mut vf, mut frame) = ("", 0.0f64, 1.0f64, 1.0f64, 0.0f64);
     let (mut flip, mut parallax, mut repeat) = ([false; 2], [1.0f64, 1.0f64], [false; 2]);
-    let (mut fx, mut shader, mut values, mut opacity) = ([0.0f64, 0.0, 1.0, 0.0], "", [0.0f32; 4], 1.0f64);
+    let (mut fx, mut shader, mut values, mut opacity, mut slice) = ([0.0f64, 0.0, 1.0, 0.0], "", [0.0f32; 4], 1.0f64, 0.0f64);
     let num = |v: &Variant, d: f64| v.as_f64().unwrap_or(d);
     for (k, v) in &n.props {
         match k.as_str() {
@@ -132,6 +132,7 @@ fn sprite_2d(id: ObjectId, n: &crate::Object, model: Mat4, z: f32, tint_down: [f
             "value_3" => values[2] = num(v, 0.0) as f32,
             "value_4" => values[3] = num(v, 0.0) as f32,
             "opacity" => opacity = num(v, 1.0),
+            "slice" => slice = num(v, 0.0),
             _ => {}
         }
     }
@@ -156,6 +157,7 @@ fn sprite_2d(id: ObjectId, n: &crate::Object, model: Mat4, z: f32, tint_down: [f
         effects: [fx[0] as f32, (fx[1] / 360.0) as f32, (1.0 - fx[2]).clamp(-4.0, 1.0) as f32, fx[3].clamp(0.0, 1.0) as f32],
         shader: shader.to_string(),
         values,
+        slice: slice.max(0.0) as f32,
     }
 }
 
@@ -242,6 +244,9 @@ pub struct Sprite {
     pub shader: String,
     /// The custom shader's four values (`values` in the shader).
     pub values: [f32; 4],
+    /// Nine-slice: this many of the picture's pixels on each side keep their size when the
+    /// sprite is stretched (corners stay sharp, edges stretch one way, the middle both); 0 = off.
+    pub slice: f32,
 }
 
 impl Sprite {
@@ -286,6 +291,7 @@ impl Default for Sprite {
             effects: [0.0; 4],
             shader: String::new(),
             values: [0.0; 4],
+            slice: 0.0,
         }
     }
 }

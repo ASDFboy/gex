@@ -1625,3 +1625,48 @@ fn new_drawing_and_queries_work() {
     assert_eq!(prop_of(&g2, "Next", "hud_here"), Some(Variant::Bool(true)));
     assert_eq!(prop_of(&g2, "Hud", "ticks"), Some(Variant::Num(105.0)), "kept counting, on_create once");
 }
+
+/// A Sprite2D's video plays (on its own clock), shows as its picture, can be paused, seeked
+/// and looped, and says when it ends.
+#[test]
+fn sprite_videos_play_pause_and_end() {
+    let name = if cfg!(windows) { "test_b.mp4" } else { "test.mp4" };
+    let video = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(name)).unwrap();
+    let p = project(
+        "video",
+        &[
+            ("main.jblueprint", r#"(root: (name: "Root", kind: Some(Object2D), children: [(name: "Screen", kind: Some(Sprite2D), props: {"video": Res("res://clip.mp4"), "video_volume": Num(0.0)}, scripts: ["res://screen.jlb"])]))"#),
+            ("screen.jlb", "DEF on_video_end() {\n\tPRINT(\"ended at \" + STR(ROUND(VIDEO_TIME(NULL) * 10)))\n}\n"),
+        ],
+    );
+    std::fs::write(p.dir.join("clip.mp4"), video).unwrap();
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    let mut step = |g: &mut Game, n: usize| {
+        for _ in 0..n {
+            g.frame(1.0 / 60.0, HashSet::new(), [0.0, 0.0], HashSet::new());
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    step(&mut g, 2);
+    let errors: Vec<_> = g.take_logs().into_iter().filter(|l| l.kind == LogKind::Error).map(|l| l.text).collect();
+    assert!(errors.is_empty(), "{:?}", errors);
+    let list = g.render_list();
+    let key = list.sprites.iter().find(|s| s.texture.starts_with(gex_core::video::PREFIX)).map(|s| s.texture.clone()).expect("the sprite shows the video");
+    let frame = gex_core::video::get(&key).unwrap().frame.lock().unwrap().take();
+    assert!(frame.is_some_and(|f| (f.w, f.h) == (160, 96)), "a frame came out");
+    let screen = g.tree().find_named("Screen").unwrap();
+    // Paused: time stands still.
+    g.st.borrow_mut().tree.get_mut(screen).unwrap().props.insert("video_playing".into(), Variant::Bool(false));
+    step(&mut g, 3);
+    let t0 = g.st.borrow().videos[&screen].player.as_ref().unwrap().time();
+    step(&mut g, 10);
+    let t1 = g.st.borrow().videos[&screen].player.as_ref().unwrap().time();
+    assert!((t1 - t0).abs() < 0.02, "paused: {} → {}", t0, t1);
+    // Played again, it ends about a second in, and says so once.
+    g.st.borrow_mut().tree.get_mut(screen).unwrap().props.insert("video_playing".into(), Variant::Bool(true));
+    step(&mut g, 130);
+    let printed: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    assert_eq!(printed.iter().filter(|t| t.starts_with("ended")).count(), 1, "{:?}", printed);
+    assert!(printed.iter().any(|t| t == "ended at 10"), "{:?}", printed);
+    assert_eq!(g.tree().objects[screen].props.get("video_playing"), Some(&Variant::Bool(false)));
+}

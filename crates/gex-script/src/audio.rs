@@ -123,6 +123,7 @@ impl Opus {
         use symphonia::core::io::MediaSourceStream;
         use symphonia::core::meta::MetadataOptions;
         let mut codecs = CodecRegistry::new();
+        symphonia::default::register_enabled_codecs(&mut codecs);
         codecs.register_audio_decoder_at_tier::<symphonia_opus::OpusDecoder>(Tier::Fallback);
         let mss = MediaSourceStream::new(Box::new(Cursor::new(Bytes(bytes.clone()))), Default::default());
         let format = symphonia::default::get_probe().probe(&Hint::new(), mss, FormatOptions::default(), MetadataOptions::default()).map_err(|e| e.to_string())?;
@@ -136,7 +137,19 @@ impl Opus {
     }
 
     fn new(bytes: std::sync::Arc<Vec<u8>>, looped: bool) -> Result<Opus, String> {
-        let (format, decoder, track, rate, channels) = Opus::open(&bytes)?;
+        Opus::starting_at(bytes, looped, 0.0)
+    }
+
+    /// From `start` seconds in (a video's sound after seeking).
+    fn starting_at(bytes: std::sync::Arc<Vec<u8>>, looped: bool, start: f64) -> Result<Opus, String> {
+        let (mut format, mut decoder, track, rate, channels) = Opus::open(&bytes)?;
+        if start > 0.0 {
+            use symphonia::core::formats::{SeekMode, SeekTo};
+            if let Some(time) = symphonia::core::units::Time::try_from_secs_f64(start) {
+                let _ = format.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(track) });
+                decoder.reset();
+            }
+        }
         let mut o = Opus { bytes, looped, format, decoder, track, buf: Vec::new(), at: 0, rate, channels };
         // The first packet tells the real rate and channels.
         o.refill();
@@ -356,6 +369,33 @@ impl Audio {
         self.players.insert(id, player);
         self.pans.insert(id, pan);
         Ok(id)
+    }
+
+    /// A video's sound (the sound track of an .mp4), from `start` seconds in.
+    pub fn play_track(&mut self, vfs: &Vfs, path: &str, volume: f32, start: f64) -> Result<u64, String> {
+        let bytes = self.bytes(vfs, path)?;
+        let master = self.master;
+        let Some(dev) = self.device() else { return Ok(0) };
+        let player = rodio::Player::connect_new(dev.mixer());
+        let src = Opus::starting_at(bytes, false, start).map_err(|e| format!("{}: {}", path, e))?;
+        let (channels, rate) = (src.channels(), src.sample_rate());
+        player.append(Guarded { inner: Some(Box::new(src)), channels, rate });
+        player.set_volume(volume * master);
+        let id = self.next;
+        self.next += 1;
+        self.players.insert(id, player);
+        Ok(id)
+    }
+
+    /// Holds a sound where it is (false) or carries it on (true).
+    pub fn set_playing(&mut self, id: u64, on: bool) {
+        if let Some(p) = self.players.get(&id) {
+            if on {
+                p.play();
+            } else {
+                p.pause();
+            }
+        }
     }
 
     pub fn stop(&mut self, id: u64) {

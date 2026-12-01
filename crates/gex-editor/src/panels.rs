@@ -954,6 +954,7 @@ fn event_label(h: &str) -> String {
         ("on_timeout", "Timer ran out"),
         ("on_animation_end", "Animation end"),
         ("on_tween_end", "Tween end"),
+        ("on_video_end", "Video end"),
         ("on_connected", "Joined a game"),
         ("on_join_failed", "Couldn't join"),
         ("on_player_joined", "Player joined"),

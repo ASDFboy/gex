@@ -52,9 +52,15 @@ pub const PAUSE_GROUP: &str = "while_paused";
 /// Events that stop for paused objects. Custom events (SEND / EMIT), on_create and on_destroy
 /// still run.
 fn pausable(handler: &str) -> bool {
-    ["on_step", "on_physics", "on_draw", "on_draw_gui", "on_timer", "on_key_", "on_press_", "on_release_", "on_mouse_", "on_collide", "on_pressed", "on_text_", "on_animation_end", "on_tween_end", "when_"]
+    ["on_step", "on_physics", "on_draw", "on_draw_gui", "on_timer", "on_key_", "on_press_", "on_release_", "on_mouse_", "on_collide", "on_pressed", "on_text_", "on_animation_end", "on_tween_end", "on_video_end", "when_"]
         .iter()
         .any(|p| handler.starts_with(p))
+}
+
+/// A Sprite2D's video (see world::videos).
+pub(crate) struct Video {
+    pub path: String,
+    pub player: Option<crate::video::VideoPlayer>,
 }
 
 /// Where a frame's time went (for the editor's profiler).
@@ -228,6 +234,8 @@ pub struct WorldState {
     /// Particles2D emitters and their live particles.
     pub(crate) particles: HashMap<ObjectId, crate::particles::Emitter>,
     pub(crate) particles_3d: HashMap<ObjectId, crate::particles::Emitter3>,
+    /// Sprite2D objects playing a video (or whose video couldn't be opened: not tried again).
+    pub(crate) videos: HashMap<ObjectId, Video>,
     /// The blueprint file being played ("" when the tree didn't come from one).
     pub blueprint: String,
     /// A multiplayer game (HOST_GAME / JOIN_GAME).
@@ -378,6 +386,7 @@ impl Game {
             tile_boxes: HashMap::new(),
             particles: HashMap::new(),
             particles_3d: HashMap::new(),
+            videos: HashMap::new(),
             tweens: Vec::new(),
             clips_playing: HashMap::new(),
             anim_files: HashMap::new(),
@@ -1135,6 +1144,7 @@ impl Game {
             crate::particles::update_3d(&st.tree, &mut st.particles_3d, dt as f32, &frozen3, amount);
         }
         self.timers(dt);
+        self.videos();
         let finished = {
             let mut st = self.st.borrow_mut();
             let st = &mut *st;
@@ -1626,6 +1636,15 @@ impl Game {
     pub fn render_list(&self) -> gex_core::render::RenderList {
         let st = self.st.borrow();
         let mut list = gex_core::render::extract(&st.tree);
+        // A Sprite2D playing a video shows its newest frame.
+        if !st.videos.is_empty() {
+            for s in &mut list.sprites {
+                if let Some(Video { player: Some(p), .. }) = st.videos.get(&s.object) {
+                    s.texture = p.key.clone();
+                    s.region = gex_core::render::Region::Whole;
+                }
+            }
+        }
         // Sprites in layer order so far (particles and drawings are added after).
         let drawn = list.sprites.len();
         list.graphics = st.project.config.graphics.clone();
@@ -1717,6 +1736,92 @@ impl Game {
             list.preload = std::mem::take(&mut st.preload);
         }
         list
+    }
+
+    /// Sprite2D videos: started, paused, looped and stopped as their properties say, with their
+    /// sound; on_video_end() when one finishes.
+    fn videos(&mut self) {
+        let mut ended = Vec::new();
+        {
+            let mut st = self.st.borrow_mut();
+            let st = &mut *st;
+            if st.videos.is_empty() && !st.tree.objects.values().any(|n| n.kind == ObjectKind::Sprite2D && !n.text("video").is_empty()) {
+                return;
+            }
+            let wanted: Vec<(ObjectId, String, bool, bool, f32)> = st
+                .tree
+                .objects
+                .iter()
+                .filter(|(_, n)| n.kind == ObjectKind::Sprite2D && !n.text("video").is_empty())
+                .map(|(id, n)| (id, n.text("video").to_string(), n.prop("video_playing").is_none_or(|v| v.as_bool()), n.prop("video_loop").is_some_and(|v| v.as_bool()), n.num("video_volume", 1.0) as f32))
+                .collect();
+            // Gone, or showing another video now.
+            let gone: Vec<ObjectId> = st.videos.iter().filter(|(id, v)| !wanted.iter().any(|w| w.0 == **id && w.1 == v.path)).map(|(id, _)| *id).collect();
+            for id in gone {
+                if let Some(Video { player: Some(p), .. }) = st.videos.remove(&id) {
+                    st.audio.stop(p.sound);
+                }
+            }
+            for (id, path, on, looping, volume) in wanted {
+                let on = on && !(st.paused && st.frozen(id));
+                if !st.videos.contains_key(&id) {
+                    let player = match st.vfs.disk_file(&path) {
+                        Some(f) => crate::video::VideoPlayer::start(f, on, looping),
+                        None => Err("a video has to be a file in the project".into()),
+                    };
+                    let player = match player {
+                        Ok(mut p) => {
+                            if on {
+                                p.sound = st.audio.play_track(&st.vfs, &path, volume, 0.0).unwrap_or(0);
+                            }
+                            Some(p)
+                        }
+                        Err(e) => {
+                            st.log(LogKind::Error, format!("video {}: {}", path, e));
+                            None
+                        }
+                    };
+                    st.videos.insert(id, Video { path: path.clone(), player });
+                }
+                let Some(Video { player: Some(p), .. }) = st.videos.get_mut(&id) else { continue };
+                p.set_looping(looping);
+                if p.take_ended() {
+                    ended.push(id);
+                    continue;
+                }
+                if p.ended() {
+                    // video_playing set back to TRUE after the end: from the start again.
+                    if on {
+                        p.set_playing(true);
+                        st.audio.stop(p.sound);
+                        p.sound = st.audio.play_track(&st.vfs, &path, volume, 0.0).unwrap_or(0);
+                    }
+                    continue;
+                }
+                if p.take_looped() {
+                    st.audio.stop(p.sound);
+                    p.sound = st.audio.play_track(&st.vfs, &path, volume, 0.0).unwrap_or(0);
+                }
+                if p.playing() != on && !p.ended() {
+                    p.set_playing(on);
+                    if p.sound == 0 && on {
+                        p.sound = st.audio.play_track(&st.vfs, &path, volume, p.time()).unwrap_or(0);
+                    } else {
+                        st.audio.set_playing(p.sound, on);
+                    }
+                }
+                st.audio.set_volume(p.sound, volume);
+            }
+            // Finished: video_playing goes to FALSE (setting it to TRUE plays it again).
+            for id in &ended {
+                if let Some(n) = st.tree.get_mut(*id) {
+                    n.props.insert("video_playing".into(), gex_core::Variant::Bool(false));
+                }
+            }
+        }
+        for id in ended {
+            self.run(id, "on_video_end", vec![]);
+        }
     }
 
     fn timers(&mut self, dt: f64) {

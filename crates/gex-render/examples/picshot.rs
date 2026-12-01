@@ -10,8 +10,16 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let (dir, res, out) = (&a[0], &a[1], &a[2]);
     let scale: f32 = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(1.0);
+    // PICSHOT_MAKE=WxH: makes the picture first (a gradient with an edge), for CI.
+    if let Ok(m) = std::env::var("PICSHOT_MAKE") {
+        let (w, h) = m.split_once('x').map(|(a, b)| (a.parse::<u32>().unwrap(), b.parse::<u32>().unwrap())).unwrap();
+        let img = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba([(x * 255 / w) as u8, (y * 255 / h) as u8, if x < w / 2 { 40 } else { 220 }, 255]));
+        img.save(std::path::Path::new(dir).join(res.trim_start_matches("res://"))).unwrap();
+    }
     let instance = wgpu::Instance::default();
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("no adapter");
+    // PICSHOT_FALLBACK: the software renderer (WARP on Windows), for machines without a GPU.
+    let fallback = std::env::var("PICSHOT_FALLBACK").is_ok();
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { force_fallback_adapter: fallback, ..Default::default() })).expect("no adapter");
     let feats = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
     eprintln!("adapter: {:?} {:?} bc={}", adapter.get_info().name, adapter.get_info().backend, !feats.is_empty());
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_features: feats, ..Default::default() })).expect("no device");
@@ -24,6 +32,13 @@ fn main() {
     let [w, h] = gex_assets::image_load::file_image_size(&std::path::Path::new(dir).join(res.trim_start_matches("res://"))).unwrap();
     s.props.insert("width".into(), Variant::Num(w as f64));
     s.props.insert("height".into(), Variant::Num(h as f64));
+    if let Ok(v) = std::env::var("PICSHOT_SLICE") {
+        // "slice,w,h"
+        let p: Vec<f64> = v.split(',').map(|x| x.parse().unwrap()).collect();
+        s.props.insert("slice".into(), Variant::Num(p[0]));
+        s.props.insert("width".into(), Variant::Num(p[1]));
+        s.props.insert("height".into(), Variant::Num(p[2]));
+    }
     tree.add(Some(root), s);
     let mut list = extract(&tree);
     list.graphics.texture_compression = a.get(4).cloned().unwrap_or_else(|| "big".into());
@@ -62,6 +77,14 @@ fn main() {
     let mut px = Vec::with_capacity((size[0] * size[1] * 4) as usize);
     for y in 0..size[1] {
         px.extend_from_slice(&data[(y * row) as usize..(y * row + size[0] * 4) as usize]);
+    }
+    // PICSHOT_CHECK: fail when anything went wrong or nothing was drawn (CI).
+    if std::env::var("PICSHOT_CHECK").is_ok() {
+        assert!(r.problems.is_empty(), "problems: {:?}", r.problems);
+        let c = (size[1] / 2 * size[0] + size[0] / 2) as usize * 4;
+        let corner = &px[..4];
+        assert_ne!(&px[c..c + 4], corner, "the picture wasn't drawn");
+        eprintln!("ok: middle {:?}, background {:?}", &px[c..c + 4], corner);
     }
     image::RgbaImage::from_raw(size[0], size[1], px).unwrap().save(out).unwrap();
 }

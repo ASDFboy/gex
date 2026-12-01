@@ -1,0 +1,39 @@
+# Checks GEX on Windows itself (the release is cross-built on Linux): the tests, and drawing
+# through DirectX 12 with WARP, Windows' software renderer (GitHub's machines have no graphics
+# card), so a shader or texture problem that only shows on Windows is caught before release.
+name: Windows check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      WGPU_BACKEND: dx12
+      PICSHOT_FALLBACK: "1"
+      PICSHOT_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --release --workspace
+      - name: Draw with WARP
+        shell: bash
+        run: |
+          cargo build --release -p gex-render --example picshot --example snapshot
+          mkdir -p ci
+          # A small picture, and a big one that is kept compressed (made, then read back from the cache).
+          ./target/release/examples/picshot crates/gex-editor/assets res://logo.png ci/small.png 4 big sharp
+          PICSHOT_MAKE=601x403 PICSHOT_WAIT=4000 ./target/release/examples/picshot ci res://big.png ci/big1.png 0.5 big sharp
+          ./target/release/examples/picshot ci res://big.png ci/big2.png 0.5 big sharp
+          ./target/release/examples/picshot ci res://big.png ci/big-off.png 0.5 off pixel
+          ./target/release/examples/snapshot ci/3d.png 3d
+          ./target/release/examples/snapshot ci/2d.png 2d
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-pictures
+          path: ci/*.png

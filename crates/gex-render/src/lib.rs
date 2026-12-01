@@ -330,6 +330,8 @@ pub struct Renderer {
     /// Uncompressed copies of compressed pictures, for 3D surfaces and the sky (whose texture
     /// coordinates wrap around, which the padding of a compressed picture would show in).
     whole: HashMap<String, Tex>,
+    /// Videos' newest frames (see gex_core::video), by key.
+    videos: HashMap<String, (Tex, wgpu::Texture)>,
     /// Fonts for 2D labels, and their text pictures by what they show.
     fonts: text::Fonts,
     texts: HashMap<String, TextTex>,
@@ -776,6 +778,7 @@ impl Renderer {
             bc: device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
             compress: None,
             whole: HashMap::new(),
+            videos: HashMap::new(),
             fonts: text::Fonts::default(),
             texts: HashMap::new(),
             frame_no: 0,
@@ -971,7 +974,49 @@ impl Renderer {
 
     /// Whether a 2D picture can be drawn now (loaded, or failed: then it shows as missing).
     fn texture_ready(&self, path: &str, pixel: bool) -> bool {
+        if path.starts_with(gex_core::video::PREFIX) {
+            return self.videos.contains_key(path);
+        }
         path.is_empty() || path.starts_with('@') || !self.loading[pixel as usize].contains_key(path)
+    }
+
+    /// Puts a video's newest frame (if there's a new one) into its texture.
+    fn update_video(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: &str) {
+        let Some(shared) = gex_core::video::get(key) else { return };
+        let Some(f) = shared.frame.lock().unwrap().take() else { return };
+        if f.w == 0 || f.h == 0 || f.rgba.len() < f.w as usize * f.h as usize * 4 {
+            return;
+        }
+        let fits = self.videos.get(key).is_some_and(|v| v.0.size == [f.w, f.h]);
+        if !fits {
+            let t = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("video"),
+                size: wgpu::Extent3d { width: f.w, height: f.h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: TEX_FORMAT,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let view = t.create_view(&Default::default());
+            // Smooth, like any video player (a video's pixels aren't pixel art).
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.tex_layout,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.clamp) }],
+            });
+            let tex = Tex { bind, view, size: [f.w, f.h], bytes: f.w as u64 * f.h as u64 * 4, used: std::cell::Cell::new(NEVER), uv_k: [1.0, 1.0] };
+            self.videos.insert(key.to_string(), (tex, t));
+        }
+        let t = &self.videos[key].1;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            &f.rgba[..f.w as usize * f.h as usize * 4],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(f.w * 4), rows_per_image: Some(f.h) },
+            wgpu::Extent3d { width: f.w, height: f.h, depth_or_array_layers: 1 },
+        );
+        self.stats.uploaded += f.rgba.len() as u64;
     }
 
     /// The next decoded picture leaves the line (its memory no longer counts as waiting).
@@ -1403,6 +1448,9 @@ impl Renderer {
         if path == "@circle" {
             return &self.circle;
         }
+        if path.starts_with(gex_core::video::PREFIX) {
+            return self.videos.get(path).map(|v| &v.0).unwrap_or(&self.missing);
+        }
         if path == "@glow" {
             return &self.glow;
         }
@@ -1654,6 +1702,14 @@ impl Renderer {
             gex_core::loading::warm_listed();
         }
         self.take_warm(device, queue, vfs, sprite_pixel);
+        // Videos: their newest frames; and let go of finished ones.
+        if !self.videos.is_empty() || list.sprites.iter().any(|s| s.texture.starts_with(gex_core::video::PREFIX)) {
+            self.videos.retain(|k, _| gex_core::video::get(k).is_some());
+            let keys: Vec<String> = list.sprites.iter().filter(|s| s.texture.starts_with(gex_core::video::PREFIX)).map(|s| s.texture.clone()).collect();
+            for k in keys {
+                self.update_video(device, queue, &k);
+            }
+        }
         let mut last: (&str, bool) = ("", false);
         for s in &list.sprites {
             let px = s.pixel.unwrap_or(sprite_pixel);
@@ -2073,6 +2129,32 @@ impl Renderer {
                         hi = hi.max(p);
                     }
                     if hi.x < vis_lo.x || hi.y < vis_lo.y || lo.x > vis_hi.x || lo.y > vis_hi.y {
+                        continue;
+                    }
+                    if s.slice > 0.0 && !s.texture.is_empty() {
+                        // Nine-slice: corners at the picture's own size, edges stretched one
+                        // way, the middle both.
+                        let (w, h) = (s.size.x, s.size.y);
+                        let (rw, rh) = (tex_size[0] as f32 * (uv[2] - uv[0]).abs(), tex_size[1] as f32 * (uv[3] - uv[1]).abs());
+                        let (lx, ly) = (s.slice.min(w.abs() / 2.0), s.slice.min(h.abs() / 2.0));
+                        let (tx, ty) = (s.slice.min(rw / 2.0) / rw.max(1.0), s.slice.min(rh / 2.0) / rh.max(1.0));
+                        let xs = [0.0, lx, w - lx, w];
+                        let ys = [0.0, ly, h - ly, h];
+                        let us = [0.0, tx, 1.0 - tx, 1.0];
+                        let vs = [0.0, ty, 1.0 - ty, 1.0];
+                        let base = Mat4::from_translation(shift.extend(0.0)) * s.model * Mat4::from_translation((-s.pivot * s.size).extend(0.0));
+                        for r in 0..3 {
+                            for c in 0..3 {
+                                let (pw, ph) = (xs[c + 1] - xs[c], ys[r + 1] - ys[r]);
+                                if pw.abs() < 1e-4 || ph.abs() < 1e-4 {
+                                    continue;
+                                }
+                                let m = base * Mat4::from_translation(Vec3::new(xs[c], ys[r], 0.0)) * Mat4::from_scale(Vec3::new(pw, ph, 1.0));
+                                let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
+                                let part = [lerp(uv[0], uv[2], us[c]), lerp(uv[1], uv[3], vs[r]), lerp(uv[0], uv[2], us[c + 1]), lerp(uv[1], uv[3], vs[r + 1])];
+                                push(&mut inst, batches, m, color, part, &s.texture, pixel, s.blend, (s.effects, s.values, &s.shader), k);
+                            }
+                        }
                         continue;
                     }
                     push(&mut inst, batches, model, color, uv, &s.texture, pixel, s.blend, (s.effects, s.values, &s.shader), k);

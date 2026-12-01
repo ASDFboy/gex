@@ -125,6 +125,7 @@ scripts can read it with `GET(object, "speed")`.
 | `on_timeout(name)` / `on_timeout_<name>()` | a Timer object ran out (on the Timer and its parent / on every script) |
 | `on_clip_end(clip)` | on an Animator's parent (and the Animator): its clip finished |
 | `on_tween_end(property)` | a `TWEEN` on this object finished |
+| `on_video_end()` | this Sprite2D's `video` played to the end (not when looping) |
 | `on_animation_end(name)` | a non-looping sprite or model animation finished |
 | `on_<event>(...)` | `SEND(object, "<event>", ...)` or `EMIT("<event>", ...)` (or `NET_EMIT` / `NET_SEND` from another player's game) |
 | `on_connected(id)` / `on_join_failed(reason)` | multiplayer: `JOIN_GAME` got you in, as player `id` / couldn't |
@@ -254,8 +255,11 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 | `DRAW_CIRCLE(x, y, radius, color, filled, [options])` | draws a circle this frame |
 | `DRAW_TEXT(x, y, text, size, color, [options])` | draws text this frame (tags work); options `layer`, `font` (a font file, or an installed font's name like `"Times New Roman"`), `align`, `valign`, `wrap`, `outline`, `outline_color`, `rotation`, `scale`, `alpha` |
 | `DRAW_IMAGE(file, x, y, w, h, [options])` | draws an image this frame |
-| `DRAW_SPRITE(file, x, y, [options])` | draws a picture at its own size, like GameMaker's `draw_sprite_ext`: `frame`/`hframes`/`vframes` or `region: [x, y, w, h]`, `w`, `h`, `scale`, `scale_x`, `scale_y`, `rotation`, `pivot_x`, `pivot_y`, `color`, `alpha`, `layer`, `blend`, `flip_h`, `flip_v`, `brightness`, `hue`, `saturation`, `invert`, `shader`, `values`, `filter`, `lit` |
+| `DRAW_SPRITE(file, x, y, [options])` | draws a picture at its own size, like GameMaker's `draw_sprite_ext`: `frame`/`hframes`/`vframes` or `region: [x, y, w, h]`, `w`, `h`, `scale`, `scale_x`, `scale_y`, `rotation`, `pivot_x`, `pivot_y`, `color`, `alpha`, `layer`, `blend`, `flip_h`, `flip_v`, `brightness`, `hue`, `saturation`, `invert`, `shader`, `values`, `filter`, `lit`, `slice` (nine-slice: with `w`/`h`, the edges keep their size) |
 | `PRELOAD(files...)` | gets pictures ready in the background (files, a table of them, or a folder) so they show without a pause the first time |
+| `VIDEO_PLAY(object)` / `VIDEO_PAUSE(object)` | plays (from the start, if it had finished) or pauses a Sprite2D's `video`, with its sound |
+| `VIDEO_SEEK(object, seconds)` | jumps a Sprite2D's video and its sound to a time |
+| `VIDEO_TIME(object)` / `VIDEO_LENGTH(object)` | where a Sprite2D's video is, and how long it is, in seconds; `on_video_end()` when it finishes |
 | `LOADING_PROGRESS()` | 0 to 1: how much of the pictures being got ready is ready (1 when nothing's loading). A loading screen can wait for 1: `IF LOADING_PROGRESS() >= 1 { CHANGE_BLUEPRINT("res://menu.jblueprint") }` |
 | `IMAGE_SIZE(file)` | a picture's size: `[w:, h:]` |
 | `TEXT_SIZE(text, size, font, wrap)` | how big text is drawn: `[w:, h:]` |

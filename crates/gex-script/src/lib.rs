@@ -31,6 +31,7 @@ pub mod hit;
 pub mod net;
 pub mod particles;
 pub mod tween;
+pub mod video;
 pub mod physics;
 pub mod thread;
 pub mod wire;
