@@ -146,7 +146,10 @@ pub fn connect(address: &str, port: u16) -> Receiver<Result<TcpStream, String>> 
     let address = address.trim().to_string();
     std::thread::spawn(move || {
         let r = (|| {
-            let addrs: Vec<_> = (address.as_str(), port).to_socket_addrs().map_err(|e| format!("can't find {}: {}", address, e))?.collect();
+            let mut addrs: Vec<_> = (address.as_str(), port).to_socket_addrs().map_err(|e| format!("can't find {}: {}", address, e))?.collect();
+            // IPv4 first: a host listens there (on Windows "localhost" is IPv6 first, and a
+            // refused IPv6 try takes seconds).
+            addrs.sort_by_key(|a| !a.is_ipv4());
             let mut last = format!("can't find {}", address);
             for a in addrs {
                 match TcpStream::connect_timeout(&a, Duration::from_secs(6)) {

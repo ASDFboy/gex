@@ -236,6 +236,8 @@ pub struct WorldState {
     pub(crate) particles_3d: HashMap<ObjectId, crate::particles::Emitter3>,
     /// Sprite2D objects playing a video (or whose video couldn't be opened: not tried again).
     pub(crate) videos: HashMap<ObjectId, Video>,
+    /// Frames since objects were last looked over for a new video (none playing: every 8th).
+    video_look: u32,
     /// The blueprint file being played ("" when the tree didn't come from one).
     pub blueprint: String,
     /// A multiplayer game (HOST_GAME / JOIN_GAME).
@@ -387,6 +389,7 @@ impl Game {
             particles: HashMap::new(),
             particles_3d: HashMap::new(),
             videos: HashMap::new(),
+            video_look: 0,
             tweens: Vec::new(),
             clips_playing: HashMap::new(),
             anim_files: HashMap::new(),
@@ -1745,8 +1748,13 @@ impl Game {
         {
             let mut st = self.st.borrow_mut();
             let st = &mut *st;
-            if st.videos.is_empty() && !st.tree.objects.values().any(|n| n.kind == ObjectKind::Sprite2D && !n.text("video").is_empty()) {
-                return;
+            if st.videos.is_empty() {
+                // Nothing playing: a look for new videos every few frames is plenty (big
+                // games with no videos don't pay for it every frame).
+                st.video_look += 1;
+                if st.video_look % 8 != 1 || !st.tree.objects.values().any(|n| n.kind == ObjectKind::Sprite2D && !n.text("video").is_empty()) {
+                    return;
+                }
             }
             let wanted: Vec<(ObjectId, String, bool, bool, f32)> = st
                 .tree

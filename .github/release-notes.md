@@ -2,9 +2,16 @@
 
 **Exporting for Linux:** put `gex-linux` in a `players` folder next to `GEX.exe`.
 
-New in 0.5.5:
-- No more pop-in or pauses the first time a menu opens: when a game starts, every picture in the project loads in the background (as many as fit in about 768 MB of video memory) and its sprite shaders are built on another thread, so they're ready before they're needed. Pictures on screen still go first, and preloads wait while plenty is already waiting to upload, so memory doesn't pile up.
-- A picture something on screen is waiting for now jumps ahead of preloads and uploads faster.
+New in 0.5.6 (0.5.5 never made it out: its build stopped on a test that failed by chance, now fixed):
+- Projects keep only the settings you changed, so better defaults reach them. Projects from before this version wrote every setting down; the old defaults that blurred things (FXAA, smooth scaling, pixel sprite filter) become the new ones when they're opened. Settings you chose stay.
+- New sprite filter "sharp", the default: crisp pixels when a picture is enlarged, and clean edges without blur or shimmer when it's shrunk (smaller copies of each picture, read a little sharper than usual). "pixel" and "smooth" are still there.
+- Big pictures (256×256 and up) are kept compressed in video memory (BC7): about a quarter of the memory, with almost no visible change. The compressed copy is made once in the background and kept in GEX's cache, so the first run of a game makes it and later runs load faster. Graphics setting texture_compression: big or off.
+- LOADING_PROGRESS(): 0 to 1, how much of what's being got ready is ready, so a loading screen can wait for everything instead of a fixed time.
+- The stutter log: frames that take much longer than usual are written to <user data>/GEX/logs/<game> stutters.log with what happened in them (scripts, physics, pictures uploaded, shaders built, text made, time outside GEX). The console says where it is when the game stops.
+- Nine-slice Sprite2Ds: `slice` keeps that many of the picture's pixels on each side at their size when the sprite is stretched (panels, frames, buttons in the game world). DRAW_SPRITE takes `slice:` too.
+- Video: a Sprite2D's `video` (an .mp4) plays as its picture, with its sound. video_playing, video_loop and video_volume; VIDEO_PLAY, VIDEO_PAUSE, VIDEO_SEEK, VIDEO_TIME, VIDEO_LENGTH; on_video_end(). On Windows any .mp4 Windows can play works; on Linux, H.264 without B-frames.
+- When a game starts, every picture in the project loads in the background (as many as fit in about 768 MB of video memory) and its sprite shaders are built on another thread, so menus show at once with no pause or pop-in. Pictures on screen go first.
+- Shrunk pictures no longer get dark edges around see-through parts.
 
 New in 0.5.4:
 - No more soft edges by default. With scale_mode fit, the game is drawn at the size it's shown instead of being drawn small and stretched, so sprites and text stay sharp in a big or full-screen window. scale_filter is now pixel and antialiasing (FXAA) is off unless a project turns them on.

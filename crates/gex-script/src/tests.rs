@@ -654,10 +654,17 @@ fn tutorial_one_works() {
     }
     let t = g.tree();
     let score = t.find_path(None, "Main/Score").unwrap();
-    assert_eq!(t.objects[score].text("text"), "Score: 1");
+    // (Now and then the coin the timer drops lands right on the player, who takes it too.)
+    let text = t.objects[score].text("text").to_string();
     let coins: Vec<_> = t.walk().into_iter().filter(|i| t.objects[*i].name == "Coin").collect();
-    assert_eq!(coins.len(), 1, "the first coin is gone and the timer spawned one");
-    assert_ne!(t.objects[coins[0]].transform.position.y, 250.0);
+    match text.as_str() {
+        "Score: 1" => {
+            assert_eq!(coins.len(), 1, "the first coin is gone and the timer spawned one");
+            assert_ne!(t.objects[coins[0]].transform.position.y, 250.0);
+        }
+        "Score: 2" => assert!(coins.is_empty()),
+        other => panic!("score {}", other),
+    }
     drop(t);
     let errs: Vec<_> = g.take_logs().into_iter().filter(|l| l.kind == LogKind::Error).map(|l| l.text).collect();
     assert!(errs.is_empty(), "{:?}", errs);
@@ -1652,7 +1659,15 @@ fn sprite_videos_play_pause_and_end() {
     assert!(errors.is_empty(), "{:?}", errors);
     let list = g.render_list();
     let key = list.sprites.iter().find(|s| s.texture.starts_with(gex_core::video::PREFIX)).map(|s| s.texture.clone()).expect("the sprite shows the video");
-    let frame = gex_core::video::get(&key).unwrap().frame.lock().unwrap().take();
+    // (The first picture can take a moment: Windows' decoders start up.)
+    let mut frame = None;
+    for _ in 0..300 {
+        frame = gex_core::video::get(&key).unwrap().frame.lock().unwrap().take();
+        if frame.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert!(frame.is_some_and(|f| (f.w, f.h) == (160, 96)), "a frame came out");
     let screen = g.tree().find_named("Screen").unwrap();
     // Paused: time stands still.
