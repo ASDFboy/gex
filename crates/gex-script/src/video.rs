@@ -664,4 +664,19 @@ mod tests {
         let (t, ..) = f.next().unwrap();
         assert!((t - 0.5).abs() < 0.05, "seeked to {}", t);
     }
+
+    /// CI's check clip (x264, Constrained Baseline, as the docs tell people to encode): every
+    /// frame comes out, and they differ (it moves).
+    #[test]
+    fn decodes_the_check_clip() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/ci/check-game/clip.mp4");
+        let mut f = super::open(&path).unwrap();
+        let mut frames = Vec::new();
+        while let Some((_, w, h, px)) = f.next() {
+            assert_eq!((w, h), (320, 180));
+            frames.push(px);
+        }
+        assert_eq!(frames.len(), 60);
+        assert!(frames[0] != frames[30]);
+    }
 }

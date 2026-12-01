@@ -68,7 +68,7 @@ pub fn deb(folder: &Path, exe: &str, name: &str, version: &str, icon: &[u8], out
 
     // control.tar.gz: what it is.
     let control = format!(
-        "Package: {pkg}\nVersion: {version}\nArchitecture: amd64\nMaintainer: {name} <nobody@localhost>\nInstalled-Size: {kb}\nDepends: libasound2t64 | libasound2, libudev1, libstdc++6\nSection: games\nPriority: optional\nDescription: {name}\n A game made with GEX.\n",
+        "Package: {pkg}\nVersion: {version}\nArchitecture: amd64\nMaintainer: {name} <nobody@localhost>\nInstalled-Size: {kb}\nDepends: libasound2t64 | libasound2, libudev1, libstdc++6, libxkbcommon0\nRecommends: libxkbcommon-x11-0, libvulkan1\nSection: games\nPriority: optional\nDescription: {name}\n A game made with GEX.\n",
         pkg = pkg,
         version = version,
         name = name.replace('\n', " "),

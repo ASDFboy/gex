@@ -175,6 +175,8 @@ jobs:
 
   macos:
     runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
@@ -225,6 +227,10 @@ jobs:
 
   ios:
     runs-on: macos-15
+    env:
+      # The oldest iOS the app runs on (as in its Info.plist): Rust and the C/C++ video decoder
+      # are both built for it.
+      IPHONEOS_DEPLOYMENT_TARGET: "15.0"
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --target aarch64-apple-ios --target aarch64-apple-ios-sim
@@ -281,7 +287,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config zip fonts-dejavu-core xvfb mesa-vulkan-drivers libvulkan1 x11-apps imagemagick
+          sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config zip fonts-dejavu-core xvfb mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0 x11-apps imagemagick
           rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
       - name: Install and run

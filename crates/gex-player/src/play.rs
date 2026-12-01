@@ -299,6 +299,14 @@ impl eframe::App for PlayerApp {
 /// (errors marked so they show as errors there).
 fn print_logs(logs: Vec<gex_script::LogLine>) {
     for l in logs {
+        // A phone has no console: its system log (adb logcat, Xcode's console) shows them.
+        if cfg!(any(target_os = "android", target_os = "ios")) {
+            match l.kind {
+                gex_script::LogKind::Error => log::error!(target: "gex", "{}", l.text),
+                _ => log::info!(target: "gex", "{}", l.text),
+            }
+            continue;
+        }
         match l.kind {
             gex_script::LogKind::Error => eprintln!("ERROR: {}", l.text),
             _ => eprintln!("{}", l.text),
