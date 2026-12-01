@@ -20,6 +20,8 @@ pub fn export(dest: &Path, libs: &[(String, std::path::PathBuf)], game: &crate::
         if let Ok(v) = attr::SCREEN_ORIENTATION.parse(o) {
             activity.set_attr(attr::SCREEN_ORIENTATION, v);
         }
+        // Full screen, no title bar or status bar (android:style/Theme.NoTitleBar.Fullscreen).
+        activity.set_attr(attr::THEME, apk::res::ResourceRef::Id(apk::res::ResourceId(0x0103_0007)));
     }
     for (d, px) in [(Density::MDPI, 48), (Density::HDPI, 72), (Density::XHDPI, 96), (Density::XXHDPI, 144), (Density::XXXHDPI, 192)] {
         app.icon(d, game.icon_png(px, &[])).map_err(text)?;
