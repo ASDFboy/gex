@@ -37,8 +37,7 @@ jobs:
         shell: bash
         run: |
           # A font the check game names, installed for this user so the export bundles it.
-          F="$LOCALAPPDATA/Microsoft/Windows/Fonts"
-          mkdir -p "$F" && curl -fsSL -o "$F/DejaVuSerif.ttf" https://github.com/dejavu-fonts/dejavu-fonts/raw/version_2_37/ttf/DejaVuSerif.ttf || true
+          .github/ci/get-font.sh "$(cygpath -u "$LOCALAPPDATA")/Microsoft/Windows/Fonts"
           cargo build --release -p gex-editor
           ./target/release/gex.exe --export .github/ci/check-game windows installer out
           ./target/release/gex.exe --export .github/ci/check-game windows portable out

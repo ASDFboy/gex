@@ -208,7 +208,7 @@ jobs:
         if: env.TEST == 'true'
         run: |
           # A font the check game names, installed here so the export bundles it.
-          mkdir -p ~/Library/Fonts && curl -fsSL -o ~/Library/Fonts/DejaVuSerif.ttf https://github.com/dejavu-fonts/dejavu-fonts/raw/version_2_37/ttf/DejaVuSerif.ttf || true
+          .github/ci/get-font.sh ~/Library/Fonts
           ./gex-macos --export .github/ci/check-game macos installer out
           ./gex-macos --export .github/ci/check-game macos portable out
           ls -l out
@@ -256,7 +256,7 @@ jobs:
       - name: Try it in the simulator
         if: env.TEST == 'true'
         run: |
-          mkdir -p ~/Library/Fonts && curl -fsSL -o ~/Library/Fonts/DejaVuSerif.ttf https://github.com/dejavu-fonts/dejavu-fonts/raw/version_2_37/ttf/DejaVuSerif.ttf || true
+          .github/ci/get-font.sh ~/Library/Fonts
           cargo build --release -p gex-ios --target aarch64-apple-ios-sim
           .github/ci/ios-app.sh target/aarch64-apple-ios-sim/release/gex-ios sim
           cargo run --release -p gex-export --example export -- ios .github/ci/check-game sim/GEX.app check.ipa
