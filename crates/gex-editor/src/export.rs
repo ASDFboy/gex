@@ -222,6 +222,23 @@ mod tests {
         assert_eq!(exe, Path::new("/out/Dash.exe"));
     }
 
+    /// Downloads this version's web, Android and iOS players from its GitHub release (needs the
+    /// release and the internet).
+    #[test]
+    #[ignore]
+    fn downloads_players_from_the_release() {
+        for p in [Platform::Web, Platform::Android, Platform::Ios] {
+            let dir = download_player(p).unwrap();
+            assert_eq!(local_player(p), Some(dir.clone()));
+            let inside = match p {
+                Platform::Web => dir.join("gex_web_bg.wasm"),
+                Platform::Android => dir.join("lib/arm64-v8a/libgex_android.so"),
+                _ => dir.join("GEX.app/gex-ios"),
+            };
+            assert!(inside.is_file(), "{}", inside.display());
+        }
+    }
+
     /// Needs a Windows build of GEX: GEX_TEST_WINEXE=path/to/gex.exe
     #[test]
     #[ignore]
