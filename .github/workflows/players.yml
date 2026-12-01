@@ -167,6 +167,18 @@ jobs:
             adb exec-out screencap -p > android-back.png
             sleep 0.4
             adb exec-out screencap -p > android-back-2.png
+            # Away again just as it starts (the window goes while it's still getting going),
+            # then back.
+            adb shell am force-stop gex.game.gexcheck
+            adb shell am start -n gex.game.gexcheck/android.app.NativeActivity
+            sleep 0.7
+            adb shell input keyevent KEYCODE_HOME
+            sleep 4
+            adb shell am start -n gex.game.gexcheck/android.app.NativeActivity
+            sleep 10
+            adb exec-out screencap -p > android-early.png
+            sleep 0.4
+            adb exec-out screencap -p > android-early-2.png
             adb logcat -d > android-log.txt
             grep -E " gex *:|panicked|RustPanic|ANR in" android-log.txt | tail -60 || true
             adb root > /dev/null 2>&1 || true
@@ -177,6 +189,7 @@ jobs:
             adb shell pidof gex.game.gexcheck
             ! cmp -s android.png android-2.png || { echo "the video isn't moving"; exit 1; }
             ! cmp -s android-back.png android-back-2.png || { echo "after coming back, the video isn't moving"; exit 1; }
+            ! cmp -s android-early.png android-early-2.png || { echo "after leaving as it started, the video isn't moving"; exit 1; }
             ! grep -q "ANR in gex" android-log.txt || { echo "the app stopped responding"; exit 1; }
             adb uninstall gex.game.gexcheck
             adb install -r universal.apk
