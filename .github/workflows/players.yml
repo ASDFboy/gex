@@ -193,7 +193,9 @@ jobs:
           xcrun simctl bootstatus "$DEV" -b
           xcrun simctl install "$DEV" demo/Payload/GEX.app
           SIMCTL_CHILD_RUST_BACKTRACE=1 xcrun simctl launch --stdout="$PWD/ios-out.txt" --stderr="$PWD/ios-err.txt" "$DEV" gex.game.gexdemo
-          sleep 30
+          sleep 20
+          xcrun simctl io "$DEV" screenshot ios-1.png
+          sleep 15
           xcrun simctl io "$DEV" screenshot ios.png
           cat ios-out.txt ios-err.txt | tail -40 || true
           xcrun simctl spawn "$DEV" log show --last 2m --style compact --predicate 'process == "gex-ios" OR eventMessage CONTAINS "gex.game.gexdemo"' > ios-log.txt 2>&1 || true
@@ -207,5 +209,6 @@ jobs:
           name: ios-picture
           path: |
             ios.png
+            ios-1.png
             ios-*.txt
             crash/*

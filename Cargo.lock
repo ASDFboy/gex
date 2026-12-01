@@ -2418,6 +2418,7 @@ dependencies = [
  "gex-script",
  "gilrs",
  "image",
+ "log",
  "zip 2.6.1",
 ]
 

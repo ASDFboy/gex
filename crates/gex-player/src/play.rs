@@ -35,6 +35,8 @@ pub fn mouse_motion(i: &egui::InputState) -> [f32; 2] {
 
 /// Just the game, full-window (`gex --play <project>`).
 pub struct PlayerApp {
+    /// The drawing area last frame (logged when it changes).
+    drawn_size: (egui::Rect, f32),
     handle: gex_script::thread::GameHandle,
     vfs: gex_assets::Vfs,
     list: gex_core::render::RenderList,
@@ -77,7 +79,7 @@ impl PlayerApp {
         let mut list = gex_core::render::extract(&tree);
         list.graphics = project.config.graphics.clone();
         list.display = project.config.display.clone();
-        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, last_real_full: None, pending_full: None, report_full: None, on_frame: None })
+        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, last_real_full: None, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0) })
     }
 }
 
@@ -101,6 +103,11 @@ impl PlayerApp {
             return;
         }
         let first = old.is_none();
+        // On a phone the game always has the whole screen: no window to size or switch.
+        if PHONE {
+            self.applied = Some(d);
+            return;
+        }
         if first || old.as_ref().is_some_and(|o| o.fullscreen != d.fullscreen) {
             ctx.send_viewport_cmd(V::Fullscreen(d.fullscreen));
         }
@@ -117,7 +124,7 @@ impl PlayerApp {
     /// The player switched full screen (F11, Alt+Enter, or the OS did): `send` asks the
     /// window for it; either way the game is told.
     fn player_fullscreen(&mut self, ctx: &egui::Context, v: bool, send: bool) {
-        if send {
+        if send && !PHONE {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(v));
         }
         if !v {
@@ -134,8 +141,14 @@ impl PlayerApp {
 
 /// Sizes the game's window (not full screen): the resolution times window_scale in real
 /// pixels, kept inside the screen and centred on it.
+/// Android and iOS: the game is the whole screen.
+const PHONE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
 fn window_size(ctx: &egui::Context, d: &gex_core::settings::Display) {
     use egui::ViewportCommand as V;
+    if PHONE {
+        return;
+    }
     let ppp = ctx.pixels_per_point();
     let mut size = egui::vec2(d.width as f32, d.height as f32) * d.window_scale / ppp;
     match ctx.input(|i| i.viewport().monitor_size) {
@@ -225,6 +238,10 @@ impl eframe::App for PlayerApp {
             let rect = ui.max_rect();
             let ppp = ctx.pixels_per_point();
             let px = [(rect.width() * ppp) as u32, (rect.height() * ppp) as u32];
+            if self.drawn_size != (rect, ppp) {
+                self.drawn_size = (rect, ppp);
+                log::info!(target: "gex", "drawing area {:?} at {} pixels per point", rect, ppp);
+            }
             // The game is drawn at its resolution and scaled into the window (scale_mode).
             let d = &self.list.display;
             let design = d.size();
