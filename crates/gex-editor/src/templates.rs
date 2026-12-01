@@ -182,9 +182,11 @@ mod tests {
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         let warnings = st.export_game(&out).unwrap();
         assert!(warnings.iter().any(|w| w.contains("uses_hl2.jlb")), "{:?}", warnings);
-        let cfg = gex_core::project::Project::open(&out.join("game")).unwrap().config;
+        // Where this system's export keeps the game (inside the app on macOS).
+        let (_, game) = crate::export::layout(&out, crate::export::Platform::current(), "GEX Demo");
+        let cfg = gex_core::project::Project::open(&game).unwrap().config;
         assert!(cfg.mounts.is_empty(), "mounts are stripped");
-        assert!(out.join("game/blueprints/main.jblueprint").is_file());
+        assert!(game.join("blueprints/main.jblueprint").is_file());
         assert!(std::fs::read_dir(&out).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("GEX Demo")));
     }
 
