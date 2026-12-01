@@ -370,6 +370,13 @@ mod tests {
         // Installing again (an update) works over it.
         super::install(&setup, &to, false, &mut |_| {}).unwrap();
         super::uninstall(&to).unwrap();
+        // (On Windows the folder goes a moment later, once nothing in it is running.)
+        for _ in 0..100 {
+            if !to.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
         assert!(!to.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
