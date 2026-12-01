@@ -158,6 +158,15 @@ jobs:
             adb exec-out screencap -p > android.png
             sleep 0.4
             adb exec-out screencap -p > android-2.png
+            # Away to the home screen and back (the window goes and comes back, as when
+            # people switch apps): it carries on.
+            adb shell input keyevent KEYCODE_HOME
+            sleep 4
+            adb shell am start -n gex.game.gexcheck/android.app.NativeActivity
+            sleep 8
+            adb exec-out screencap -p > android-back.png
+            sleep 0.4
+            adb exec-out screencap -p > android-back-2.png
             adb logcat -d > android-log.txt
             grep -E " gex *:|panicked|RustPanic|ANR in" android-log.txt | tail -60 || true
             adb root > /dev/null 2>&1 || true
@@ -167,6 +176,8 @@ jobs:
             grep -B2 -A40 'gexcheck' android-anr.txt | head -150 || true
             adb shell pidof gex.game.gexcheck
             ! cmp -s android.png android-2.png || { echo "the video isn't moving"; exit 1; }
+            ! cmp -s android-back.png android-back-2.png || { echo "after coming back, the video isn't moving"; exit 1; }
+            ! grep -q "ANR in gex" android-log.txt || { echo "the app stopped responding"; exit 1; }
             adb uninstall gex.game.gexcheck
             adb install -r universal.apk
             adb shell am start -n gex.game.gexcheck/android.app.NativeActivity
