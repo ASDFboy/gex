@@ -16,7 +16,7 @@ gex-assets.workspace = true
 gex-render.workspace = true
 gex-player.workspace = true
 jlb.workspace = true
-eframe.workspace = true
+eframe = { workspace = true, features = ["accesskit"] }
 egui-wgpu.workspace = true
 ron.workspace = true
 serde.workspace = true

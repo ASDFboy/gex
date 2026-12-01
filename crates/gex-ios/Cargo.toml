@@ -1,0 +1,16 @@
+[package]
+name = "gex-ios"
+description = "The GEX player as an iPhone/iPad app (built by CI on a Mac; Export puts a game's pack in it)"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "gex-ios"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+gex-core.workspace = true
+gex-player.workspace = true
+eframe.workspace = true

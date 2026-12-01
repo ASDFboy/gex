@@ -1,0 +1,20 @@
+[package]
+name = "gex-export"
+description = "Turns a game into what each platform runs: a web page, an Android app (.apk), an iPhone/iPad app (.ipa)"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+gex-core.workspace = true
+gex-player.workspace = true
+image.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# Android apps, built and signed in pure Rust (Apache-2.0/MIT).
+rust-apk = "1"
+# (rust-apk needs these RSA signatures, a feature of their own in rsa 0.10.)
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+# This computer's key for signing Android apps (made once).
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+base64 = "0.22"

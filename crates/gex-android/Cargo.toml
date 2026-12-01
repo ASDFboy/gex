@@ -1,0 +1,18 @@
+[package]
+name = "gex-android"
+description = "The GEX player as an Android app (built by CI; Export puts a game's pack in it)"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+gex-core.workspace = true
+gex-player.workspace = true
+eframe = { workspace = true, features = ["android-native-activity"] }
+winit = { version = "0.30", features = ["android-native-activity"] }
+log = "0.4"
+android_logger = "0.15"

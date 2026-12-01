@@ -7,9 +7,9 @@ pub mod debug;
 pub mod embed;
 pub mod files;
 pub mod time;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 pub mod graphics;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
 #[path = "graphics_stub.rs"]
 pub mod graphics;
 pub mod host;

@@ -14,7 +14,8 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     // The web has no C library to build the graphics core with (graphics_stub.rs stands in).
-    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
+    // Nor do phones need it: a game engine embedding jlb draws its own way.
+    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") && os != "android" && os != "ios" {
         graphics(&os);
     }
     if os == "windows" {

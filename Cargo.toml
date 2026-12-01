@@ -14,12 +14,13 @@ gex-script = { path = "crates/gex-script" }
 gex-assets = { path = "crates/gex-assets" }
 gex-render = { path = "crates/gex-render" }
 gex-player = { path = "crates/gex-player" }
+gex-export = { path = "crates/gex-export" }
 jlb = { path = "third_party/jlb" }
 glam = { version = "0.33", features = ["serde", "bytemuck"] }
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 slotmap = { version = "1", features = ["serde"] }
-eframe = { version = "0.36", default-features = false, features = ["wgpu", "default_fonts", "x11", "wayland", "accesskit"] }
+eframe = { version = "0.36", default-features = false, features = ["wgpu", "default_fonts", "x11", "wayland"] }
 bytemuck = { version = "1", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp", "gif", "webp", "ico", "tiff", "pnm", "qoi", "dds", "hdr", "exr", "ff"] }
 rfd = "0.15"
