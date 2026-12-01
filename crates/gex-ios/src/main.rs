@@ -41,7 +41,7 @@ fn start() -> Result<(), String> {
     }
     drop(pack);
     let project = gex_core::project::Project::open(&game)?;
-    let opts = eframe::NativeOptions { renderer: eframe::Renderer::Wgpu, ..Default::default() };
+    let opts = eframe::NativeOptions { renderer: eframe::Renderer::Wgpu, wgpu_options: gex_player::wgpu_configuration(), ..Default::default() };
     eframe::run_native(
         &project.config.name.clone(),
         opts,

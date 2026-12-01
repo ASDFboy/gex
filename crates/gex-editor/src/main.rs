@@ -38,17 +38,7 @@ use std::path::PathBuf;
 use eframe::egui;
 
 fn options(title: &str, size: [f32; 2]) -> eframe::NativeOptions {
-    let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
-    if let eframe::egui_wgpu::WgpuSetup::CreateNew(new) = &mut wgpu_options.wgpu_setup {
-        // Compressed textures (BC7: big pictures in a quarter of the video memory), when the
-        // graphics card has them (every desktop one does); everything else as egui asks.
-        let base = new.device_descriptor.clone();
-        new.device_descriptor = std::sync::Arc::new(move |adapter| {
-            let mut d = base(adapter);
-            d.required_features |= adapter.features() & eframe::wgpu::Features::TEXTURE_COMPRESSION_BC;
-            d
-        });
-    }
+    let wgpu_options = gex_player::wgpu_configuration();
     eframe::NativeOptions {
         wgpu_options,
         viewport: egui::ViewportBuilder::default().with_title(title).with_inner_size(size).with_min_inner_size([640.0, 400.0]),

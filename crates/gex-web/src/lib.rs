@@ -76,15 +76,7 @@ mod web {
         })?;
         let canvas: web_sys::HtmlCanvasElement = window.document().ok_or("no document")?.get_element_by_id(&canvas_id).ok_or("no canvas")?.dyn_into()?;
         let mut opts = eframe::WebOptions::default();
-        // Compressed textures where the browser's graphics have them.
-        if let eframe::egui_wgpu::WgpuSetup::CreateNew(new) = &mut opts.wgpu_options.wgpu_setup {
-            let base = new.device_descriptor.clone();
-            new.device_descriptor = std::sync::Arc::new(move |adapter| {
-                let mut d = base(adapter);
-                d.required_features |= adapter.features() & eframe::wgpu::Features::TEXTURE_COMPRESSION_BC;
-                d
-            });
-        }
+        opts.wgpu_options = gex_player::wgpu_configuration();
         let r = eframe::WebRunner::new()
             .start(
                 canvas,
