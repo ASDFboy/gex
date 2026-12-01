@@ -25,10 +25,12 @@ cargo run --release -p gex-editor              # the editor
 cargo test --workspace                         # everything's tests
 ```
 
-To export games for other systems, put their GEX players in a `players` folder next to the
-`gex` program: `gex-windows.exe`, `gex-linux`, `gex-macos` (build each with `cargo build
---release -p gex-editor` on, or for, that system and rename it). The Linux player is attached
-to each release as `gex-linux`.
+Exporting needs a player for each system. The one for the system GEX runs on is GEX itself;
+the others (`gex-windows.exe`, `gex-linux`, `gex-macos`, `gex-web.zip`, `gex-android.zip`,
+`gex-ios.zip`) are attached to each release and downloaded by Export the first time they're
+needed, checked against the release's SHA-256 list. A `players` folder next to `gex` with
+`gex-windows.exe`, `gex-linux` or `gex-macos` in it is used first. See
+[docs/EXPORT.md](docs/EXPORT.md); the players' own builds are in `.github/workflows/players.yml`.
 
 GEX keeps itself up to date: when the editor starts (and every 6 hours) it checks this
 repository's latest release; a newer one is downloaded, checked against the release's SHA-256
@@ -97,9 +99,9 @@ and start it again.
   the window, and renames (fixing every blueprint and script that uses the file) or deletes (into a
   hidden `.trash` folder) with a right-click; every one of those can be undone. It previews
   pictures, models and sounds.
-- **Export:** File → Export game makes a folder with the game and a player that runs it, for
-  Windows, Linux or macOS (an .app), named as you like and with your icon on the Windows
-  program.
+- **Export:** File → Export game makes a copy of the game that runs without GEX, for Windows,
+  macOS, Linux, the web (a page for itch.io or any web server), Android (an .apk) or iPhone and
+  iPad (an .ipa to sign), named as you like and with your icon. [docs/EXPORT.md](docs/EXPORT.md)
 - **Multiplayer games:** `HOST_GAME()` and `JOIN_GAME(address)` in scripts; shared objects
   (`NET_SPAWN`, `NET_SYNC`) stay in step between players' games, and `NET_EMIT` runs events in
   everyone's. See [Multiplayer](docs/SCRIPTING.md#multiplayer).

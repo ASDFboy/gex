@@ -233,6 +233,8 @@ fn curl() -> Command {
 fn asset_name() -> &'static str {
     if cfg!(windows) {
         "gex-windows.exe"
+    } else if cfg!(target_os = "macos") {
+        "gex-macos"
     } else {
         "gex-linux"
     }
@@ -267,7 +269,7 @@ fn trusted(url: &str) -> bool {
     url.starts_with(&format!("https://github.com/{}/releases/download/", REPO)) && !url.contains("..") && url.len() < 512
 }
 
-fn download(url: &str, to: &Path, max: u64) -> Result<(), String> {
+pub(crate) fn download(url: &str, to: &Path, max: u64) -> Result<(), String> {
     if !trusted(url) {
         return Err("refused a download from outside GEX's releases".into());
     }
@@ -279,7 +281,7 @@ fn download(url: &str, to: &Path, max: u64) -> Result<(), String> {
     Ok(())
 }
 
-fn sha256_file(p: &Path) -> Result<String, String> {
+pub(crate) fn sha256_file(p: &Path) -> Result<String, String> {
     use std::io::Read;
     let mut f = std::fs::File::open(p).map_err(|e| e.to_string())?;
     let mut h = sha2::Sha256::new();
@@ -329,7 +331,7 @@ fn latest() -> Result<Option<Release>, String> {
 }
 
 /// The SHA-256 the release lists for a file.
-fn listed_sum(sums: &str, name: &str) -> Option<String> {
+pub(crate) fn listed_sum(sums: &str, name: &str) -> Option<String> {
     sums.lines().find_map(|l| {
         let mut it = l.split_whitespace();
         let (h, n) = (it.next()?, it.next()?);

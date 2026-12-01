@@ -15,6 +15,8 @@ gex-script.workspace = true
 gex-assets.workspace = true
 gex-render.workspace = true
 gex-player.workspace = true
+gex-export.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
 jlb.workspace = true
 eframe = { workspace = true, features = ["accesskit"] }
 egui-wgpu.workspace = true

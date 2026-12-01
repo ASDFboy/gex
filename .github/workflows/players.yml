@@ -1,0 +1,206 @@
+# Builds the GEX players for the web, Android, macOS and iOS (what the editor's Export puts a
+# game into), and with `test`, tries each one: the demo exported and run in headless Chromium,
+# an Android emulator, the iOS simulator, and on a Mac (with GEX's tests).
+# The release calls it without tests; pushes and pull requests run it with them.
+name: Players
+on:
+  workflow_call:
+    inputs:
+      test:
+        type: boolean
+        default: false
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+env:
+  # Pushes and pull requests test; the release (which calls this) only builds.
+  TEST: ${{ github.workflow != 'Release' || inputs.test == true }}
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config zip
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: true
+      - name: wasm-bindgen
+        run: |
+          # The same version as the wasm-bindgen library in Cargo.lock.
+          V=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | grep -m1 version | cut -d'"' -f2)
+          if [ "$(wasm-bindgen --version 2>/dev/null | cut -d' ' -f2)" != "$V" ]; then
+            cargo install wasm-bindgen-cli --version "$V" --locked
+          fi
+      - name: Build
+        run: |
+          cargo build --release --target wasm32-unknown-unknown -p gex-web
+          wasm-bindgen --target web --no-typescript --out-dir player target/wasm32-unknown-unknown/release/gex_web.wasm
+          cp crates/gex-web/page/index.html player/
+          (cd player && zip -9 ../gex-web.zip gex_web.js gex_web_bg.wasm index.html)
+          ls -l gex-web.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-web
+          path: gex-web.zip
+      - name: Try it in Chromium
+        if: env.TEST == 'true'
+        run: |
+          cargo run --release -p gex-export --example export -- web crates/gex-editor/src/demo player site
+          (cd site && python3 -m http.server 8642 >/dev/null 2>&1 &)
+          cd .github/ci && npm init -y >/dev/null && npm install playwright@1.49.1 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+          node webshot.js http://localhost:8642/index.html ../../web.png 25000
+      - uses: actions/upload-artifact@v4
+        if: always() && env.TEST == 'true'
+        with:
+          name: web-picture
+          path: web.png
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config zip
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android --target x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: |
+          TC="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for arch in aarch64 x86_64; do
+            T=$(echo "${arch}_LINUX_ANDROID" | tr a-z A-Z)
+            # Android 15 phones want 16 KB memory pages.
+            env "CARGO_TARGET_${T}_LINKER=$TC/${arch}-linux-android26-clang" \
+                "CARGO_TARGET_${T}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384" \
+                "CC_${arch}_linux_android=$TC/${arch}-linux-android26-clang" \
+                "AR_${arch}_linux_android=$TC/llvm-ar" \
+              cargo build --release --target ${arch}-linux-android -p gex-android
+          done
+          mkdir -p player/lib/arm64-v8a player/lib/x86_64
+          "$TC/llvm-strip" --strip-unneeded -o player/lib/arm64-v8a/libgex_android.so target/aarch64-linux-android/release/libgex_android.so
+          "$TC/llvm-strip" --strip-unneeded -o player/lib/x86_64/libgex_android.so target/x86_64-linux-android/release/libgex_android.so
+          (cd player && zip -9 -r ../gex-android.zip lib)
+          ls -l gex-android.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-android
+          path: gex-android.zip
+      - name: Make the demo's app
+        if: env.TEST == 'true'
+        run: cargo run --release -p gex-export --example export -- android crates/gex-editor/src/demo player demo.apk
+      - name: Let the emulator use KVM
+        if: env.TEST == 'true'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Try it in an emulator
+        if: env.TEST == 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r demo.apk
+            adb logcat -c
+            adb shell am start -n gex.game.gexdemo/android.app.NativeActivity
+            sleep 30
+            adb exec-out screencap -p > android.png
+            adb logcat -d > android-log.txt
+            grep -E "gex|panicked|RustPanic" android-log.txt | tail -60 || true
+            adb shell pidof gex.game.gexdemo
+      - uses: actions/upload-artifact@v4
+        if: always() && env.TEST == 'true'
+        with:
+          name: android-picture
+          path: |
+            android.png
+            android-log.txt
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: |
+          cargo build --release -p gex-editor --target aarch64-apple-darwin
+          cargo build --release -p gex-editor --target x86_64-apple-darwin
+          # One program for both kinds of Mac, signed ad hoc (Apple Silicon Macs only run signed programs).
+          lipo -create -output gex-macos target/aarch64-apple-darwin/release/gex target/x86_64-apple-darwin/release/gex
+          codesign --force -s - gex-macos
+          ls -l gex-macos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-macos
+          path: gex-macos
+      - name: Test
+        if: env.TEST == 'true'
+        run: cargo test --release --workspace --target aarch64-apple-darwin
+      - name: Run the demo
+        if: env.TEST == 'true'
+        run: |
+          mkdir -p try && cp gex-macos try/demo && cp -R crates/gex-editor/src/demo try/game
+          ./try/demo > mac-log.txt 2>&1 &
+          sleep 25
+          screencapture -x mac.png || true
+          cat mac-log.txt | tail -40
+          kill -0 $! && echo "still running"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.TEST == 'true'
+        with:
+          name: mac-picture
+          path: |
+            mac.png
+            mac-log.txt
+
+  ios:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-ios --target aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: |
+          cargo build --release -p gex-ios --target aarch64-apple-ios
+          .github/ci/ios-app.sh target/aarch64-apple-ios/release/gex-ios player
+          (cd player && zip -9 -r ../gex-ios.zip GEX.app)
+          ls -l gex-ios.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-ios
+          path: gex-ios.zip
+      - name: Try it in the simulator
+        if: env.TEST == 'true'
+        run: |
+          cargo build --release -p gex-ios --target aarch64-apple-ios-sim
+          .github/ci/ios-app.sh target/aarch64-apple-ios-sim/release/gex-ios sim
+          cargo run --release -p gex-export --example export -- ios crates/gex-editor/src/demo sim/GEX.app demo.ipa
+          unzip -q demo.ipa -d demo
+          codesign --force -s - demo/Payload/GEX.app
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r in d.values() for x in r if 'iPhone' in x['name']))")
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" demo/Payload/GEX.app
+          xcrun simctl launch --stdout="$PWD/ios-out.txt" --stderr="$PWD/ios-err.txt" "$DEV" gex.game.gexdemo
+          sleep 30
+          xcrun simctl io "$DEV" screenshot ios.png
+          cat ios-out.txt ios-err.txt | tail -40 || true
+          xcrun simctl spawn "$DEV" launchctl list | grep gex.game.gexdemo
+      - uses: actions/upload-artifact@v4
+        if: always() && env.TEST == 'true'
+        with:
+          name: ios-picture
+          path: |
+            ios.png
+            ios-*.txt

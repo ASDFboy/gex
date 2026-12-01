@@ -11,6 +11,11 @@ pub const FILE: &str = "game.gexpack";
 /// Packs a project folder: every file but hidden ones (.git, .gex), with the project file as
 /// given (`project_file`: the exported game's own settings, with no mounts).
 pub fn pack(dir: &Path, project_file: &str) -> Result<Vec<u8>, String> {
+    pack_except(dir, project_file, &[])
+}
+
+/// `pack`, leaving out the folders in `skip` (an export folder inside the project).
+pub fn pack_except(dir: &Path, project_file: &str, skip: &[std::path::PathBuf]) -> Result<Vec<u8>, String> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let deflate = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     // Pictures, sounds and videos are compressed already: stored as they are (quicker to open).
@@ -20,7 +25,7 @@ pub fn pack(dir: &Path, project_file: &str) -> Result<Vec<u8>, String> {
     while let Some(d) = stack.pop() {
         for e in std::fs::read_dir(&d).map_err(|e| format!("{}: {}", d.display(), e))?.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
+            if name.starts_with('.') || skip.iter().any(|s| e.path().canonicalize().is_ok_and(|c| &c == s)) {
                 continue;
             }
             if e.file_type().is_ok_and(|t| t.is_dir()) {

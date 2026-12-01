@@ -188,6 +188,48 @@ mod tests {
         assert!(std::fs::read_dir(&out).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("GEX Demo")));
     }
 
+    /// Web, Android and iOS exports, with stand-in players (the real ones are built by CI).
+    #[test]
+    fn packed_exports_for_web_android_and_ios() {
+        use crate::export::Platform;
+        let dir = std::env::temp_dir().join(format!("gex-pexport-src-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut p = super::create_demo(&dir).unwrap();
+        p.config.mounts.push(gex_core::project::MountConfig { scheme: "hl2".into(), kind: gex_core::project::MountKind::Folder(dir.join("nowhere")) });
+        p.save().unwrap();
+        let out = dir.join("export"); // inside the project: not packed into itself
+        let players = std::env::temp_dir().join(format!("gex-pexport-players-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&players);
+        std::fs::create_dir_all(players.join("web")).unwrap();
+        for f in ["gex_web.js", "gex_web_bg.wasm"] {
+            std::fs::write(players.join("web").join(f), "x").unwrap();
+        }
+        std::fs::write(players.join("web/index.html"), "<title>GEX_GAME_NAME</title>").unwrap();
+        std::fs::create_dir_all(players.join("android/lib/arm64-v8a")).unwrap();
+        std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../gex-export/tests/libstub-aarch64.so"), players.join("android/lib/arm64-v8a/libgex_android.so")).unwrap();
+        std::fs::create_dir_all(players.join("ios/GEX.app")).unwrap();
+        std::fs::write(players.join("ios/GEX.app/Info.plist"), "<string>GEX_GAME_ID</string>").unwrap();
+        std::fs::write(players.join("ios/GEX.app/gex-ios"), "exe").unwrap();
+        let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
+        let (web, _) = st.export_packed(&out, Platform::Web, &players.join("web"), "Demo").unwrap();
+        assert_eq!(std::fs::read_to_string(web.join("index.html")).unwrap(), "<title>GEX Demo</title>");
+        let files = gex_player::pack::files(&std::fs::read(web.join(gex_player::pack::FILE)).unwrap()).unwrap();
+        assert!(files.iter().any(|(n, _)| n == "blueprints/main.jblueprint"));
+        let (_, proj) = files.iter().find(|(n, _)| n == gex_core::project::PROJECT_FILE).unwrap();
+        assert!(!String::from_utf8_lossy(proj).contains("hl2"), "mounts are stripped");
+        let (apk, _) = st.export_packed(&out, Platform::Android, &players.join("android"), "Demo").unwrap();
+        assert!(std::fs::metadata(&apk).unwrap().len() > 1000);
+        let (ipa, _) = st.export_packed(&out, Platform::Ios, &players.join("ios"), "Demo").unwrap();
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&ipa).unwrap()).unwrap();
+        assert!(z.by_name("Payload/GEX.app/game.gexpack").is_ok());
+        // A second web export doesn't pack the first one.
+        let (web, _) = st.export_packed(&out, Platform::Web, &players.join("web"), "Demo").unwrap();
+        let files = gex_player::pack::files(&std::fs::read(web.join(gex_player::pack::FILE)).unwrap()).unwrap();
+        assert!(!files.iter().any(|(n, _)| n.starts_with("export/")));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&players);
+    }
+
     /// Exports the demo for Windows and macOS with an icon. Needs a Windows GEX:
     /// GEX_TEST_WINEXE=/abs/path/gex.exe; GEX_TEST_EXPORT_TO keeps the result there.
     #[test]

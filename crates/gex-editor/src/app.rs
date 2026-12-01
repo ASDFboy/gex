@@ -1039,6 +1039,8 @@ impl EditorApp {
 
 impl EditorApp {
     fn export_window(&mut self, ctx: &egui::Context) {
+        use crate::export::Platform;
+        type Fetch = std::sync::Arc<std::sync::Mutex<Option<Result<std::path::PathBuf, String>>>>;
         let Some(st) = &mut self.st else { return };
         if !st.show_export {
             return;
@@ -1047,13 +1049,36 @@ impl EditorApp {
         let mut folder: String = ctx.data(|d| d.get_temp(mem)).unwrap_or_else(|| st.project.dir.join("export").to_string_lossy().into_owned());
         let mut open = true;
         let mut result: Option<Result<Vec<String>, String>> = ctx.data(|d| d.get_temp(mem.with("result")));
-        let players = crate::export::players();
-        let mut pick: usize = ctx.data(|d| d.get_temp(mem.with("platform"))).unwrap_or(0).min(players.len().saturating_sub(1));
+        let mut pick: Platform = ctx.data(|d| d.get_temp(mem.with("platform"))).unwrap_or(Platform::current());
         let mut name: String = ctx.data(|d| d.get_temp(mem.with("name"))).unwrap_or_else(|| st.project.config.name.clone());
-        egui::Window::new("Export game").collapsible(false).open(&mut open).default_width(520.0).show(ctx, |ui| {
+        // A player being downloaded: which one, and its result when it's done.
+        let mut fetch: Option<(Platform, Fetch)> = ctx.data(|d| d.get_temp(mem.with("fetch")));
+        let mut go = false;
+        if let Some((p, f)) = &fetch {
+            let done = f.lock().ok().and_then(|mut g| g.take());
+            match done {
+                Some(Ok(_)) => {
+                    go = *p == pick;
+                    fetch = None;
+                }
+                Some(Err(e)) => {
+                    result = Some(Err(e));
+                    fetch = None;
+                }
+                None => ctx.request_repaint_after(std::time::Duration::from_millis(200)),
+            }
+        }
+        egui::Window::new("Export game").collapsible(false).open(&mut open).default_width(560.0).show(ctx, |ui| {
             theme::fade_in(ui);
-            ui.label("Makes a folder you can zip up and run anywhere: the GEX player, renamed after your game, plus your project's files. Double-clicking the program starts the game.");
+            ui.label("Makes a copy of your game that runs without GEX, for the system you pick.");
             egui::Grid::new("export grid").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+                ui.label("For");
+                ui.horizontal_wrapped(|ui| {
+                    for p in Platform::ALL {
+                        ui.radio_value(&mut pick, p, p.label());
+                    }
+                });
+                ui.end_row();
                 ui.label("Folder");
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut folder).desired_width(320.0));
@@ -1062,31 +1087,70 @@ impl EditorApp {
                     }
                 });
                 ui.end_row();
-                ui.label("Program name");
+                ui.label("Name");
                 ui.add(egui::TextEdit::singleline(&mut name).desired_width(200.0));
-                ui.end_row();
-                ui.label("For");
-                ui.horizontal(|ui| {
-                    for (i, (p, _)) in players.iter().enumerate() {
-                        ui.radio_value(&mut pick, i, p.label());
-                    }
-                });
                 ui.end_row();
                 ui.label("Icon");
                 if st.project.config.icon.is_empty() {
-                    ui.label(RichText::new("none (set one in File → Project settings)").color(theme::TEXT_DIM));
+                    ui.label(RichText::new("the GEX game icon (set your own in File → Project settings)").color(theme::TEXT_DIM));
                 } else {
                     ui.label(&st.project.config.icon);
                 }
                 ui.end_row();
             });
-            if players.len() < 3 {
-                ui.label(RichText::new("To export for other systems, put their GEX players in a \"players\" folder next to GEX (gex-windows.exe, gex-linux, gex-macos). The download includes them.").small().color(theme::TEXT_DIM));
-            }
-            if ui.button("Export").clicked() {
-                if let Some((p, path)) = players.get(pick) {
-                    result = Some(st.export_game_for(std::path::Path::new(&folder), *p, path, &name));
+            ui.label(RichText::new(format!("Makes {}.", pick.makes())).color(theme::TEXT_DIM));
+            match pick {
+                Platform::Web => {
+                    ui.label(RichText::new("Browsers only run it from a web server, not from the folder on your disk. On itch.io: zip the folder and upload it as an HTML game. Use your own fonts in the game: a browser has no system fonts to fall back on.").small().color(theme::TEXT_DIM));
                 }
+                Platform::Android => {
+                    ui.label(RichText::new(format!("Signed with a key made on this computer ({}). Keep it: phones only take an update to the app signed with the same key. To install, allow \"unknown apps\" on the phone, or use adb install.", crate::state::android_key_file().display())).small().color(theme::TEXT_DIM));
+                }
+                Platform::Ios => {
+                    ui.label(RichText::new("iPhones only run signed apps. Sign the .ipa with your Apple ID using a free tool like Sideloadly or AltStore (free signing lasts 7 days, then sign it again), or with a paid Apple Developer account for TestFlight and the App Store.").small().color(theme::TEXT_DIM));
+                }
+                Platform::MacOs if Platform::current() != Platform::MacOs => {
+                    ui.label(RichText::new("The app isn't signed by Apple, so the first time, Mac users right-click it and choose Open.").small().color(theme::TEXT_DIM));
+                }
+                _ => {}
+            }
+            let local = crate::export::local_player(pick);
+            if local.is_none() && fetch.is_none() {
+                ui.label(RichText::new(format!("The {} player is downloaded the first time (once for this version of GEX).", pick.label())).small().color(theme::TEXT_DIM));
+            }
+            ui.add_enabled_ui(fetch.is_none(), |ui| {
+                if ui.button("Export").clicked() {
+                    result = None;
+                    if local.is_some() {
+                        go = true;
+                    } else {
+                        let f: Fetch = Default::default();
+                        let f2 = f.clone();
+                        let ctx2 = ui.ctx().clone();
+                        std::thread::spawn(move || {
+                            let r = crate::export::download_player(pick);
+                            if let Ok(mut g) = f2.lock() {
+                                *g = Some(r);
+                            }
+                            ctx2.request_repaint();
+                        });
+                        fetch = Some((pick, f));
+                    }
+                }
+            });
+            if let Some((p, _)) = &fetch {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(format!("Downloading the {} player…", p.label()));
+                });
+            }
+            if go {
+                let dest = std::path::Path::new(&folder);
+                result = Some(match crate::export::local_player(pick) {
+                    None => Err(format!("the {} player isn't here", pick.label())),
+                    Some(player) if pick.is_desktop() => st.export_game_for(dest, pick, &player, &name),
+                    Some(player) => st.export_packed(dest, pick, &player, &name).map(|(_, w)| w),
+                });
             }
             match &result {
                 Some(Ok(w)) if w.is_empty() => {
@@ -1108,8 +1172,13 @@ impl EditorApp {
             d.insert_temp(mem, folder);
             d.insert_temp(mem.with("platform"), pick);
             d.insert_temp(mem.with("name"), name);
-            if let Some(r) = result {
-                d.insert_temp(mem.with("result"), r);
+            match fetch {
+                Some(f) => { d.insert_temp(mem.with("fetch"), f); }
+                None => { d.remove::<(Platform, Fetch)>(mem.with("fetch")); }
+            }
+            match result {
+                Some(r) => { d.insert_temp(mem.with("result"), r); }
+                None => { d.remove::<Result<Vec<String>, String>>(mem.with("result")); }
             }
         });
         if !open {

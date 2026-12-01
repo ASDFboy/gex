@@ -1,8 +1,11 @@
-//! Exporting a game for Windows, Linux or macOS: the GEX player (renamed after the game, with the
-//! project's icon on Windows) next to a copy of the project.
+//! Exporting a game. For Windows, Linux or macOS: the GEX player (renamed after the game, with the
+//! project's icon on Windows) next to a copy of the project. For the web, Android and iOS: the
+//! player built for it with the game packed inside (gex-export).
 //!
-//! The player for this computer is the editor itself. Players for other systems are looked for
-//! in a `players` folder next to the editor: `gex-windows.exe`, `gex-linux`, `gex-macos`.
+//! The player for this computer is the editor itself. Other players are looked for in a
+//! `players` folder next to the editor (`gex-windows.exe`, `gex-linux`, `gex-macos`), then among
+//! the ones downloaded before; otherwise they're downloaded once, for this version of GEX, from
+//! its GitHub release (checked against the release's SHA256SUMS) and kept.
 
 use std::path::{Path, PathBuf};
 
@@ -11,6 +14,9 @@ pub enum Platform {
     Windows,
     Linux,
     MacOs,
+    Web,
+    Android,
+    Ios,
 }
 
 impl Platform {
@@ -23,35 +29,109 @@ impl Platform {
             Platform::Linux
         }
     }
+    pub const ALL: [Platform; 6] = [Platform::Windows, Platform::MacOs, Platform::Linux, Platform::Web, Platform::Android, Platform::Ios];
     pub fn label(self) -> &'static str {
         match self {
             Platform::Windows => "Windows",
             Platform::Linux => "Linux",
             Platform::MacOs => "macOS",
+            Platform::Web => "Web",
+            Platform::Android => "Android",
+            Platform::Ios => "iOS",
         }
     }
-    fn player_file(self) -> &'static str {
+    /// The release file with this system's player.
+    pub fn asset(self) -> &'static str {
         match self {
             Platform::Windows => "gex-windows.exe",
             Platform::Linux => "gex-linux",
             Platform::MacOs => "gex-macos",
+            Platform::Web => "gex-web.zip",
+            Platform::Android => "gex-android.zip",
+            Platform::Ios => "gex-ios.zip",
+        }
+    }
+    /// A program next to a game folder (Windows, Linux, macOS), not a packed game.
+    pub fn is_desktop(self) -> bool {
+        matches!(self, Platform::Windows | Platform::Linux | Platform::MacOs)
+    }
+    /// What exporting makes, for the window.
+    pub fn makes(self) -> &'static str {
+        match self {
+            Platform::Windows | Platform::Linux => "a folder with the program and the game",
+            Platform::MacOs => "an app (and a .zip of it to share)",
+            Platform::Web => "a web page folder (put it on itch.io, GitHub Pages or any web server)",
+            Platform::Android => "an .apk to install on phones and tablets",
+            Platform::Ios => "an .ipa for iPhone and iPad, to sign before it installs",
         }
     }
 }
 
-/// The players this editor can export with, and where each one is.
-pub fn players() -> Vec<(Platform, PathBuf)> {
-    let Ok(exe) = std::env::current_exe() else { return Vec::new() };
-    let mut out = vec![(Platform::current(), exe.clone())];
-    if let Some(dir) = exe.parent() {
-        for p in [Platform::Windows, Platform::Linux, Platform::MacOs] {
-            let f = dir.join("players").join(p.player_file());
-            if p != Platform::current() && f.is_file() {
-                out.push((p, f));
+/// Where downloaded players are kept, one folder per GEX version.
+pub fn players_dir() -> PathBuf {
+    crate::state::config_dir().join("players").join(crate::update::VERSION)
+}
+
+/// The player for `p`, if it's already here: this program (for its own system), one in a
+/// `players` folder next to GEX, or one downloaded before. A file for desktop systems, a folder
+/// for the others.
+pub fn local_player(p: Platform) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    if p == Platform::current() {
+        return Some(exe);
+    }
+    if p.is_desktop() {
+        let f = exe.parent()?.join("players").join(p.asset());
+        if f.is_file() {
+            return Some(f);
+        }
+    }
+    let f = players_dir().join(p.asset().trim_end_matches(".zip"));
+    let ready = if p.is_desktop() { f.is_file() } else { f.join(READY).is_file() };
+    ready.then_some(f)
+}
+
+/// Marks an unpacked player folder as complete.
+const READY: &str = ".ready";
+
+/// Downloads the player for `p` (for this version of GEX), checks it and keeps it. Slow: run it
+/// off the UI thread.
+pub fn download_player(p: Platform) -> Result<PathBuf, String> {
+    let dir = players_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
+    let base = format!("https://github.com/{}/releases/download/v{}/", crate::update::REPO, crate::update::VERSION);
+    let fail = |e: String| format!("couldn't get the {} player for GEX {}: {}", p.label(), crate::update::VERSION, e);
+    let sums_file = dir.join("SHA256SUMS.part");
+    crate::update::download(&format!("{}SHA256SUMS", base), &sums_file, 64 << 10).map_err(fail)?;
+    let sums = std::fs::read_to_string(&sums_file).unwrap_or_default();
+    let _ = std::fs::remove_file(&sums_file);
+    let want = crate::update::listed_sum(&sums, p.asset()).ok_or_else(|| fail(format!("this release has no {} player", p.label())))?;
+    let part = dir.join(format!("{}.part", p.asset()));
+    crate::update::download(&format!("{}{}", base, p.asset()), &part, 1 << 30).map_err(fail)?;
+    let got = crate::update::sha256_file(&part)?;
+    if got != want {
+        let _ = std::fs::remove_file(&part);
+        return Err(fail("the download doesn't match the release's checksum".into()));
+    }
+    let out = dir.join(p.asset().trim_end_matches(".zip"));
+    if p.is_desktop() {
+        std::fs::rename(&part, &out).map_err(|e| e.to_string())?;
+    } else {
+        let bytes = std::fs::read(&part).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_file(&part);
+        let _ = std::fs::remove_dir_all(&out);
+        gex_player::pack::unpack_to(&bytes, &out).map_err(fail)?;
+        std::fs::write(out.join(READY), "").map_err(|e| e.to_string())?;
+    }
+    // Older versions' players aren't needed any more.
+    if let Some(all) = dir.parent() {
+        for e in std::fs::read_dir(all).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy() != crate::update::VERSION {
+                let _ = std::fs::remove_dir_all(e.path());
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// A file name that works everywhere.
@@ -87,7 +167,7 @@ pub fn set_exe_icon(exe: &[u8], rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>, 
 pub fn layout(dest: &Path, platform: Platform, name: &str) -> (PathBuf, PathBuf) {
     match platform {
         Platform::Windows => (dest.join(format!("{}.exe", name)), dest.join("game")),
-        Platform::Linux => (dest.join(name), dest.join("game")),
+        Platform::Linux | Platform::Web | Platform::Android | Platform::Ios => (dest.join(name), dest.join("game")),
         Platform::MacOs => {
             let c = dest.join(format!("{}.app", name)).join("Contents");
             (c.join("MacOS").join(name), c.join("Resources").join("game"))

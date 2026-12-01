@@ -1,0 +1,23 @@
+// Opens an exported web game in headless Chromium, clicks Play, waits and saves a screenshot.
+// Fails if the page reports that the game couldn't start, or the page throws.
+// node webshot.js <url> <out.png> [wait ms]
+const { chromium } = require('playwright');
+(async () => {
+  const [url, out, wait] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1200, height: 675 } });
+  const logs = [];
+  page.on('console', m => logs.push(m.type() + ': ' + m.text()));
+  page.on('pageerror', e => logs.push('pageerror: ' + e.message));
+  await page.goto(url);
+  await page.click('#gex-start');
+  await page.waitForTimeout(parseInt(wait || '20000'));
+  await page.screenshot({ path: out });
+  const status = (await page.textContent('#gex-status')) || '';
+  console.log('status:', JSON.stringify(status));
+  console.log(logs.slice(0, 60).join('\n'));
+  await browser.close();
+  if (status.includes("couldn't start") || logs.some(l => l.startsWith('pageerror') || l.includes('panicked'))) {
+    process.exit(1);
+  }
+})();
