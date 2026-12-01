@@ -1,0 +1,10 @@
+>> Hosts; says who joins and answers them.
+DEF on_create() {
+	HOST_GAME()
+	PRINT("hosting")
+}
+
+DEF on_player_joined(id) {
+	PRINT("joined " + STR(id))
+	NET_SEND(id, "welcome", "hello from the host, player " + STR(id))
+}

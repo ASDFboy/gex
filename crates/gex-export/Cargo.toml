@@ -7,6 +7,8 @@ authors.workspace = true
 
 [dependencies]
 gex-core.workspace = true
+gex-assets.workspace = true
+ron.workspace = true
 gex-player.workspace = true
 image.workspace = true
 zip = { version = "2", default-features = false, features = ["deflate"] }

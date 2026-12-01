@@ -4,6 +4,7 @@
 //!   cargo run -p gex-script --example run_blueprint -- <project dir> <res://blueprint> <seconds> [keys]
 //!
 //! keys: comma-separated `name@from-to` (seconds), e.g. `space@0.5-0.6,right@1-3`.
+//! With GEX_REALTIME set, it runs at the clock's pace (for multiplayer: others have time to join).
 
 use std::collections::HashSet;
 
@@ -25,6 +26,7 @@ fn main() {
         .unwrap_or_default();
     let mut g = gex_script::world::Game::from_blueprint(project, &a[1], None).expect("blueprint");
     let dt = 1.0 / 60.0;
+    let realtime = std::env::var_os("GEX_REALTIME").is_some();
     let mut t = 0.0;
     let mut errors = 0;
     while t < secs {
@@ -37,6 +39,9 @@ fn main() {
             println!("[{:.2}] {:?}: {}", t, l.kind, l.text);
         }
         t += dt;
+        if realtime {
+            std::thread::sleep(std::time::Duration::from_secs_f64(dt));
+        }
     }
     let tree = g.tree();
     println!("--- {} objects after {:.1}s, {} errors", tree.walk().len(), secs, errors);

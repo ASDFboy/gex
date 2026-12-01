@@ -1,0 +1,6 @@
+(
+    name: "GEX Check",
+    main_blueprint: "res://main.jblueprint",
+    window_size: (1280, 720),
+    mounts: [],
+)

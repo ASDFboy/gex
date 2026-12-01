@@ -1,0 +1,15 @@
+(
+  format: 1,
+  root: (
+    name: "Root",
+    kind: Some(Object2D),
+    children: [
+      (name: "Screen", kind: Some(Sprite2D), transform: Some((position: (640.0, 260.0, 0.0), scale: (1.0, 1.0, 1.0))),
+        props: {"width": Num(640.0), "height": Num(360.0), "video": Res("res://clip.mp4"), "video_loop": Bool(true), "video_volume": Num(0.0)}),
+      (name: "GameText", kind: Some(Label2D), transform: Some((position: (40.0, 520.0, 0.0))),
+        props: {"text": Text("Game text in DejaVu Serif"), "size": Num(44.0), "font": Text("DejaVu Serif")}),
+      (name: "UiText", kind: Some(Label), transform: Some((position: (40.0, 600.0, 0.0))),
+        props: {"text": Text("Interface text in DejaVu Serif"), "size": Num(44.0), "font": Text("DejaVu Serif"), "width": Num(1200.0)}),
+    ],
+  ),
+)

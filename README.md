@@ -100,8 +100,10 @@ and start it again.
   hidden `.trash` folder) with a right-click; every one of those can be undone. It previews
   pictures, models and sounds.
 - **Export:** File → Export game makes a copy of the game that runs without GEX, for Windows,
-  macOS, Linux, the web (a page for itch.io or any web server), Android (an .apk) or iPhone and
-  iPad (an .ipa to sign), named as you like and with your icon. [docs/EXPORT.md](docs/EXPORT.md)
+  macOS, Linux, the web (a page for itch.io or any web server), Android (an .apk, or an .aab for
+  Google Play) or iPhone and iPad (an .ipa to sign), as an installer (Setup.exe, .pkg, .deb, an
+  installable web app) or a portable .zip, named as you like and with your icon. Fonts the game
+  names go in with it, so it looks the same everywhere. [docs/EXPORT.md](docs/EXPORT.md)
 - **Multiplayer games:** `HOST_GAME()` and `JOIN_GAME(address)` in scripts; shared objects
   (`NET_SPAWN`, `NET_SYNC`) stay in step between players' games, and `NET_EMIT` runs events in
   everyone's. See [Multiplayer](docs/SCRIPTING.md#multiplayer).

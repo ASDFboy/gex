@@ -47,6 +47,21 @@ pub fn export(dest: &Path, libs: &[(String, std::path::PathBuf)], game: &crate::
     app.write(dest).map_err(text)
 }
 
+/// The Android player's libraries, from its folder (lib/<ABI>/*.so): (ABI, file) for each.
+pub fn player_libs(player: &Path) -> Result<Vec<(String, std::path::PathBuf)>, String> {
+    let mut libs = Vec::new();
+    for e in std::fs::read_dir(player.join("lib")).map_err(|e| format!("the Android player: {}", e))?.flatten() {
+        let abi = e.file_name().to_string_lossy().into_owned();
+        let mut sos: Vec<std::path::PathBuf> = std::fs::read_dir(e.path()).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|x| x == "so")).collect();
+        sos.sort();
+        libs.extend(sos.into_iter().map(|so| (abi.clone(), so)));
+    }
+    if !libs.iter().any(|(_, so)| so.file_name().is_some_and(|n| n == "libgex_android.so")) {
+        return Err("the Android player has no libgex_android.so".into());
+    }
+    Ok(libs)
+}
+
 fn text<E: std::fmt::Display>(x: E) -> String {
     x.to_string()
 }

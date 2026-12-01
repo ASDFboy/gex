@@ -1,0 +1,16 @@
+>> Joins the host on this computer (in a browser: ws://localhost:7777).
+DEF on_create() {
+	JOIN_GAME("localhost")
+}
+
+DEF on_connected(id) {
+	SET("Status", "text", "connected as player " + STR(id))
+}
+
+DEF on_join_failed(reason) {
+	SET("Status", "text", "couldn't join: " + reason)
+}
+
+DEF on_welcome(text) {
+	SET("Status", "text", text)
+}

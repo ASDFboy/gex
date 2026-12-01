@@ -10,6 +10,7 @@ pub mod bom;
 pub mod ios;
 pub mod linux;
 pub mod macos;
+pub mod stage;
 pub mod web;
 pub mod windows;
 

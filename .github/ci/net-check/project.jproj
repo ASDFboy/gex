@@ -1,0 +1,6 @@
+(
+    name: "GEX Net Check",
+    main_blueprint: "res://join.jblueprint",
+    window_size: (1280, 720),
+    mounts: [],
+)

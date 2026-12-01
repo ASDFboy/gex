@@ -1923,73 +1923,7 @@ impl EditorState {
     /// looks the same everywhere. Returns the number of files and any warnings.
     pub fn stage_game(&mut self, game_dir: &Path, skip: &Path) -> Result<(usize, Vec<String>), String> {
         self.save_all();
-        std::fs::create_dir_all(game_dir).map_err(|e| format!("{}: {}", game_dir.display(), e))?;
-        let mut warnings = Vec::new();
-        let schemes: Vec<String> = self.project.config.mounts.iter().map(|m| format!("{}://", m.scheme)).collect();
-        let skip = skip.canonicalize().unwrap_or(skip.to_path_buf());
-        let mut stack = vec![self.project.dir.clone()];
-        let mut files = 0;
-        let mut texts = Vec::new();
-        while let Some(dir) = stack.pop() {
-            for e in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
-                let p = e.path();
-                let fname = e.file_name().to_string_lossy().into_owned();
-                if fname.starts_with('.') || p.canonicalize().map(|c| c == skip || c.starts_with(&skip)).unwrap_or(false) {
-                    continue;
-                }
-                let rel = p.strip_prefix(&self.project.dir).unwrap().to_path_buf();
-                if p.is_dir() {
-                    stack.push(p);
-                    continue;
-                }
-                let out = game_dir.join(&rel);
-                if let Some(parent) = out.parent() {
-                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                }
-                files += 1;
-                if fname == gex_core::project::PROJECT_FILE {
-                    let mut cfg = self.project.config.clone();
-                    cfg.mounts.clear();
-                    let text = ron::ser::to_string_pretty(&cfg, ron::ser::PrettyConfig::new().struct_names(false)).map_err(|e| e.to_string())?;
-                    std::fs::write(&out, text).map_err(|e| e.to_string())?;
-                    continue;
-                }
-                // Text files are read for font names (and, in scripts, files from mounts).
-                if e.metadata().is_ok_and(|m| m.len() < 4 << 20) && !is_binary_name(&fname) {
-                    if let Ok(text) = std::fs::read_to_string(&p) {
-                        if fname.ends_with(".jblueprint") || fname.ends_with(".jlb") {
-                            for s in &schemes {
-                                if text.contains(s.as_str()) {
-                                    warnings.push(format!("{} uses files from {} (they aren't included, so they'll be missing)", rel.display(), s));
-                                }
-                            }
-                        }
-                        texts.push(text);
-                    }
-                }
-                std::fs::copy(&p, &out).map_err(|e| format!("{}: {}", rel.display(), e))?;
-            }
-        }
-        // Fonts asked for by name: the installed file goes in with the game.
-        for (family, path) in gex_assets::text::fonts_named_in(&texts) {
-            let ext = path.extension().and_then(|x| x.to_str()).unwrap_or("ttf").to_lowercase();
-            let rel = gex_assets::text::bundled_font_path(&family, &ext);
-            let out = game_dir.join(rel.trim_start_matches("res://"));
-            if out.exists() {
-                continue;
-            }
-            if let Some(parent) = out.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            std::fs::copy(&path, &out).map_err(|e| format!("the font {}: {}", family, e))?;
-            files += 1;
-            warnings.push(format!(
-                "included the font {} from this computer ({}), so the game looks the same everywhere. Check that its license lets you share it: fonts that come with Windows or macOS usually don't; free fonts (Google Fonts, for one) do.",
-                family,
-                path.file_name().unwrap_or_default().to_string_lossy()
-            ));
-        }
-        Ok((files, warnings))
+        gex_export::stage::stage_game(&self.project, game_dir, skip)
     }
 
     /// The game's icon (the GEX game icon when the project has none or it won't load).
@@ -2150,25 +2084,10 @@ impl EditorState {
     }
 }
 
-/// The Android player's libraries: (ABI, file).
+/// The Android player's libraries: (ABI, file), the player's own and those it needs (the C++
+/// library video decoding uses).
 fn android_libs(player: &Path) -> Result<Vec<(String, PathBuf)>, String> {
-    let mut libs = Vec::new();
-    for e in std::fs::read_dir(player.join("lib")).map_err(|e| format!("the Android player: {}", e))?.flatten() {
-        let so = e.path().join("libgex_android.so");
-        if so.is_file() {
-            libs.push((e.file_name().to_string_lossy().into_owned(), so));
-        }
-    }
-    Ok(libs)
-}
-
-/// Files that are never text (not read for font names).
-fn is_binary_name(f: &str) -> bool {
-    let ext = f.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    matches!(
-        ext.as_str(),
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tga" | "ogg" | "mp3" | "wav" | "flac" | "opus" | "mp4" | "m4a" | "webm" | "ttf" | "otf" | "glb" | "gltf" | "bin" | "obj" | "fbx" | "vpk" | "vtf" | "mdl" | "zip" | "exe" | "dll" | "so" | "bc7"
-    )
+    gex_export::android::player_libs(player)
 }
 
 /// The key exported Android apps are signed with: made once on this computer and kept (phones

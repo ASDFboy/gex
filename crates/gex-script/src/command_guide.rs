@@ -412,11 +412,13 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
     ("HOST_GAME", "Multiplayer",
      "Starts a multiplayer game on this computer that others can join with JOIN_GAME: HOST_GAME() uses port 7777, HOST_GAME(port) another.\n\n\
       You're player 1 straight away. Each player who joins runs on_player_joined(id) in your game. Players on the same network join with your MY_ADDRESS(); players over the internet need the port forwarded on your router (or a VPN like ZeroTier or Tailscale, which are free).\n\n\
+      Players can join from the web version of the game too (in a browser): it connects with a WebSocket, which the host takes on the same port. A game in a browser can't host (browsers can't take connections).\n\n\
       To try it alone: Build the game, start the built game and press Play in the editor, and join \"localhost\" from one of them.",
      "DEF on_pressed_host() {\n\tHOST_GAME()\n\tPRINT(\"hosting at \" + MY_ADDRESS())\n\tNET_SPAWN(\"res://player.jblueprint\", 100, 300)\n}"),
     ("JOIN_GAME", "Multiplayer",
      "Joins a game someone is hosting: JOIN_GAME(\"192.168.1.20\") (port 7777), JOIN_GAME(\"192.168.1.20\", 8000) or JOIN_GAME(\"host.example.com:8000\"). JOIN_GAME() joins this computer (\"localhost\").\n\n\
-      It takes a moment: on_connected(id) runs once you're in (id is your player number), or on_join_failed(reason) if it didn't work. The host's shared objects appear in your game when you're in. Both games must be the same project.",
+      It takes a moment: on_connected(id) runs once you're in (id is your player number), or on_join_failed(reason) if it didn't work. The host's shared objects appear in your game when you're in. Both games must be the same project.\n\n\
+      In a browser (the web version of the game), JOIN_GAME(\"192.168.1.20\") connects to ws://192.168.1.20:7777. A page on https (itch.io, GitHub Pages) can only connect to a secure wss:// address: the host can get one for free with a tunnel, such as Cloudflare's (cloudflared tunnel --url http://localhost:7777 prints one like https://name.trycloudflare.com), then players join JOIN_GAME(\"wss://name.trycloudflare.com\").",
      "DEF on_pressed_join() {\n\tJOIN_GAME(address_box_text)\n}\nDEF on_connected(id) {\n\tNET_SPAWN(\"res://player.jblueprint\", 100 * id, 300)\n}\nDEF on_join_failed(reason) {\n\tPRINT(\"couldn't join: \" + reason)\n}"),
     ("LEAVE_GAME", "Multiplayer",
      "Leaves the multiplayer game: other players' objects disappear from yours, and yours from theirs. When the host leaves, the game ends for everyone (they get on_disconnected).",

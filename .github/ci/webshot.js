@@ -13,6 +13,9 @@ const { chromium } = require('playwright');
   await page.click('#gex-start');
   await page.waitForTimeout(parseInt(wait || '20000'));
   await page.screenshot({ path: out });
+  // A moment later: does the picture move (a playing video)? Written as <out>-2.png.
+  await page.waitForTimeout(370);
+  await page.screenshot({ path: out.replace(/\.png$/, '-2.png') });
   const status = (await page.textContent('#gex-status')) || '';
   console.log('status:', JSON.stringify(status));
   console.log(logs.slice(0, 60).join('\n'));

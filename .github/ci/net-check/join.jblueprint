@@ -1,0 +1,12 @@
+(
+  format: 1,
+  root: (
+    name: "Join",
+    kind: Some(Object2D),
+    scripts: ["res://join.jlb"],
+    children: [
+      (name: "Status", kind: Some(Label), transform: Some((position: (40.0, 300.0, 0.0))),
+        props: {"text": Text("joining..."), "size": Num(40.0), "width": Num(1200.0)}),
+    ],
+  ),
+)

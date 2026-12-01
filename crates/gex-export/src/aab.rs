@@ -167,7 +167,8 @@ pub fn bundle(dest: &Path, libs: &[(String, PathBuf)], game: &crate::Game, uploa
         put("base/res/mipmap/icon.png", &game.icon_png(192, &[]), stored)?;
         put(&format!("base/assets/{}", gex_player::pack::FILE), &game.pack, stored)?;
         for (abi, so) in libs {
-            put(&format!("base/lib/{}/libgex_android.so", abi), &std::fs::read(so).map_err(|e| format!("{}: {}", so.display(), e))?, deflate)?;
+            let name = so.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            put(&format!("base/lib/{}/{}", abi, name), &std::fs::read(so).map_err(|e| format!("{}: {}", so.display(), e))?, deflate)?;
         }
         z.finish().map_err(|e| e.to_string())?.flush().map_err(|e| e.to_string())?;
         let identity = apk::sign::SigningIdentity::from_pem(upload_key_pem).map_err(|e| format!("the upload key: {}", e))?;

@@ -5,7 +5,7 @@
 //! Events (NET_EMIT, NET_SEND) run scripts in other players' games.
 
 use std::collections::HashMap;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::sync::mpsc::Receiver;
 
 use gex_core::{blueprint, ObjectId, ObjectKind, Variant};
@@ -105,7 +105,7 @@ pub struct Net {
     listener: Option<TcpListener>,
     /// The host's players (0 until they say hello), or, when joined, just the host.
     peers: Vec<(u32, Conn)>,
-    joining: Option<Receiver<Result<TcpStream, String>>>,
+    joining: Option<Receiver<Result<Conn, String>>>,
     next_id: u32,
     pub players: Vec<u32>,
     /// Every shared object, in every blueprint.
@@ -223,6 +223,9 @@ pub fn host(st: &mut WorldState, port: u16) -> Result<(), String> {
     if st.net.is_some() {
         return Err("already in a multiplayer game (LEAVE_GAME first)".into());
     }
+    if cfg!(target_arch = "wasm32") {
+        return Err("a game in a browser can't host: browsers can't take connections. Host from the Windows, Mac, Linux, Android or iPhone version; browsers can join it".into());
+    }
     let l = TcpListener::bind(("0.0.0.0", port)).map_err(|e| format!("can't host on port {}: {}", port, e))?;
     l.set_nonblocking(true).map_err(|e| e.to_string())?;
     let mut n = Net::new(&game_name(st));
@@ -242,7 +245,7 @@ pub fn join(st: &mut WorldState, address: &str, port: u16) -> Result<(), String>
         return Err("already in a multiplayer game (LEAVE_GAME first)".into());
     }
     let mut n = Net::new(&game_name(st));
-    n.joining = Some(crate::wire::connect(address, port));
+    n.joining = Some(crate::wire::connect_game(address, port));
     st.net = Some(n);
     Ok(())
 }
@@ -572,18 +575,10 @@ pub(crate) fn poll(st: &mut WorldState, dt: f64) -> Vec<Action> {
     let mut actions = Vec::new();
     if let Some(rx) = &n.joining {
         match rx.try_recv() {
-            Ok(Ok(stream)) => {
+            Ok(Ok(mut c)) => {
                 n.joining = None;
-                match Conn::new(stream) {
-                    Ok(mut c) => {
-                        c.send(&Msg::Hello { v: PROTOCOL, game: n.game.clone() });
-                        n.peers.push((1, c));
-                    }
-                    Err(e) => {
-                        actions.push(event("on_join_failed", vec![Value::text(&e.to_string())]));
-                        return actions;
-                    }
-                }
+                c.send(&Msg::Hello { v: PROTOCOL, game: n.game.clone() });
+                n.peers.push((1, c));
             }
             Ok(Err(e)) => {
                 actions.push(event("on_join_failed", vec![Value::text(&e)]));
@@ -600,7 +595,8 @@ pub(crate) fn poll(st: &mut WorldState, dt: f64) -> Vec<Action> {
         for _ in 0..16 {
             match l.accept() {
                 Ok((s, _)) => {
-                    if let Ok(c) = Conn::new(s) {
+                    // Another GEX game, or a game in a browser (a WebSocket).
+                    if let Ok(c) = Conn::accepted(s) {
                         n.peers.push((0, c));
                     }
                 }

@@ -182,9 +182,9 @@ To keep a value across blueprints (lives, an inventory), `REMEMBER("lives", 3)` 
 **File → Export game…** makes a folder with your game and a small player program. Double-click
 the program in it to play, or zip the folder up and send it.
 
-In the export window, **For** picks the system: Windows, macOS, Linux, Web, Android or iOS. The
-first export for a system downloads its player (once for each version of GEX). **Name** names
-the program. Set an icon (a .png) in **File → Project settings** and it shows on the game's window,
+In the export window, **For** picks the system: Windows, macOS, Linux, Web, Android or iOS, and
+**As** an installer or a portable .zip. The first export for a system downloads its player (once
+for each version of GEX). **Name** names the program. Set an icon (a .png) in **File → Project settings** and it shows on the game's window,
 the program, the phone's home screen or the browser tab. A macOS export is a `Name.app`; since it
 isn't signed, the first time you open it, right-click it → Open. What to do with web, Android
 and iOS exports is in [EXPORT.md](EXPORT.md).

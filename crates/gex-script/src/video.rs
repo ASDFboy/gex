@@ -2,11 +2,16 @@
 //! its picture, with its sound played through the game's audio.
 //!
 //! Decoding: on Windows, Windows' own decoders (Media Foundation: any .mp4 Windows plays, with
-//! the graphics card's help); elsewhere OpenH264 (H.264 without B-frames, which most encoders
-//! can be told to make: `ffmpeg -i in.mp4 -c:v libx264 -bf 0 -c:a aac out.mp4`).
+//! the graphics card's help); in a browser, the browser's (any .mp4 it plays); elsewhere (macOS,
+//! Linux, Android, iOS) OpenH264 (H.264 without B-frames, which most encoders can be told to
+//! make: `ffmpeg -i in.mp4 -c:v libx264 -bf 0 -c:a aac out.mp4`).
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::AtomicU64;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Arc, Mutex};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 
 /// Where pictures come from: the video's frames in order, each with its time in seconds.
@@ -25,18 +30,19 @@ pub fn open(path: &std::path::Path) -> Result<Box<dyn Frames>, String> {
     {
         mf::Reader::open(path).map(|r| Box::new(r) as Box<dyn Frames>)
     }
-    #[cfg(all(not(windows), not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))]
+    #[cfg(all(not(windows), not(target_arch = "wasm32")))]
     {
         h264::Reader::open(path).map(|r| Box::new(r) as Box<dyn Frames>)
     }
-    #[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
+    #[cfg(target_arch = "wasm32")]
     {
         let _ = path;
-        Err("videos don't play on this platform yet".into())
+        Err("in a browser, videos play through web::VideoPlayer".into())
     }
 }
 
 /// What the game tells the decoding thread, and what it says back.
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 struct Ctl {
     playing: AtomicBool,
@@ -52,6 +58,10 @@ struct Ctl {
     loops: AtomicU64,
 }
 
+#[cfg(target_arch = "wasm32")]
+pub use web::VideoPlayer;
+
+#[cfg(not(target_arch = "wasm32"))]
 pub struct VideoPlayer {
     /// The texture name the renderer knows its frames by.
     pub key: String,
@@ -65,7 +75,11 @@ pub struct VideoPlayer {
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl VideoPlayer {
+    /// Each game frame (the browser's player shows its newest picture then; here a thread does).
+    pub fn pump(&mut self) {}
+
     /// Opens the video (on its own thread, which then decodes it) and starts it.
     pub fn start(path: std::path::PathBuf, playing: bool, looping: bool) -> Result<VideoPlayer, String> {
         let key = format!("{}{}", gex_core::video::PREFIX, NEXT.fetch_add(1, Relaxed));
@@ -135,6 +149,7 @@ impl VideoPlayer {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for VideoPlayer {
     fn drop(&mut self) {
         self.ctl.stop.store(true, Relaxed);
@@ -146,6 +161,7 @@ impl Drop for VideoPlayer {
 }
 
 /// The decoding thread: frames come out at their times (by the clock, while playing).
+#[cfg(not(target_arch = "wasm32"))]
 fn run(mut src: Box<dyn Frames>, ctl: Arc<Ctl>, shared: Arc<gex_core::video::Shared>) {
     let mut seq = 0u64;
     let publish = |seq: &mut u64, w: u32, h: u32, rgba: Vec<u8>| {
@@ -214,6 +230,152 @@ fn run(mut src: Box<dyn Frames>, ctl: Arc<Ctl>, shared: Arc<gex_core::video::Sha
             publish(&mut seq, w, h, px);
         } else {
             std::thread::sleep(Duration::from_secs_f64((due - now).min(0.005)));
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the web: the browser's own
+
+/// In a browser, a <video> element decodes (any .mp4 the browser plays, with its hardware) and
+/// keeps time; each game frame its newest picture is copied out (through a canvas) to the
+/// renderer. It plays muted: the sound goes through the game's audio, as everywhere.
+#[cfg(target_arch = "wasm32")]
+mod web {
+    use super::NEXT;
+    use std::sync::atomic::Ordering::Relaxed;
+    use wasm_bindgen::JsCast;
+
+    pub struct VideoPlayer {
+        pub key: String,
+        pub length: f64,
+        pub sound: u64,
+        el: web_sys::HtmlVideoElement,
+        canvas: web_sys::HtmlCanvasElement,
+        ctx: web_sys::CanvasRenderingContext2d,
+        url: String,
+        shared: std::sync::Arc<gex_core::video::Shared>,
+        seq: u64,
+        shown: f64,
+        last_t: f64,
+        looping: bool,
+        reported: std::cell::Cell<bool>,
+        loops: u64,
+        loops_seen: u64,
+    }
+
+    // The web game runs on one thread (no threads in the browser build).
+    unsafe impl Send for VideoPlayer {}
+
+    impl VideoPlayer {
+        pub fn start(path: std::path::PathBuf, playing: bool, looping: bool) -> Result<VideoPlayer, String> {
+            let err = |e: wasm_bindgen::JsValue| format!("{:?}", e);
+            let bytes = gex_core::fs::read(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+            let doc = web_sys::window().and_then(|w| w.document()).ok_or("no page")?;
+            let arr = js_sys::Array::of1(&js_sys::Uint8Array::from(&bytes[..]));
+            let opts = web_sys::BlobPropertyBag::new();
+            opts.set_type("video/mp4");
+            let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&arr, &opts).map_err(err)?;
+            let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(err)?;
+            let el: web_sys::HtmlVideoElement = doc.create_element("video").map_err(err)?.dyn_into().map_err(|_| "no video element")?;
+            el.set_muted(true);
+            el.set_attribute("playsinline", "").map_err(err)?;
+            el.set_preload("auto");
+            el.set_loop(looping);
+            el.set_src(&url);
+            let canvas: web_sys::HtmlCanvasElement = doc.create_element("canvas").map_err(err)?.dyn_into().map_err(|_| "no canvas")?;
+            // Read back every frame: the browser keeps it in memory, not on the graphics card.
+            let opts = js_sys::Object::new();
+            let _ = js_sys::Reflect::set(&opts, &"willReadFrequently".into(), &true.into());
+            let ctx: web_sys::CanvasRenderingContext2d = canvas.get_context_with_context_options("2d", &opts).map_err(err)?.ok_or("no 2d canvas")?.dyn_into().map_err(|_| "no 2d canvas")?;
+            let key = format!("{}{}", gex_core::video::PREFIX, NEXT.fetch_add(1, Relaxed));
+            let shared = gex_core::video::open(&key);
+            let v = VideoPlayer { key, length: 0.0, sound: 0, el, canvas, ctx, url, shared, seq: 0, shown: -1.0, last_t: 0.0, looping, reported: std::cell::Cell::new(false), loops: 0, loops_seen: 0 };
+            if playing {
+                let _ = v.el.play();
+            }
+            Ok(v)
+        }
+
+        /// Copies out the newest picture, when there's a new one.
+        pub fn pump(&mut self) {
+            let d = self.el.duration();
+            if d.is_finite() && d > 0.0 {
+                self.length = d;
+            }
+            let t = self.el.current_time();
+            // Back near the start while looping: it went round.
+            if self.looping && t + 0.25 < self.last_t {
+                self.loops += 1;
+            }
+            self.last_t = t;
+            let (w, h) = (self.el.video_width(), self.el.video_height());
+            if self.el.ready_state() < 2 || w == 0 || h == 0 || t == self.shown {
+                return;
+            }
+            if self.canvas.width() != w || self.canvas.height() != h {
+                self.canvas.set_width(w);
+                self.canvas.set_height(h);
+            }
+            if self.ctx.draw_image_with_html_video_element(&self.el, 0.0, 0.0).is_err() {
+                return;
+            }
+            let Ok(img) = self.ctx.get_image_data(0.0, 0.0, w as f64, h as f64) else { return };
+            self.shown = t;
+            self.seq += 1;
+            *self.shared.frame.lock().unwrap() = Some(gex_core::video::Frame { w, h, rgba: img.data().0, seq: self.seq });
+        }
+
+        pub fn set_playing(&self, on: bool) {
+            if on {
+                if self.el.ended() {
+                    self.el.set_current_time(0.0);
+                    self.reported.set(false);
+                }
+                let _ = self.el.play();
+            } else {
+                let _ = self.el.pause();
+            }
+        }
+
+        pub fn playing(&self) -> bool {
+            !self.el.paused()
+        }
+
+        pub fn set_looping(&mut self, on: bool) {
+            self.looping = on;
+            self.el.set_loop(on);
+        }
+
+        pub fn seek(&self, t: f64) {
+            self.reported.set(false);
+            self.el.set_current_time(t.max(0.0));
+        }
+
+        pub fn time(&self) -> f64 {
+            self.el.current_time()
+        }
+
+        pub fn take_ended(&self) -> bool {
+            self.el.ended() && !self.reported.replace(true)
+        }
+
+        pub fn ended(&self) -> bool {
+            self.el.ended()
+        }
+
+        pub fn take_looped(&mut self) -> bool {
+            let looped = self.loops != self.loops_seen;
+            self.loops_seen = self.loops;
+            looped
+        }
+    }
+
+    impl Drop for VideoPlayer {
+        fn drop(&mut self) {
+            let _ = self.el.pause();
+            self.el.remove_attribute("src").ok();
+            let _ = web_sys::Url::revoke_object_url(&self.url);
+            gex_core::video::close(&self.key);
         }
     }
 }
@@ -346,7 +508,7 @@ mod mf {
 
 // ---------------------------------------------------------------- elsewhere: OpenH264
 
-#[cfg(all(not(windows), not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))]
+#[cfg(all(not(windows), not(target_arch = "wasm32")))]
 mod h264 {
     use std::io::BufReader;
 

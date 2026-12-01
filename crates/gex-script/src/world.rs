@@ -1792,6 +1792,7 @@ impl Game {
                     st.videos.insert(id, Video { path: path.clone(), player });
                 }
                 let Some(Video { player: Some(p), .. }) = st.videos.get_mut(&id) else { continue };
+                p.pump();
                 p.set_looping(looping);
                 if p.take_ended() {
                     ended.push(id);

@@ -1,0 +1,4 @@
+(
+  format: 1,
+  root: (name: "Host", kind: Some(Object2D), scripts: ["res://host.jlb"]),
+)

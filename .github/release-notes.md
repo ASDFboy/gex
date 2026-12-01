@@ -2,13 +2,25 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.7.0:
+- Fonts look the same everywhere: a font a game asks for by name (font: "Times New Roman") is copied into the exported game from the computer exporting it, and used on every system, phone and browser. Export lists them: check each one's license lets you share it (fonts that come with Windows or macOS usually don't; free fonts do). Game text and interface text load fonts the same way.
+- Every export comes as an installer or a portable copy (File → Export game → As):
+  - Windows: a Setup.exe that installs for whoever runs it (no administrator), with a Start menu shortcut and an uninstall entry in Settings → Apps; or a portable .zip.
+  - macOS: a .pkg that installs the app into Applications; or the app in a .zip.
+  - Linux: a .deb for Ubuntu, Debian, Mint and the like (menu entry, icon, a command to start it); or a portable .zip.
+  - Web: an installable web app (Install in Chrome and Edge, Add to Dock in Safari; plays offline); or a plain page. Both as a .zip ready for itch.io.
+  - Android: the .apk, or an .aab for Google Play (signed with an upload key GEX makes and keeps).
+  - Zips keep programs runnable, even when made on Windows.
+- Videos play in browsers (through the browser's own decoder) and on Android and iPhone.
+- Multiplayer from browsers: the web version of a game can join a host (Windows, Mac, Linux, Android or iPhone), over a WebSocket the host takes on its usual port. Pages on https (itch.io) need a wss:// address, which a free tunnel gives (docs/EXPORT.md).
+- gex --export <project> <system> <installer|portable|store> <folder> exports from the command line.
+
 New in 0.6.0:
 - Export for every system: Windows, macOS, Linux, the web, Android and iPhone/iPad, from File → Export game. The player for each system is downloaded the first time you export for it (once per version of GEX) and checked against this release's checksums; no SDKs, accounts or other tools needed. More in docs/EXPORT.md.
   - Web: a folder to put on itch.io, GitHub Pages or any web server. Games draw with WebGPU, or WebGL 2 where a browser doesn't have it; saves go in the browser's storage.
   - Android: an .apk for Android 8 and newer, signed with a key GEX makes and keeps on your computer (keep it: updates to an installed game need the same key).
   - iOS: an .ipa to sign with your Apple ID (free with Sideloadly or AltStore, lasting 7 days) or a paid Apple developer account.
   - macOS: GEX itself now runs on Macs (Apple Silicon and Intel), and is the macOS player. Exported from Windows, a Mac app also comes as a .zip, which keeps it runnable.
-- Not yet on the web or phones: videos, and multiplayer in a browser. Fonts asked for by name fall back to GEX's own there: put the font files your game uses in the project.
 
 New in 0.5.6 (0.5.5 never made it out: its build stopped on a test that failed by chance, now fixed):
 - Projects keep only the settings you changed, so better defaults reach them. Projects from before this version wrote every setting down; the old defaults that blurred things (FXAA, smooth scaling, pixel sprite filter) become the new ones when they're opened. Settings you chose stay.

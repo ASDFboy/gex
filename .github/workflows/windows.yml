@@ -1,6 +1,7 @@
-# Checks GEX on Windows itself (the release is cross-built on Linux): the tests, and drawing
+# Checks GEX on Windows itself (the release is cross-built on Linux): the tests, drawing
 # through DirectX 12 with WARP, Windows' software renderer (GitHub's machines have no graphics
-# card), so a shader or texture problem that only shows on Windows is caught before release.
+# card), so a shader or texture problem that only shows on Windows is caught before release,
+# and an exported game's installer: installed, run, uninstalled.
 name: Windows check
 on:
   workflow_dispatch:
@@ -32,8 +33,43 @@ jobs:
           ./target/release/examples/picshot ci res://big.png ci/big-off.png 0.5 off pixel
           ./target/release/examples/snapshot ci/3d.png 3d
           ./target/release/examples/snapshot ci/2d.png 2d
+      - name: Export, install, play and uninstall the check game
+        shell: bash
+        run: |
+          # A font the check game names, installed for this user so the export bundles it.
+          F="$LOCALAPPDATA/Microsoft/Windows/Fonts"
+          mkdir -p "$F" && curl -fsSL -o "$F/DejaVuSerif.ttf" https://github.com/dejavu-fonts/dejavu-fonts/raw/version_2_37/ttf/DejaVuSerif.ttf || true
+          cargo build --release -p gex-editor
+          ./target/release/gex.exe --export .github/ci/check-game windows installer out
+          ./target/release/gex.exe --export .github/ci/check-game windows portable out
+          ls -l out
+          unzip -l "out/GEX Check (Windows).zip" | head
+          TO="$RUNNER_TEMP/GEX Check"
+          "out/GEX Check Setup.exe" --install-quiet "$TO"
+          test -f "$TO/GEX Check.exe" && test -f "$TO/game/project.jproj"
+          LNK="$APPDATA/Microsoft/Windows/Start Menu/Programs/GEX Check.lnk"
+          test -f "$LNK"
+          powershell -Command "(New-Object -ComObject WScript.Shell).CreateShortcut('$(cygpath -w "$LNK")').TargetPath"
+          reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\gex.game.gexcheck"
+          "$TO/GEX Check.exe" > ci/game-log.txt 2>&1 &
+          GAME=$!
+          sleep 25
+          powershell -File .github/ci/winshot.ps1 "$(cygpath -w ci/installed.png)"
+          sleep 0.4
+          powershell -File .github/ci/winshot.ps1 "$(cygpath -w ci/installed-2.png)"
+          tail -20 ci/game-log.txt || true
+          kill -0 $GAME && echo "still running"
+          ! cmp -s ci/installed.png ci/installed-2.png || { echo "the video isn't moving"; exit 1; }
+          taskkill //F //IM "GEX Check.exe" || true
+          sleep 2
+          "$TO/GEX Check.exe" --uninstall-quiet
+          sleep 6
+          test ! -e "$TO" && test ! -e "$LNK"
+          ! reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\gex.game.gexcheck" 2>/dev/null
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: windows-pictures
-          path: ci/*.png
+          path: |
+            ci/*.png
+            ci/*.txt
