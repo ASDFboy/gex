@@ -643,7 +643,7 @@ fn tutorial_one_works() {
     ]))"#;
     let coin = r#"(root: (name: "Coin", kind: Some(Sprite2D), children: [(name: "Collider2D", kind: Some(Collider2D))]))"#;
     let player = "speed = 300\n\nDEF on_step(dt) {\n\tIF KEY_DOWN(\"left\") OR KEY_DOWN(\"a\") { self.x -= speed * dt }\n\tIF KEY_DOWN(\"right\") OR KEY_DOWN(\"d\") { self.x += speed * dt }\n\tIF KEY_DOWN(\"up\") OR KEY_DOWN(\"w\") { self.y -= speed * dt }\n\tIF KEY_DOWN(\"down\") OR KEY_DOWN(\"s\") { self.y += speed * dt }\n}\n\nDEF on_collide_start(other) {\n\tDESTROY(other)\n\tEMIT(\"coin_taken\")\n}\n";
-    let main = "score = 0\n\nDEF on_coin_taken() {\n\tGLOBAL score += 1\n\tSET(\"Score\", \"text\", \"Score: \" + score)\n}\n\nDEF on_create() {\n\tTIMER(\"spawn\", 2, TRUE)\n}\n\nDEF on_timer_spawn() {\n\tSPAWN(\"res://blueprints/coin.jblueprint\", RANDOM(40, 1240), RANDOM(80, 680))\n}\n";
+    let main = "score = 0\n\nDEF on_coin_taken() {\n\tGLOBAL score += 1\n\tSET(\"Score\", \"text\", \"Score: \" + score)\n}\n\nDEF on_create() {\n\tTIMER(\"spawn\", 2, TRUE)\n}\n\nDEF on_timer_spawn() {\n\tSPAWN(\"res://blueprints/coin.jblueprint\", 1200, 650)\n}\n";
     let p = project("tutorial1", &[("blueprints/main.jblueprint", blueprint), ("blueprints/coin.jblueprint", coin), ("scripts/player.jlb", player), ("scripts/main.jlb", main)]);
     let mut g = Game::from_blueprint(p, "res://blueprints/main.jblueprint", None).unwrap();
     for _ in 0..30 {
@@ -654,17 +654,13 @@ fn tutorial_one_works() {
     }
     let t = g.tree();
     let score = t.find_path(None, "Main/Score").unwrap();
-    // (Now and then the coin the timer drops lands right on the player, who takes it too.)
+    // (The tutorial drops coins anywhere; here, far from the player, so the test can't be
+    // decided by where one happens to land.)
     let text = t.objects[score].text("text").to_string();
     let coins: Vec<_> = t.walk().into_iter().filter(|i| t.objects[*i].name == "Coin").collect();
-    match text.as_str() {
-        "Score: 1" => {
-            assert_eq!(coins.len(), 1, "the first coin is gone and the timer spawned one");
-            assert_ne!(t.objects[coins[0]].transform.position.y, 250.0);
-        }
-        "Score: 2" => assert!(coins.is_empty()),
-        other => panic!("score {}", other),
-    }
+    assert_eq!(text, "Score: 1");
+    assert_eq!(coins.len(), 1, "the first coin is gone and the timer spawned one");
+    assert_eq!(t.objects[coins[0]].transform.position.y, 650.0);
     drop(t);
     let errs: Vec<_> = g.take_logs().into_iter().filter(|l| l.kind == LogKind::Error).map(|l| l.text).collect();
     assert!(errs.is_empty(), "{:?}", errs);
