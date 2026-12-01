@@ -18,3 +18,10 @@ rsa = { version = "0.10", features = ["pkcs1v15"] }
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 base64 = "0.22"
+# Installers: Linux packages (.deb), Mac packages (.pkg: its bill of materials, and the SHA-1
+# the archive format checks itself with), Windows setup info.
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+sha1 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

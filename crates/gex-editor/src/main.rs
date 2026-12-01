@@ -32,6 +32,7 @@ mod update;
 mod github;
 mod collab;
 mod firewall;
+mod install;
 
 use std::path::PathBuf;
 
@@ -74,9 +75,117 @@ fn window_icon(p: &gex_core::project::Project) -> Option<egui::IconData> {
     own.flatten().or_else(|| png_icon(GAME_ICON))
 }
 
+/// An exported game's installer (its Setup.exe) and uninstaller at work, when this program is
+/// one: None otherwise.
+fn installer(args: &[String]) -> Option<std::process::ExitCode> {
+    use std::process::ExitCode;
+    let first = args.first().map(|a| a.as_str());
+    let window = |vp: egui::ViewportBuilder| eframe::NativeOptions { viewport: vp, renderer: eframe::Renderer::Wgpu, ..Default::default() };
+    if let Some(setup) = install::setup_here() {
+        if first == Some("--install-quiet") {
+            let r = gex_export::windows::open_setup(&setup).and_then(|(info, _)| {
+                let dir = args.get(1).map(PathBuf::from).unwrap_or_else(|| install::default_dir(&info));
+                install::install(&setup, &dir, false, &mut |_| {})
+            });
+            return Some(match r {
+                Ok(exe) => {
+                    println!("installed {}", exe.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("{}", e);
+                    ExitCode::FAILURE
+                }
+            });
+        }
+        return Some(match install::InstallerApp::new(setup) {
+            Ok(app) => {
+                let vp = app.window();
+                startup::run(eframe::run_native("Setup", window(vp), Box::new(move |cc| {
+                    cc.egui_ctx.set_theme(egui::Theme::Dark);
+                    Ok(Box::new(app))
+                })))
+            }
+            Err(e) => {
+                eprintln!("{}", e);
+                ExitCode::FAILURE
+            }
+        });
+    }
+    if matches!(first, Some("--uninstall" | "--uninstall-quiet")) {
+        let Some(dir) = install::installed_here() else {
+            eprintln!("this game wasn't installed by an installer");
+            return Some(ExitCode::FAILURE);
+        };
+        if first == Some("--uninstall-quiet") {
+            return Some(match install::uninstall(&dir) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{}", e);
+                    ExitCode::FAILURE
+                }
+            });
+        }
+        let app = install::UninstallApp::new(dir);
+        let vp = egui::ViewportBuilder::default().with_title("Uninstall").with_inner_size([420.0, 180.0]).with_resizable(false);
+        return Some(startup::run(eframe::run_native("Uninstall", window(vp), Box::new(move |cc| {
+            cc.egui_ctx.set_theme(egui::Theme::Dark);
+            Ok(Box::new(app))
+        }))));
+    }
+    None
+}
+
+/// `gex --export <project folder> <windows|macos|linux|web|android|ios> <installer|portable|store> <to folder> [name]`:
+/// exports like File → Export game does, without the window (the player for another system is
+/// downloaded the first time, as there).
+fn export_command(args: &[String]) -> std::process::ExitCode {
+    use std::process::ExitCode;
+    let usage = "gex --export <project folder> <windows|macos|linux|web|android|ios> <installer|portable|store> <to folder> [name]";
+    let (Some(dir), Some(platform), Some(kind), Some(dest)) = (args.first(), args.get(1).and_then(|p| export::Platform::from_word(p)), args.get(2).and_then(|k| export::Kind::from_word(k)), args.get(3)) else {
+        eprintln!("{}", usage);
+        return ExitCode::FAILURE;
+    };
+    let project = match gex_core::project::Project::open(std::path::Path::new(dir)) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let name = args.get(4).cloned().unwrap_or_else(|| project.config.name.clone());
+    let player = match export::local_player(platform) {
+        Some(p) => Ok(p),
+        None => {
+            println!("downloading the {} player…", platform.label());
+            export::download_player(platform)
+        }
+    };
+    let r = player.and_then(|player| state::EditorState::new(project).export(std::path::Path::new(dest), platform, kind, &player, &name));
+    match r {
+        Ok((made, warnings)) => {
+            for w in warnings {
+                println!("note: {}", w);
+            }
+            println!("made {}", made.display());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{}", e);
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> std::process::ExitCode {
     startup::init();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = installer(&args) {
+        return code;
+    }
+    if args.first().map(|a| a.as_str()) == Some("--export") {
+        return export_command(&args[1..]);
+    }
     // An exported game: the program sits next to a "game" folder; play it.
     if args.is_empty() {
         if let Some(dir) = export::exported_game_dir() {

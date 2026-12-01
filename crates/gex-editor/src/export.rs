@@ -55,15 +55,86 @@ impl Platform {
     pub fn is_desktop(self) -> bool {
         matches!(self, Platform::Windows | Platform::Linux | Platform::MacOs)
     }
-    /// What exporting makes, for the window.
-    pub fn makes(self) -> &'static str {
+    /// A name for it in commands (`gex --export`): windows, macos, linux, web, android, ios.
+    pub fn word(self) -> &'static str {
         match self {
-            Platform::Windows | Platform::Linux => "a folder with the program and the game",
-            Platform::MacOs => "an app (and a .zip of it to share)",
-            Platform::Web => "a web page folder (put it on itch.io, GitHub Pages or any web server)",
-            Platform::Android => "an .apk to install on phones and tablets",
-            Platform::Ios => "an .ipa for iPhone and iPad, to sign before it installs",
+            Platform::Windows => "windows",
+            Platform::Linux => "linux",
+            Platform::MacOs => "macos",
+            Platform::Web => "web",
+            Platform::Android => "android",
+            Platform::Ios => "ios",
         }
+    }
+    pub fn from_word(w: &str) -> Option<Platform> {
+        Platform::ALL.into_iter().find(|p| p.word() == w.to_lowercase())
+    }
+}
+
+/// What an export is: installed on the computer or phone, or played from where it's unpacked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Kind {
+    /// Installs the game like any app: Windows setup, Mac .pkg, Linux .deb, an installable web
+    /// app, an Android .apk, an iPhone .ipa.
+    Installer,
+    /// Unzip and play, nothing installed: a .zip with the program and the game (and on the web,
+    /// a plain page).
+    Portable,
+    /// For an app store (Google Play's .aab).
+    Store,
+}
+
+impl Kind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Installer => "installer",
+            Kind::Portable => "portable",
+            Kind::Store => "store",
+        }
+    }
+    pub fn from_word(w: &str) -> Option<Kind> {
+        [Kind::Installer, Kind::Portable, Kind::Store].into_iter().find(|k| k.word() == w.to_lowercase())
+    }
+    /// Its name in the export window, for `p`.
+    pub fn label(self, p: Platform) -> &'static str {
+        match (p, self) {
+            (Platform::Windows, Kind::Installer) => "Installer (Setup.exe)",
+            (Platform::MacOs, Kind::Installer) => "Installer (.pkg)",
+            (Platform::Linux, Kind::Installer) => "Package to install (.deb)",
+            (Platform::Web, Kind::Installer) => "Installable web app (.zip)",
+            (Platform::Web, Kind::Portable) => "Web page (.zip)",
+            (Platform::Android, Kind::Installer) => "App (.apk)",
+            (Platform::Android, Kind::Store) => "Google Play bundle (.aab)",
+            (Platform::Ios, _) => "App (.ipa)",
+            (Platform::MacOs, Kind::Portable) => "App in a .zip",
+            (_, Kind::Portable) => "Portable (.zip)",
+            (_, Kind::Store) => "Store bundle",
+        }
+    }
+    /// What it does, for the export window.
+    pub fn note(self, p: Platform) -> &'static str {
+        match (p, self) {
+            (Platform::Windows, Kind::Installer) => "Installs the game for whoever runs it (no administrator needed): a Start menu shortcut, and an entry in Settings → Apps to uninstall it.",
+            (Platform::Windows, _) => "Unzip it anywhere (a USB stick too) and run the program: nothing is installed.",
+            (Platform::MacOs, Kind::Installer) => "Mac's Installer puts the app in Applications, where Launchpad finds it.",
+            (Platform::MacOs, _) => "The app itself, zipped: unzipped, it runs from wherever it is (Mac apps aren't installed otherwise).",
+            (Platform::Linux, Kind::Installer) => "For Ubuntu, Debian, Mint and the like: the software manager (or sudo apt install ./file.deb) installs it with a menu entry, and removes it.",
+            (Platform::Linux, _) => "Unzip it anywhere and run the program: nothing is installed.",
+            (Platform::Web, Kind::Installer) => "A web page that browsers (Chrome, Edge, Safari) also offer to install as an app with its own window and icon, playing without the internet.",
+            (Platform::Web, _) => "A web page: upload the .zip to itch.io as an HTML game, or its files to any web server.",
+            (Platform::Android, Kind::Installer) => "Installs on phones and tablets straight from the file. (Android has no apps that run without installing.)",
+            (Platform::Android, _) => "What Google Play takes: upload it in Play Console, which makes the apps for each phone.",
+            (Platform::Ios, _) => "Sign it to install it (iPhones only run signed apps, and have none that run without installing).",
+        }
+    }
+}
+
+/// The kinds of export each platform has, the usual one first.
+pub fn kinds(p: Platform) -> Vec<Kind> {
+    match p {
+        Platform::Windows | Platform::MacOs | Platform::Linux | Platform::Web => vec![Kind::Installer, Kind::Portable],
+        Platform::Android => vec![Kind::Installer, Kind::Store],
+        Platform::Ios => vec![Kind::Installer],
     }
 }
 

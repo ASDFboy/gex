@@ -36,3 +36,6 @@ getrandom = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 rfd.workspace = true
+# Exported games' installers: Start menu shortcuts, and the Settings → Apps entry.
+mslnk = "0.1"
+windows-sys = { version = "0.59", features = ["Win32_System_Registry", "Win32_Foundation", "Win32_Security"] }

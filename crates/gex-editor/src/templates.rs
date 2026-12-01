@@ -190,15 +190,21 @@ mod tests {
         assert!(std::fs::read_dir(&out).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("GEX Demo")));
     }
 
-    /// Web, Android and iOS exports, with stand-in players (the real ones are built by CI).
+    /// Every kind of export, with stand-in players (the real ones are built by CI and tried
+    /// there): what's made, what's in it, and fonts asked for by name going in with the game.
     #[test]
-    fn packed_exports_for_web_android_and_ios() {
-        use crate::export::Platform;
+    fn every_kind_of_export() {
+        use crate::export::{Kind, Platform};
         let dir = std::env::temp_dir().join(format!("gex-pexport-src-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut p = super::create_demo(&dir).unwrap();
         p.config.mounts.push(gex_core::project::MountConfig { scheme: "hl2".into(), kind: gex_core::project::MountKind::Folder(dir.join("nowhere")) });
         p.save().unwrap();
+        // A font by name, when this computer has one to find.
+        let font = gex_assets::text::system_font("DejaVu Sans").or_else(|| gex_assets::text::system_font("Arial")).map(|_| if gex_assets::text::system_font("DejaVu Sans").is_some() { "DejaVu Sans" } else { "Arial" });
+        if let Some(f) = font {
+            std::fs::write(dir.join("scripts/font.jlb"), format!("DEF on_draw() {{\n\tDRAW_TEXT(10, 10, \"hi\", 16, \"white\", [font: \"{}\"])\n}}\n", f)).unwrap();
+        }
         let out = dir.join("export"); // inside the project: not packed into itself
         let players = std::env::temp_dir().join(format!("gex-pexport-players-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&players);
@@ -206,28 +212,65 @@ mod tests {
         for f in ["gex_web.js", "gex_web_bg.wasm"] {
             std::fs::write(players.join("web").join(f), "x").unwrap();
         }
-        std::fs::write(players.join("web/index.html"), "<title>GEX_GAME_NAME</title>").unwrap();
+        std::fs::write(players.join("web/index.html"), "<head><title>GEX_GAME_NAME</title></head>").unwrap();
         std::fs::create_dir_all(players.join("android/lib/arm64-v8a")).unwrap();
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../gex-export/tests/libstub-aarch64.so"), players.join("android/lib/arm64-v8a/libgex_android.so")).unwrap();
         std::fs::create_dir_all(players.join("ios/GEX.app")).unwrap();
         std::fs::write(players.join("ios/GEX.app/Info.plist"), "<string>GEX_GAME_ID</string>").unwrap();
         std::fs::write(players.join("ios/GEX.app/gex-ios"), "exe").unwrap();
+        let program = players.join("program");
+        std::fs::write(&program, std::fs::read(std::env::current_exe().unwrap()).unwrap()[..4096].to_vec()).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
-        let (web, _) = st.export_packed(&out, Platform::Web, &players.join("web"), "Demo").unwrap();
-        assert_eq!(std::fs::read_to_string(web.join("index.html")).unwrap(), "<title>GEX Demo</title>");
-        let files = gex_player::pack::files(&std::fs::read(web.join(gex_player::pack::FILE)).unwrap()).unwrap();
+        let zip_names = |f: &std::path::Path| -> Vec<String> {
+            let z = zip::ZipArchive::new(std::fs::File::open(f).unwrap()).unwrap();
+            z.file_names().map(String::from).collect()
+        };
+        // The web page and the installable web app.
+        let (web, w) = st.export(&out, Platform::Web, Kind::Portable, &players.join("web"), "Demo").unwrap();
+        assert!(web.ends_with("Demo (web).zip"), "{}", web.display());
+        let names = zip_names(&web);
+        assert!(names.contains(&"index.html".to_string()) && names.contains(&gex_player::pack::FILE.to_string()) && !names.contains(&"sw.js".to_string()), "{:?}", names);
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&web).unwrap()).unwrap();
+        let mut pack = Vec::new();
+        std::io::Read::read_to_end(&mut z.by_name(gex_player::pack::FILE).unwrap(), &mut pack).unwrap();
+        let files = gex_player::pack::files(&pack).unwrap();
         assert!(files.iter().any(|(n, _)| n == "blueprints/main.jblueprint"));
+        assert!(!files.iter().any(|(n, _)| n.starts_with("export/") || n.starts_with(".gex")), "no exports in the game");
         let (_, proj) = files.iter().find(|(n, _)| n == gex_core::project::PROJECT_FILE).unwrap();
         assert!(!String::from_utf8_lossy(proj).contains("hl2"), "mounts are stripped");
-        let (apk, _) = st.export_packed(&out, Platform::Android, &players.join("android"), "Demo").unwrap();
-        assert!(std::fs::metadata(&apk).unwrap().len() > 1000);
-        let (ipa, _) = st.export_packed(&out, Platform::Ios, &players.join("ios"), "Demo").unwrap();
-        let mut z = zip::ZipArchive::new(std::fs::File::open(&ipa).unwrap()).unwrap();
-        assert!(z.by_name("Payload/GEX.app/game.gexpack").is_ok());
-        // A second web export doesn't pack the first one.
-        let (web, _) = st.export_packed(&out, Platform::Web, &players.join("web"), "Demo").unwrap();
-        let files = gex_player::pack::files(&std::fs::read(web.join(gex_player::pack::FILE)).unwrap()).unwrap();
-        assert!(!files.iter().any(|(n, _)| n.starts_with("export/")));
+        if let Some(f) = font {
+            let want = gex_assets::text::bundled_font_path(f, "ttf");
+            assert!(files.iter().any(|(n, _)| format!("res://{}", n) == want), "{} bundled: {:?}", want, files.iter().map(|f| &f.0).collect::<Vec<_>>());
+            assert!(w.iter().any(|x| x.contains("license")), "{:?}", w);
+        }
+        let (app, _) = st.export(&out, Platform::Web, Kind::Installer, &players.join("web"), "Demo").unwrap();
+        assert!(zip_names(&app).contains(&"sw.js".to_string()));
+        // Android and iOS.
+        let (apk, _) = st.export(&out, Platform::Android, Kind::Installer, &players.join("android"), "Demo").unwrap();
+        assert!(apk.extension().unwrap() == "apk" && std::fs::metadata(&apk).unwrap().len() > 1000);
+        let (ipa, _) = st.export(&out, Platform::Ios, Kind::Installer, &players.join("ios"), "Demo").unwrap();
+        assert!(zip_names(&ipa).contains(&"Payload/GEX.app/game.gexpack".to_string()));
+        // Windows, macOS and Linux, as installers and portable zips.
+        let (setup, _) = st.export(&out, Platform::Windows, Kind::Installer, &program, "Demo").unwrap();
+        assert!(setup.ends_with("Demo Setup.exe") && gex_export::windows::find_setup(&setup).is_some());
+        let (wzip, _) = st.export(&out, Platform::Windows, Kind::Portable, &program, "Demo").unwrap();
+        assert!(zip_names(&wzip).contains(&"Demo/Demo.exe".to_string()) && zip_names(&wzip).contains(&"Demo/game/project.jproj".to_string()));
+        let (pkg, _) = st.export(&out, Platform::MacOs, Kind::Installer, &program, "Demo").unwrap();
+        assert_eq!(&std::fs::read(&pkg).unwrap()[..4], b"xar!");
+        let (mzip, _) = st.export(&out, Platform::MacOs, Kind::Portable, &program, "Demo").unwrap();
+        assert!(zip_names(&mzip).contains(&"Demo.app/Contents/MacOS/Demo".to_string()));
+        let (deb, _) = st.export(&out, Platform::Linux, Kind::Installer, &program, "Demo").unwrap();
+        assert!(deb.file_name().unwrap().to_string_lossy().starts_with("demo_1.0.") && std::fs::read(&deb).unwrap().starts_with(b"!<arch>"));
+        let (lzip, _) = st.export(&out, Platform::Linux, Kind::Portable, &program, "Demo").unwrap();
+        let z = zip::ZipArchive::new(std::fs::File::open(&lzip).unwrap()).unwrap();
+        let i = z.index_for_name("Demo/Demo").unwrap();
+        let mut z = z;
+        assert_eq!(z.by_index(i).unwrap().unix_mode().unwrap() & 0o777, 0o755, "the program stays runnable");
+        // A kind a platform doesn't have.
+        assert!(st.export(&out, Platform::Ios, Kind::Portable, &players.join("ios"), "Demo").is_err());
+        // Nothing is left behind but what was made.
+        let left: Vec<String> = std::fs::read_dir(&out).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert!(!left.iter().any(|n| n.starts_with(".gex-export")), "{:?}", left);
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&players);
     }

@@ -1,12 +1,16 @@
-//! Exporting a game for the web, Android and iOS (Windows, Linux and macOS are the editor's own
-//! export: the player program next to the game's folder).
-//!
-//! Each starts from the GEX player built for that platform (downloaded by the editor for its
-//! own version) and the game's pack (gex_player::pack).
+//! Turning a game into what each platform runs. The web, Android and iOS start from the GEX
+//! player built for that platform and the game's pack (gex_player::pack); Windows, macOS and
+//! Linux from the editor's export (the player program next to the game's folder), which this
+//! packs as an installer (setup .exe, .pkg, .deb) or a portable .zip.
 
 pub mod android;
+pub mod archive;
+pub mod bom;
 pub mod ios;
+pub mod linux;
+pub mod macos;
 pub mod web;
+pub mod windows;
 
 /// What every export needs to know about the game.
 pub struct Game {
@@ -47,6 +51,21 @@ impl Game {
         let _ = image::DynamicImage::ImageRgba8(out).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
         png
     }
+}
+
+/// A name for packages and file systems: lowercase letters, digits and dashes ("My Game!" →
+/// "my-game").
+pub fn package_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let out = out.trim_end_matches('-').to_string();
+    if out.len() < 2 { format!("game-{}", out) } else { out }
 }
 
 /// A version number that goes up with every export (minutes since 2025), so a phone takes a

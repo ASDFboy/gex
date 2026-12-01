@@ -1917,55 +1917,24 @@ impl EditorState {
         !done
     }
 
-    /// Exports for one system, with the given player program, as `name`.
-    pub fn export_game_for(&mut self, dest: &Path, platform: crate::export::Platform, player: &Path, name: &str) -> Result<Vec<String>, String> {
-        use crate::export::Platform;
+    /// Copies the game into `game_dir` as an exported game has it: every file but hidden ones
+    /// (and `skip`, the export's own folder), the project file without mounts (an exported game
+    /// reads only its own files), and copies of the installed fonts it asks for by name, so it
+    /// looks the same everywhere. Returns the number of files and any warnings.
+    pub fn stage_game(&mut self, game_dir: &Path, skip: &Path) -> Result<(usize, Vec<String>), String> {
         self.save_all();
-        let name = crate::export::program_name(name);
-        let (target, game_dir) = crate::export::layout(dest, platform, &name);
-        std::fs::create_dir_all(&game_dir).map_err(|e| format!("{}: {}", game_dir.display(), e))?;
-        std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
-        let mut program = std::fs::read(player).map_err(|e| format!("reading the player {}: {}", player.display(), e))?;
-        let mut notes = Vec::new();
-        if platform == Platform::Windows {
-            // The project's icon, or (without one) the GEX game icon its window shows too.
-            let icon = if self.project.config.icon.is_empty() {
-                image::load_from_memory(crate::GAME_ICON).map(|i| i.to_rgba8()).map(|i| (i.width(), i.height(), i.into_raw())).map_err(|e| e.to_string())
-            } else {
-                gex_assets::load_image(&self.vfs, &self.project.config.icon).map(|img| (img.width, img.height, img.pixels)).map_err(|e| format!("couldn't read the icon {}: {}", self.project.config.icon, e))
-            };
-            match icon {
-                Ok((w, h, px)) => match crate::export::set_exe_icon(&program, &px, w, h) {
-                    Ok(p) => program = p,
-                    Err(e) => notes.push(format!("the program keeps the GEX icon: {}", e)),
-                },
-                Err(e) => notes.push(e),
-            }
-        }
-        // macOS: Finder wants an .icns; the window and Dock icon is set when the game runs.
-        std::fs::write(&target, &program).map_err(|e| format!("writing the program: {}", e))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755));
-        }
-        if platform == Platform::MacOs {
-            let contents = target.parent().and_then(|p| p.parent()).unwrap();
-            std::fs::write(contents.join("Info.plist"), crate::export::info_plist(&name)).map_err(|e| e.to_string())?;
-        }
-        if platform == Platform::Linux && !cfg!(unix) {
-            notes.push("on Linux, the program may need to be marked runnable once: chmod +x".into());
-        }
-        let mut warnings = notes;
+        std::fs::create_dir_all(game_dir).map_err(|e| format!("{}: {}", game_dir.display(), e))?;
+        let mut warnings = Vec::new();
         let schemes: Vec<String> = self.project.config.mounts.iter().map(|m| format!("{}://", m.scheme)).collect();
-        let dest_canon = dest.canonicalize().unwrap_or(dest.to_path_buf());
+        let skip = skip.canonicalize().unwrap_or(skip.to_path_buf());
         let mut stack = vec![self.project.dir.clone()];
         let mut files = 0;
+        let mut texts = Vec::new();
         while let Some(dir) = stack.pop() {
             for e in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
                 let p = e.path();
                 let fname = e.file_name().to_string_lossy().into_owned();
-                if fname.starts_with('.') || p.canonicalize().map(|c| c == dest_canon || c.starts_with(&dest_canon)).unwrap_or(false) {
+                if fname.starts_with('.') || p.canonicalize().map(|c| c == skip || c.starts_with(&skip)).unwrap_or(false) {
                     continue;
                 }
                 let rel = p.strip_prefix(&self.project.dir).unwrap().to_path_buf();
@@ -1977,145 +1946,235 @@ impl EditorState {
                 if let Some(parent) = out.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
+                files += 1;
                 if fname == gex_core::project::PROJECT_FILE {
-                    // The exported game reads only its own files.
                     let mut cfg = self.project.config.clone();
                     cfg.mounts.clear();
                     let text = ron::ser::to_string_pretty(&cfg, ron::ser::PrettyConfig::new().struct_names(false)).map_err(|e| e.to_string())?;
                     std::fs::write(&out, text).map_err(|e| e.to_string())?;
                     continue;
                 }
-                if fname.ends_with(".jblueprint") || fname.ends_with(".jlb") {
-                    let text = std::fs::read_to_string(&p).unwrap_or_default();
-                    for s in &schemes {
-                        if text.contains(s.as_str()) {
-                            warnings.push(format!("{} uses files from {} (they aren't included, so they'll be missing)", rel.display(), s));
+                // Text files are read for font names (and, in scripts, files from mounts).
+                if e.metadata().is_ok_and(|m| m.len() < 4 << 20) && !is_binary_name(&fname) {
+                    if let Ok(text) = std::fs::read_to_string(&p) {
+                        if fname.ends_with(".jblueprint") || fname.ends_with(".jlb") {
+                            for s in &schemes {
+                                if text.contains(s.as_str()) {
+                                    warnings.push(format!("{} uses files from {} (they aren't included, so they'll be missing)", rel.display(), s));
+                                }
+                            }
                         }
+                        texts.push(text);
                     }
                 }
                 std::fs::copy(&p, &out).map_err(|e| format!("{}: {}", rel.display(), e))?;
-                files += 1;
             }
         }
+        // Fonts asked for by name: the installed file goes in with the game.
+        for (family, path) in gex_assets::text::fonts_named_in(&texts) {
+            let ext = path.extension().and_then(|x| x.to_str()).unwrap_or("ttf").to_lowercase();
+            let rel = gex_assets::text::bundled_font_path(&family, &ext);
+            let out = game_dir.join(rel.trim_start_matches("res://"));
+            if out.exists() {
+                continue;
+            }
+            if let Some(parent) = out.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            std::fs::copy(&path, &out).map_err(|e| format!("the font {}: {}", family, e))?;
+            files += 1;
+            warnings.push(format!(
+                "included the font {} from this computer ({}), so the game looks the same everywhere. Check that its license lets you share it: fonts that come with Windows or macOS usually don't; free fonts (Google Fonts, for one) do.",
+                family,
+                path.file_name().unwrap_or_default().to_string_lossy()
+            ));
+        }
+        Ok((files, warnings))
+    }
+
+    /// The game's icon (the GEX game icon when the project has none or it won't load).
+    fn export_icon(&self, warnings: &mut Vec<String>) -> image::RgbaImage {
+        let fallback = || image::load_from_memory(crate::GAME_ICON).map(|i| i.to_rgba8()).unwrap_or_else(|_| image::RgbaImage::new(1, 1));
+        if self.project.config.icon.is_empty() {
+            return fallback();
+        }
+        match gex_assets::load_image(&self.vfs, &self.project.config.icon) {
+            Ok(img) => image::RgbaImage::from_raw(img.width, img.height, img.pixels).unwrap_or_else(fallback),
+            Err(e) => {
+                warnings.push(format!("couldn't read the icon {}: {}", self.project.config.icon, e));
+                fallback()
+            }
+        }
+    }
+
+    /// Exports for Windows, Linux or macOS as a folder in `dest`: the player program (named
+    /// after the game, with its icon on Windows; inside `Name.app` on macOS) next to the game.
+    pub fn export_game_for(&mut self, dest: &Path, platform: crate::export::Platform, player: &Path, name: &str) -> Result<Vec<String>, String> {
+        self.desktop_folder(dest, dest, platform, player, name)
+    }
+
+    /// `export_game_for` into `dest`, leaving `skip` (the folder exports go in) out of the game.
+    fn desktop_folder(&mut self, dest: &Path, skip: &Path, platform: crate::export::Platform, player: &Path, name: &str) -> Result<Vec<String>, String> {
+        use crate::export::Platform;
+        let name = crate::export::program_name(name);
+        let (target, game_dir) = crate::export::layout(dest, platform, &name);
+        std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
+        let mut program = std::fs::read(player).map_err(|e| format!("reading the player {}: {}", player.display(), e))?;
+        let mut warnings = Vec::new();
+        if platform == Platform::Windows {
+            let icon = self.export_icon(&mut warnings);
+            match crate::export::set_exe_icon(&program, icon.as_raw(), icon.width(), icon.height()) {
+                Ok(p) => program = p,
+                Err(e) => warnings.push(format!("the program keeps the GEX icon: {}", e)),
+            }
+        }
+        std::fs::write(&target, &program).map_err(|e| format!("writing the program: {}", e))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755));
+        }
+        if platform == Platform::MacOs {
+            // Finder wants an .icns; the window and Dock icon is set when the game runs.
+            let contents = target.parent().and_then(|p| p.parent()).unwrap();
+            std::fs::write(contents.join("Info.plist"), crate::export::info_plist(&name)).map_err(|e| e.to_string())?;
+        }
+        let (files, w) = self.stage_game(&game_dir, skip)?;
+        warnings.extend(w);
         self.status = format!("exported {} file(s) to {}", files, dest.display());
-        if platform == Platform::MacOs && !cfg!(unix) {
-            // Copied from Windows, the app's program loses its "runnable" mark; a zip keeps it.
-            let app = target.parent().and_then(|p| p.parent()).and_then(|p| p.parent()).unwrap();
-            let zip = dest.join(format!("{} (macOS).zip", name));
-            match zip_folder(app, &zip, &[format!("{}.app/Contents/MacOS/{}", name, name)]) {
-                Ok(()) => warnings.push(format!("share {}: Macs won't run the app copied from Windows any other way", zip.file_name().unwrap().to_string_lossy())),
-                Err(e) => warnings.push(format!("couldn't zip the app: {}", e)),
-            }
-        }
         Ok(warnings)
     }
 
-    /// Exports for the web, Android or iOS: the game packed into the player made for it
-    /// (`player`: its folder). Returns what was made and any warnings.
-    pub fn export_packed(&mut self, dest: &Path, platform: crate::export::Platform, player: &Path, name: &str) -> Result<(PathBuf, Vec<String>), String> {
-        use crate::export::Platform;
-        self.save_all();
-        let name = crate::export::program_name(name);
-        std::fs::create_dir_all(dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
-        let mut warnings = Vec::new();
-        let mut cfg = self.project.config.clone();
-        cfg.mounts.clear();
-        let project_text = ron::ser::to_string_pretty(&cfg, ron::ser::PrettyConfig::new().struct_names(false)).map_err(|e| e.to_string())?;
-        // Files from mounted game installs aren't packed.
-        let schemes: Vec<String> = self.project.config.mounts.iter().map(|m| format!("{}://", m.scheme)).collect();
-        if !schemes.is_empty() {
-            let mut stack = vec![self.project.dir.clone()];
-            while let Some(d) = stack.pop() {
-                for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
-                    let p = e.path();
-                    let f = e.file_name().to_string_lossy().into_owned();
-                    if f.starts_with('.') {
-                        continue;
-                    }
-                    if p.is_dir() {
-                        stack.push(p);
-                    } else if f.ends_with(".jblueprint") || f.ends_with(".jlb") {
-                        let text = std::fs::read_to_string(&p).unwrap_or_default();
-                        for s in schemes.iter().filter(|s| text.contains(s.as_str())) {
-                            warnings.push(format!("{} uses files from {} (they aren't included, so they'll be missing)", p.strip_prefix(&self.project.dir).unwrap_or(&p).display(), s));
-                        }
-                    }
-                }
-            }
+    /// Exports the game: for `platform`, as `kind` (an installer, a portable .zip...), named
+    /// `name`, into `dest`, with the player for that platform (a program for Windows, macOS and
+    /// Linux; a folder for the others). Returns what was made and any warnings.
+    pub fn export(&mut self, dest: &Path, platform: crate::export::Platform, kind: crate::export::Kind, player: &Path, name: &str) -> Result<(PathBuf, Vec<String>), String> {
+        use crate::export::{Kind, Platform};
+        if !crate::export::kinds(platform).contains(&kind) {
+            return Err(format!("{} games can't be exported as {}", platform.label(), kind.label(platform)));
         }
-        let skip: Vec<PathBuf> = dest.canonicalize().into_iter().collect();
-        let pack = gex_player::pack::pack_except(&self.project.dir, &project_text, &skip)?;
-        let icon = if self.project.config.icon.is_empty() {
-            image::load_from_memory(crate::GAME_ICON).ok().map(|i| i.to_rgba8())
-        } else {
-            match gex_assets::load_image(&self.vfs, &self.project.config.icon) {
-                Ok(img) => image::RgbaImage::from_raw(img.width, img.height, img.pixels),
-                Err(e) => {
-                    warnings.push(format!("couldn't read the icon {}: {}", self.project.config.icon, e));
-                    image::load_from_memory(crate::GAME_ICON).ok().map(|i| i.to_rgba8())
-                }
-            }
-        };
-        let d = &self.project.config.display;
-        let game = gex_export::Game { name: self.project.config.name.clone(), pack, icon, landscape: d.width >= d.height };
-        let made = match platform {
-            Platform::Web => {
-                let out = dest.join(format!("{} (web)", name));
-                gex_export::web::export(&out, player, &game)?;
-                out
-            }
-            Platform::Android => {
-                let out = dest.join(format!("{}.apk", name));
-                let mut libs = Vec::new();
-                for e in std::fs::read_dir(player.join("lib")).map_err(|e| format!("the Android player: {}", e))?.flatten() {
-                    let so = e.path().join("libgex_android.so");
-                    if so.is_file() {
-                        libs.push((e.file_name().to_string_lossy().into_owned(), so));
+        std::fs::create_dir_all(dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+        let file_name = crate::export::program_name(name);
+        let title = name.trim().to_string();
+        let title = if title.is_empty() { self.project.config.name.clone() } else { title };
+        // Everything is put together in a hidden folder first, then packed into what's made.
+        let stage = dest.join(format!(".gex-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&stage);
+        let r = (|| -> Result<(PathBuf, Vec<String>), String> {
+            let version = format!("1.0.{}", gex_export::build_number());
+            let id = gex_export::Game { name: title.clone(), pack: Vec::new(), icon: None, landscape: true }.app_id();
+            if platform.is_desktop() {
+                let mut warnings = self.desktop_folder(&stage, dest, platform, player, &file_name)?;
+                let out = match (platform, kind) {
+                    (Platform::Windows, Kind::Installer) => {
+                        let out = dest.join(format!("{} Setup.exe", file_name));
+                        let program = std::fs::read(stage.join(format!("{}.exe", file_name))).map_err(|e| e.to_string())?;
+                        let info = gex_export::windows::SetupInfo { name: title.clone(), id, version, exe: format!("{}.exe", file_name) };
+                        let icon = self.export_icon(&mut warnings);
+                        let icon = gex_export::Game { name: String::new(), pack: Vec::new(), icon: Some(icon), landscape: true }.icon_png(128, &[]);
+                        gex_export::windows::setup(&program, &stage.join("game"), &info, &icon, &out)?;
+                        out
                     }
+                    (Platform::MacOs, Kind::Installer) => {
+                        let out = dest.join(format!("{}.pkg", file_name));
+                        gex_export::macos::pkg(&stage.join(format!("{}.app", file_name)), &format!("Contents/MacOS/{}", file_name), &title, &id, &version, &out)?;
+                        warnings.push("the installer isn't signed by Apple: the first time, Mac users right-click it and choose Open".into());
+                        out
+                    }
+                    (Platform::Linux, Kind::Installer) => {
+                        let out = dest.join(format!("{}_{}_amd64.deb", gex_export::package_name(&title), version));
+                        let mut icon = Vec::new();
+                        let img = self.export_icon(&mut warnings);
+                        let img = image::imageops::resize(&img, 256, 256, image::imageops::FilterType::Lanczos3);
+                        image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut icon), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                        gex_export::linux::deb(&stage, &file_name, &title, &version, &icon, &out)?;
+                        out
+                    }
+                    (Platform::MacOs, _) => {
+                        let out = dest.join(format!("{} (macOS).zip", file_name));
+                        let exe = format!("Contents/MacOS/{}", file_name);
+                        gex_export::archive::zip_folder(&stage.join(format!("{}.app", file_name)), &format!("{}.app/", file_name), &out, &|r| r == exe)?;
+                        out
+                    }
+                    (_, _) => {
+                        let out = dest.join(format!("{} ({}).zip", file_name, platform.label()));
+                        let exe = if platform == Platform::Windows { format!("{}.exe", file_name) } else { file_name.clone() };
+                        gex_export::archive::zip_folder(&stage, &format!("{}/", file_name), &out, &|r| r == exe)?;
+                        out
+                    }
+                };
+                return Ok((out, warnings));
+            }
+            // The web, Android and iOS: the game packed into the player made for it.
+            let game_dir = stage.join("game");
+            let (_, mut warnings) = self.stage_game(&game_dir, dest)?;
+            let project_text = std::fs::read_to_string(game_dir.join(gex_core::project::PROJECT_FILE)).map_err(|e| e.to_string())?;
+            let pack = gex_player::pack::pack(&game_dir, &project_text)?;
+            let icon = Some(self.export_icon(&mut warnings));
+            let d = &self.project.config.display;
+            let game = gex_export::Game { name: title.clone(), pack, icon, landscape: d.width >= d.height };
+            let out = match (platform, kind) {
+                (Platform::Web, _) => {
+                    let app = kind == Kind::Installer;
+                    let site = stage.join("site");
+                    gex_export::web::export(&site, player, &game, app)?;
+                    let out = dest.join(format!("{} ({}).zip", file_name, if app { "web app" } else { "web" }));
+                    gex_export::archive::zip_folder(&site, "", &out, &|_| false)?;
+                    out
                 }
-                let key = gex_export::android::signing_key(&android_key_file())?;
-                gex_export::android::export(&out, &libs, &game, &key)?;
-                out
-            }
-            Platform::Ios => {
-                let out = dest.join(format!("{}.ipa", name));
-                gex_export::ios::export(&out, &player.join("GEX.app"), &game)?;
-                out
-            }
-            _ => return Err(format!("{} games are exported as a program, not a pack", platform.label())),
-        };
-        self.status = format!("exported {}", made.display());
-        Ok((made, warnings))
+                (Platform::Android, Kind::Store) => {
+                    let out = dest.join(format!("{}.aab", file_name));
+                    let key = gex_export::android::signing_key(&android_key_file())?;
+                    gex_export::android::bundle(&out, &android_libs(player)?, &game, &key)?;
+                    out
+                }
+                (Platform::Android, _) => {
+                    let out = dest.join(format!("{}.apk", file_name));
+                    let key = gex_export::android::signing_key(&android_key_file())?;
+                    gex_export::android::export(&out, &android_libs(player)?, &game, &key)?;
+                    out
+                }
+                (Platform::Ios, _) => {
+                    let out = dest.join(format!("{}.ipa", file_name));
+                    gex_export::ios::export(&out, &player.join("GEX.app"), &game)?;
+                    out
+                }
+                _ => unreachable!(),
+            };
+            Ok((out, warnings))
+        })();
+        let _ = std::fs::remove_dir_all(&stage);
+        let (out, warnings) = r?;
+        self.status = format!("exported {}", out.display());
+        Ok((out, warnings))
     }
+}
+
+/// The Android player's libraries: (ABI, file).
+fn android_libs(player: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    let mut libs = Vec::new();
+    for e in std::fs::read_dir(player.join("lib")).map_err(|e| format!("the Android player: {}", e))?.flatten() {
+        let so = e.path().join("libgex_android.so");
+        if so.is_file() {
+            libs.push((e.file_name().to_string_lossy().into_owned(), so));
+        }
+    }
+    Ok(libs)
+}
+
+/// Files that are never text (not read for font names).
+fn is_binary_name(f: &str) -> bool {
+    let ext = f.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tga" | "ogg" | "mp3" | "wav" | "flac" | "opus" | "mp4" | "m4a" | "webm" | "ttf" | "otf" | "glb" | "gltf" | "bin" | "obj" | "fbx" | "vpk" | "vtf" | "mdl" | "zip" | "exe" | "dll" | "so" | "bc7"
+    )
 }
 
 /// The key exported Android apps are signed with: made once on this computer and kept (phones
 /// only update an app with one signed by the same key).
 pub fn android_key_file() -> PathBuf {
     config_dir().join("android-signing.pem")
-}
-
-/// Zips a folder, its name included; `runnable` (paths inside the zip) get the "runnable" mark.
-fn zip_folder(dir: &Path, to: &Path, runnable: &[String]) -> Result<(), String> {
-    use std::io::Write;
-    let root = dir.parent().unwrap_or(dir);
-    let mut zip = zip::ZipWriter::new(std::fs::File::create(to).map_err(|e| e.to_string())?);
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).map_err(|e| e.to_string())?.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
-                continue;
-            }
-            let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
-            let mode = if runnable.contains(&rel) { 0o755 } else { 0o644 };
-            zip.start_file(rel, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).unix_permissions(mode)).map_err(|e| e.to_string())?;
-            zip.write_all(&std::fs::read(&p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        }
-    }
-    zip.finish().map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 /// Where the editor keeps its own settings (recent projects).

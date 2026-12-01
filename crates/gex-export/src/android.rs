@@ -141,3 +141,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// An Android App Bundle (.aab), what Google Play takes.
+pub fn bundle(_dest: &Path, _libs: &[(String, std::path::PathBuf)], _game: &crate::Game, _key_pem: &str) -> Result<(), String> {
+    Err("Google Play bundles aren't made yet".into())
+}

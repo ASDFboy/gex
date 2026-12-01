@@ -1039,7 +1039,8 @@ impl EditorApp {
 
 impl EditorApp {
     fn export_window(&mut self, ctx: &egui::Context) {
-        use crate::export::Platform;
+        use crate::export::{Kind, Platform};
+        type Done = Result<(std::path::PathBuf, Vec<String>), String>;
         type Fetch = std::sync::Arc<std::sync::Mutex<Option<Result<std::path::PathBuf, String>>>>;
         let Some(st) = &mut self.st else { return };
         if !st.show_export {
@@ -1048,8 +1049,9 @@ impl EditorApp {
         let mem = egui::Id::new("export folder");
         let mut folder: String = ctx.data(|d| d.get_temp(mem)).unwrap_or_else(|| st.project.dir.join("export").to_string_lossy().into_owned());
         let mut open = true;
-        let mut result: Option<Result<Vec<String>, String>> = ctx.data(|d| d.get_temp(mem.with("result")));
+        let mut result: Option<Done> = ctx.data(|d| d.get_temp(mem.with("result")));
         let mut pick: Platform = ctx.data(|d| d.get_temp(mem.with("platform"))).unwrap_or(Platform::current());
+        let mut kind: Kind = ctx.data(|d| d.get_temp(mem.with("kind"))).unwrap_or(Kind::Installer);
         let mut name: String = ctx.data(|d| d.get_temp(mem.with("name"))).unwrap_or_else(|| st.project.config.name.clone());
         // A player being downloaded: which one, and its result when it's done.
         let mut fetch: Option<(Platform, Fetch)> = ctx.data(|d| d.get_temp(mem.with("fetch")));
@@ -1079,6 +1081,17 @@ impl EditorApp {
                     }
                 });
                 ui.end_row();
+                let kinds = crate::export::kinds(pick);
+                if !kinds.contains(&kind) {
+                    kind = kinds[0];
+                }
+                ui.label("As");
+                ui.horizontal_wrapped(|ui| {
+                    for k in &kinds {
+                        ui.radio_value(&mut kind, *k, k.label(pick));
+                    }
+                });
+                ui.end_row();
                 ui.label("Folder");
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut folder).desired_width(320.0));
@@ -1098,10 +1111,10 @@ impl EditorApp {
                 }
                 ui.end_row();
             });
-            ui.label(RichText::new(format!("Makes {}.", pick.makes())).color(theme::TEXT_DIM));
+            ui.label(RichText::new(kind.note(pick)).color(theme::TEXT_DIM));
             match pick {
                 Platform::Web => {
-                    ui.label(RichText::new("Browsers only run it from a web server, not from the folder on your disk. On itch.io: zip the folder and upload it as an HTML game. Use your own fonts in the game: a browser has no system fonts to fall back on.").small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new("Browsers only run it from a web server (itch.io, GitHub Pages...), not from files on your disk.").small().color(theme::TEXT_DIM));
                 }
                 Platform::Android => {
                     ui.label(RichText::new(format!("Signed with a key made on this computer ({}). Keep it: phones only take an update to the app signed with the same key. To install, allow \"unknown apps\" on the phone, or use adb install.", crate::state::android_key_file().display())).small().color(theme::TEXT_DIM));
@@ -1109,8 +1122,11 @@ impl EditorApp {
                 Platform::Ios => {
                     ui.label(RichText::new("iPhones only run signed apps. Sign the .ipa with your Apple ID using a free tool like Sideloadly or AltStore (free signing lasts 7 days, then sign it again), or with a paid Apple Developer account for TestFlight and the App Store.").small().color(theme::TEXT_DIM));
                 }
-                Platform::MacOs if Platform::current() != Platform::MacOs => {
-                    ui.label(RichText::new("The app isn't signed by Apple, so the first time, Mac users right-click it and choose Open.").small().color(theme::TEXT_DIM));
+                Platform::MacOs => {
+                    ui.label(RichText::new("It isn't signed by Apple, so the first time, Mac users right-click it and choose Open.").small().color(theme::TEXT_DIM));
+                }
+                Platform::Windows => {
+                    ui.label(RichText::new("It isn't code-signed, so Windows may say it \"protected your PC\" the first time: More info → Run anyway.").small().color(theme::TEXT_DIM));
                 }
                 _ => {}
             }
@@ -1148,16 +1164,17 @@ impl EditorApp {
                 let dest = std::path::Path::new(&folder);
                 result = Some(match crate::export::local_player(pick) {
                     None => Err(format!("the {} player isn't here", pick.label())),
-                    Some(player) if pick.is_desktop() => st.export_game_for(dest, pick, &player, &name),
-                    Some(player) => st.export_packed(dest, pick, &player, &name).map(|(_, w)| w),
+                    Some(player) => st.export(dest, pick, kind, &player, &name),
                 });
             }
             match &result {
-                Some(Ok(w)) if w.is_empty() => {
-                    ui.colored_label(theme::GOOD, "Done.");
-                }
-                Some(Ok(w)) => {
-                    ui.colored_label(theme::GOOD, "Done, but:");
+                Some(Ok((made, w))) => {
+                    ui.horizontal(|ui| {
+                        ui.colored_label(theme::GOOD, format!("Made {}", made.file_name().unwrap_or_default().to_string_lossy()));
+                        if ui.small_button("Show").clicked() {
+                            crate::files::reveal(made);
+                        }
+                    });
                     for x in w {
                         ui.colored_label(theme::WARN, x);
                     }
@@ -1171,6 +1188,7 @@ impl EditorApp {
         ctx.data_mut(|d| {
             d.insert_temp(mem, folder);
             d.insert_temp(mem.with("platform"), pick);
+            d.insert_temp(mem.with("kind"), kind);
             d.insert_temp(mem.with("name"), name);
             match fetch {
                 Some(f) => { d.insert_temp(mem.with("fetch"), f); }
@@ -1178,12 +1196,12 @@ impl EditorApp {
             }
             match result {
                 Some(r) => { d.insert_temp(mem.with("result"), r); }
-                None => { d.remove::<Result<Vec<String>, String>>(mem.with("result")); }
+                None => { d.remove::<Done>(mem.with("result")); }
             }
         });
         if !open {
             st.show_export = false;
-            ctx.data_mut(|d| d.remove::<Result<Vec<String>, String>>(mem.with("result")));
+            ctx.data_mut(|d| d.remove::<Done>(mem.with("result")));
         }
     }
 }

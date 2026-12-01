@@ -34,7 +34,7 @@ pub fn family(ctx: &egui::Context, vfs: &gex_assets::Vfs, path: &str) -> FontFam
     if st.data.contains_key(path) {
         return FontFamily::Proportional;
     }
-    let bytes = vfs.read(path).ok().map(Arc::new);
+    let bytes = gex_assets::text::font_bytes(vfs, path).ok().map(Arc::new);
     st.data.insert(path.to_string(), bytes);
     // Rebuild the font set: egui's own fonts, plus every game font as its own family (with
     // the default fonts behind it, for characters it doesn't have).

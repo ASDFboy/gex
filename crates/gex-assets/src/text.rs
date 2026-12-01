@@ -151,13 +151,7 @@ impl Fonts {
             return self.main.clone();
         }
         if !self.files.contains_key(path) {
-            // A name without a scheme ("Times New Roman") is a font installed on the computer.
-            let bytes = if path.contains("://") {
-                vfs.read(path)
-            } else {
-                system_font(path).and_then(|p| std::fs::read(&p).ok()).ok_or_else(|| format!("no font called {} is installed on this computer", path))
-            };
-            let f = match bytes {
+            let f = match font_bytes(vfs, path) {
                 Ok(b) => match FontArc::try_from_vec(b) {
                     Ok(f) => Some(f),
                     Err(e) => {
@@ -524,9 +518,92 @@ mod tests {
     }
 }
 
-/// Where fonts are installed on this computer.
+/// Exports put copies of the installed fonts a game asks for by name in this folder of the
+/// game, so it looks the same on every computer, phone and browser.
+pub const BUNDLED_FONTS: &str = "bundled-fonts";
+
+/// The file a font asked for by name is kept in, in an exported game ("Times New Roman" →
+/// `res://bundled-fonts/timesnewroman.ttf`, or .otf).
+pub fn bundled_font_path(family: &str, ext: &str) -> String {
+    format!("res://{}/{}.{}", BUNDLED_FONTS, squash(family), ext)
+}
+
+fn squash(s: &str) -> String {
+    s.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect()
+}
+
+/// A font's bytes: a font file of the project (a path with a scheme, "res://fonts/a.ttf"), or a
+/// font asked for by its name ("Times New Roman"): the copy an export put in the game, else the
+/// one installed on this computer. Every part of GEX that draws text loads fonts through this,
+/// so a name means the same font everywhere.
+pub fn font_bytes(vfs: &crate::Vfs, path: &str) -> Result<Vec<u8>, String> {
+    if path.contains("://") {
+        return vfs.read(path);
+    }
+    for ext in ["ttf", "otf"] {
+        if let Ok(b) = vfs.read(&bundled_font_path(path, ext)) {
+            return Ok(b);
+        }
+    }
+    system_font(path).and_then(|p| std::fs::read(&p).ok()).ok_or_else(|| format!("no font called {} is installed on this computer", path))
+}
+
+/// Font names a game asks for, found in its text files (every quoted string that names a font
+/// installed on this computer), with the installed file of each. For exports, which copy them in.
+pub fn fonts_named_in(texts: &[String]) -> Vec<(String, std::path::PathBuf)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    let installed = installed_families();
+    for t in texts {
+        let mut rest = t.as_str();
+        while let Some(a) = rest.find('"') {
+            let after = &rest[a + 1..];
+            let Some(b) = after.find('"') else { break };
+            let s = &after[..b];
+            rest = &after[b + 1..];
+            if s.len() < 3 || s.len() > 64 || s.contains("://") || s.contains('\\') || s.contains('\n') || !seen.insert(squash(s)) {
+                continue;
+            }
+            let key = s.trim().to_lowercase();
+            let alias = matches!(key.as_str(), "times new roman" | "times" | "serif" | "arial" | "helvetica" | "sans serif" | "sans-serif" | "courier new" | "courier" | "monospace");
+            if alias || installed.contains(&squash(s)) {
+                if let Some(p) = system_font(s) {
+                    out.push((s.trim().to_string(), p));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The (squashed) family names of the fonts installed on this computer.
+fn installed_families() -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    let mut stack = font_dirs();
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if matches!(p.extension().and_then(|x| x.to_str()).map(|x| x.to_lowercase()).as_deref(), Some("ttf" | "otf")) {
+                if let Some((fam, _)) = font_names(&p) {
+                    out.insert(squash(&fam));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Where fonts are installed on this computer. None on the web and on phones: there, a font
+/// asked for by name is only ever the copy an export bundled, so every device shows the same
+/// thing (a game exported before that falls back to GEX's own font on all of them alike).
 fn font_dirs() -> Vec<std::path::PathBuf> {
     let mut d = Vec::new();
+    if cfg!(any(target_arch = "wasm32", target_os = "android", target_os = "ios")) {
+        return d;
+    }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from);
     if cfg!(windows) {
         let win = std::env::var_os("WINDIR").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into());
@@ -645,5 +722,20 @@ mod system_font_tests {
             assert!(n.contains("times") || n.contains("liberationserif-regular") || n.contains("tinos"), "{}", n);
         }
         assert!(super::system_font("No Such Font Anywhere 123").is_none());
+    }
+
+    /// A font asked for by name is the copy an export put in the game, before any installed one.
+    #[test]
+    fn bundled_fonts_come_first() {
+        let dir = std::env::temp_dir().join(format!("gex-bundled-font-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(super::BUNDLED_FONTS)).unwrap();
+        std::fs::write(dir.join(super::BUNDLED_FONTS).join("myoddfont.ttf"), b"font bytes").unwrap();
+        let vfs = crate::Vfs::new(&dir, &Default::default());
+        assert_eq!(super::font_bytes(&vfs, "My Odd Font").unwrap(), b"font bytes");
+        assert!(super::font_bytes(&vfs, "No Such Font Anywhere 123").is_err());
+        let found = super::fonts_named_in(&["x = \"No Such Font Anywhere 123\"".to_string()]);
+        assert!(found.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

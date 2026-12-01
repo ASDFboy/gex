@@ -17,7 +17,7 @@ fn main() -> Result<(), String> {
     let player = std::path::Path::new(player);
     let out = std::path::Path::new(out);
     match kind.as_str() {
-        "web" => gex_export::web::export(out, player, &game),
+        "web" => gex_export::web::export(out, player, &game, false),
         "android" => {
             let mut libs = Vec::new();
             for e in std::fs::read_dir(player.join("lib")).map_err(|e| e.to_string())?.flatten() {
