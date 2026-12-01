@@ -125,7 +125,10 @@ jobs:
       - name: Make the check game's app and bundle
         if: env.TEST == 'true'
         run: |
-          cargo run --release -p gex-export --example export -- android .github/ci/check-game player check.apk
+          # The app under test keeps its symbols, so a hang or crash report names the code.
+          cp -r player player-symbols
+          cp target/x86_64-linux-android/release/libgex_android.so player-symbols/lib/x86_64/
+          cargo run --release -p gex-export --example export -- android .github/ci/check-game player-symbols check.apk
           cargo run --release -p gex-export --example export -- aab .github/ci/check-game player check.aab
           # Google's own tool reads the bundle back and makes the APKs a phone gets from Play.
           curl -fsSL -o bundletool.jar https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar
@@ -156,7 +159,12 @@ jobs:
             sleep 0.4
             adb exec-out screencap -p > android-2.png
             adb logcat -d > android-log.txt
-            grep -E "gex|panicked|RustPanic" android-log.txt | tail -60 || true
+            grep -E " gex *:|panicked|RustPanic|ANR in" android-log.txt | tail -60 || true
+            adb root > /dev/null 2>&1 || true
+            sleep 3
+            adb shell 'cat /data/anr/* 2>/dev/null' > android-anr.txt || true
+            adb shell 'cat /data/tombstones/* 2>/dev/null' > android-tombstones.txt || true
+            grep -B2 -A40 'gexcheck' android-anr.txt | head -150 || true
             adb shell pidof gex.game.gexcheck
             ! cmp -s android.png android-2.png || { echo "the video isn't moving"; exit 1; }
             adb uninstall gex.game.gexcheck
@@ -171,7 +179,7 @@ jobs:
           name: android-pictures
           path: |
             android*.png
-            android-log.txt
+            android*.txt
 
   macos:
     runs-on: macos-15
