@@ -8,21 +8,18 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+pub use gex_player::{gamepad, hitch, text, ui_layer};
 mod code;
 mod export;
 mod files;
-mod gamepad;
-mod hitch;
 mod panels;
 mod preview;
 mod startup;
 mod state;
 mod templates;
-mod text;
 mod theme;
 mod timeline;
 mod tools;
-mod ui_layer;
 mod vim;
 mod gizmo;
 mod launcher;
@@ -141,7 +138,12 @@ fn main() -> std::process::ExitCode {
                         ctx.request_repaint();
                     });
                 }
-                app::PlayerApp::new(project).map(|a| Box::new(a) as Box<dyn eframe::App>).map_err(|e| e.into())
+                app::PlayerApp::new(project)
+                    .map(|mut a| {
+                        a.on_frame = Some(Box::new(startup::mark_running));
+                        Box::new(a) as Box<dyn eframe::App>
+                    })
+                    .map_err(|e| e.into())
             }),
         ));
     }

@@ -5,6 +5,12 @@ pub mod ast;
 pub mod builtins;
 pub mod debug;
 pub mod embed;
+pub mod files;
+pub mod time;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod graphics;
+#[cfg(target_arch = "wasm32")]
+#[path = "graphics_stub.rs"]
 pub mod graphics;
 pub mod host;
 pub mod ide;

@@ -13,7 +13,10 @@ fn main() {
     println!("cargo:rerun-if-changed=windows/jlb.ico");
     println!("cargo:rerun-if-changed=build.rs");
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    graphics(&os);
+    // The web has no C library to build the graphics core with (graphics_stub.rs stands in).
+    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
+        graphics(&os);
+    }
     if os == "windows" {
         icon();
     }

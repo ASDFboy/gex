@@ -75,7 +75,10 @@ pub fn image_size(vfs: &Vfs, path: &str) -> Result<[u32; 2], String> {
 
 /// A picture file's size in pixels from its header (None when it can't tell that way).
 pub fn file_image_size(path: &std::path::Path) -> Option<[u32; 2]> {
+    #[cfg(not(target_arch = "wasm32"))]
     let (w, h) = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()?;
+    #[cfg(target_arch = "wasm32")]
+    let (w, h) = image::ImageReader::new(std::io::Cursor::new(gex_core::fs::read(path).ok()?)).with_guessed_format().ok()?.into_dimensions().ok()?;
     Some([w, h])
 }
 

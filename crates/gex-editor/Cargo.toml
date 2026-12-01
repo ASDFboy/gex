@@ -14,6 +14,7 @@ gex-core.workspace = true
 gex-script.workspace = true
 gex-assets.workspace = true
 gex-render.workspace = true
+gex-player.workspace = true
 jlb.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true

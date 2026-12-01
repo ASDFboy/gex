@@ -144,7 +144,8 @@ impl Conn {
 pub fn connect(address: &str, port: u16) -> Receiver<Result<TcpStream, String>> {
     let (tx, rx) = channel();
     let address = address.trim().to_string();
-    std::thread::spawn(move || {
+    // (Where there are no threads, a browser, the receiver just never hears back.)
+    let _ = std::thread::Builder::new().name("connect".into()).spawn(move || {
         let r = (|| {
             let mut addrs: Vec<_> = (address.as_str(), port).to_socket_addrs().map_err(|e| format!("can't find {}: {}", address, e))?.collect();
             // IPv4 first: a host listens there (on Windows "localhost" is IPv6 first, and a
@@ -188,12 +189,16 @@ pub fn local_ip() -> Option<String> {
 /// ZeroTier, Tailscale, Hamachi, the local network, then anything else.
 pub fn addresses() -> Vec<(String, &'static str)> {
     let mut out: Vec<(u8, String, &'static str)> = Vec::new();
-    for i in if_addrs::get_if_addrs().unwrap_or_default() {
-        let std::net::IpAddr::V4(ip) = i.ip() else { continue };
+    #[cfg(target_arch = "wasm32")]
+    let found: Vec<(String, std::net::IpAddr)> = Vec::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    let found: Vec<(String, std::net::IpAddr)> = if_addrs::get_if_addrs().unwrap_or_default().into_iter().map(|i| (i.name.clone(), i.ip())).collect();
+    for (iname, ip) in found {
+        let std::net::IpAddr::V4(ip) = ip else { continue };
         if ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() {
             continue;
         }
-        let name = i.name.to_lowercase();
+        let name = iname.to_lowercase();
         let o = ip.octets();
         let (rank, label) = if name.contains("zerotier") || name.starts_with("zt") {
             (0, "ZeroTier")

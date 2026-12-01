@@ -179,17 +179,10 @@ fn writer() -> &'static std::sync::mpsc::Sender<PathBuf> {
                 let Some(text) = text else { continue };
                 match &text {
                     Some(t) => {
-                        if let Some(dir) = p.parent() {
-                            let _ = std::fs::create_dir_all(dir);
-                        }
-                        // Written beside it, then swapped in: a crash mid-write can't damage a save.
-                        let tmp = p.with_extension("json.tmp");
-                        if std::fs::write(&tmp, t).is_ok() && std::fs::rename(&tmp, &p).is_err() {
-                            let _ = std::fs::write(&p, t);
-                        }
+                        write_save(&p, t);
                     }
                     None => {
-                        let _ = std::fs::remove_file(&p);
+                        let _ = gex_core::fs::remove_file(&p);
                     }
                 }
                 let mut g = PENDING.lock().unwrap();
@@ -204,7 +197,28 @@ fn writer() -> &'static std::sync::mpsc::Sender<PathBuf> {
     })
 }
 
+fn write_save(p: &std::path::Path, t: &str) {
+    if let Some(dir) = p.parent() {
+        let _ = gex_core::fs::create_dir_all(dir);
+    }
+    // Written beside it, then swapped in: a crash mid-write can't damage a save.
+    let tmp = p.with_extension("json.tmp");
+    if gex_core::fs::write(&tmp, t.as_bytes()).is_ok() && gex_core::fs::rename(&tmp, p).is_err() {
+        let _ = gex_core::fs::write(p, t.as_bytes());
+    }
+}
+
 fn queue_write(p: PathBuf, text: Option<String>) {
+    // In a browser there are no threads, and writing is quick (it's memory): at once.
+    if cfg!(target_arch = "wasm32") {
+        match text {
+            Some(t) => write_save(&p, &t),
+            None => {
+                let _ = gex_core::fs::remove_file(&p);
+            }
+        }
+        return;
+    }
     PENDING.lock().unwrap().get_or_insert_with(Default::default).insert(p.clone(), text);
     let _ = writer().send(p);
 }
@@ -232,7 +246,7 @@ pub fn load(game: &str, name: &str) -> Result<Value, String> {
     let text = match pending {
         Some(Some(t)) => Ok(t),
         Some(None) => return Ok(Value::Null),
-        None => std::fs::read_to_string(&p),
+        None => gex_core::fs::read_to_string(&p),
     };
     match text {
         Ok(t) => serde_json::from_str(&t).map(|j| from_json(&j)).map_err(|e| format!("save {} is damaged: {}", name, e)),
@@ -256,17 +270,17 @@ pub fn save_display(game: &str, d: Option<&gex_core::settings::Display>) -> Resu
     let p = display_path(game);
     match d {
         None => {
-            let _ = std::fs::remove_file(p);
+            let _ = gex_core::fs::remove_file(&p);
             Ok(())
         }
         Some(d) => {
-            std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::write(&p, serde_json::to_string_pretty(d).unwrap()).map_err(|e| format!("couldn't keep the display settings: {}", e))
+            gex_core::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
+            gex_core::fs::write(&p, serde_json::to_string_pretty(d).unwrap().as_bytes()).map_err(|e| format!("couldn't keep the display settings: {}", e))
         }
     }
 }
 
 /// The display settings kept with SAVE_DISPLAY, if any.
 pub fn saved_display(game: &str) -> Option<gex_core::settings::Display> {
-    serde_json::from_str(&std::fs::read_to_string(display_path(game)).ok()?).ok()
+    serde_json::from_str(&gex_core::fs::read_to_string(display_path(game)).ok()?).ok()
 }

@@ -68,6 +68,8 @@ pub struct GameHandle {
     pub rx: Receiver<FromGame>,
     cancel: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// Where there are no threads (a browser), the game runs here, a step per frame request.
+    inline: Option<std::cell::RefCell<Box<Runner>>>,
     /// A frame request is out and not answered yet.
     pub waiting: bool,
 }
@@ -90,22 +92,41 @@ impl GameHandle {
         let c2 = cancel.clone();
         let bp = breakpoints.clone();
         gex_core::loading::game_started();
+        if cfg!(target_arch = "wasm32") {
+            // No threads: the game runs on this one (and has no debugger, which would wait).
+            let runner = Runner::new(project, tree, blueprint, c2, game_tx, None);
+            return GameHandle { tx, debug, breakpoints, paused: None, rx, cancel, thread: None, inline: Some(std::cell::RefCell::new(Box::new(runner))), waiting: false };
+        }
         let thread = std::thread::Builder::new()
             .name("game".into())
             // The interpreter walks the syntax tree recursively; give deep code room.
             .stack_size(256 * 1024 * 1024)
             .spawn(move || run(project, tree, blueprint, c2, game_rx, game_tx, bp, debug_rx))
             .expect("couldn't start the game thread");
-        GameHandle { tx, debug, breakpoints, paused: None, rx, cancel, thread: Some(thread), waiting: false }
+        GameHandle { tx, debug, breakpoints, paused: None, rx, cancel, thread: Some(thread), inline: None, waiting: false }
+    }
+
+    /// Hands a message to the game: its thread, or (inline) the game itself, now.
+    fn send(&self, m: ToGame) -> bool {
+        match &self.inline {
+            Some(r) => {
+                let mut r = r.borrow_mut();
+                if !r.done {
+                    r.handle(m);
+                }
+                true
+            }
+            None => self.tx.send(m).is_ok(),
+        }
     }
 
     /// Hosts or joins a multiplayer game as it starts (see `NetStart`).
     pub fn go_online(&self, how: NetStart) {
-        let _ = self.tx.send(ToGame::Net(how));
+        self.send(ToGame::Net(how));
     }
 
     pub fn reload(&self, res: &str) {
-        let _ = self.tx.send(ToGame::Reload(res.to_string()));
+        self.send(ToGame::Reload(res.to_string()));
     }
 
     /// Goes on from a breakpoint.
@@ -124,7 +145,7 @@ impl GameHandle {
 
     /// Asks for the next frame, unless the last one isn't done yet.
     pub fn request_frame(&mut self, input: FrameInput) {
-        if !self.waiting && self.tx.send(ToGame::Frame(input)).is_ok() {
+        if !self.waiting && self.send(ToGame::Frame(input)) {
             self.waiting = true;
         }
     }
@@ -152,7 +173,10 @@ impl GameHandle {
     pub fn stop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
         let _ = self.debug.send(Debug::Stop);
-        let _ = self.tx.send(ToGame::Stop);
+        self.send(ToGame::Stop);
+        if let Some(r) = &self.inline {
+            r.borrow_mut().finish();
+        }
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -193,17 +217,57 @@ fn pause_hook(bp: Arc<Breakpoints>, tx: Sender<FromGame>, debug: Arc<std::sync::
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The game, between messages (on its own thread, or inline).
+struct Runner {
+    project: Project,
+    game: Game,
+    cancel: Arc<AtomicBool>,
+    tx: Sender<FromGame>,
+    /// The debugger's breakpoints and messages (none inline).
+    debugging: Option<(Arc<Breakpoints>, Arc<std::sync::Mutex<Receiver<Debug>>>)>,
+    frames: u64,
+    done: bool,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run(project: Project, tree: BlueprintTree, blueprint: String, cancel: Arc<AtomicBool>, rx: Receiver<ToGame>, tx: Sender<FromGame>, bp: Arc<Breakpoints>, debug_rx: Receiver<Debug>) {
     let debug = Arc::new(std::sync::Mutex::new(debug_rx));
-    let mut game = Game::new(project.clone(), tree, Some(cancel.clone()));
-    game.st.borrow_mut().blueprint = blueprint;
-    let mut frames: u64 = 0;
-    game.set_pause_hook(pause_hook(bp.clone(), tx.clone(), debug.clone(), cancel.clone()));
+    let mut r = Runner::new(project, tree, blueprint, cancel, tx, Some((bp, debug)));
     while let Ok(msg) = rx.recv() {
+        r.handle(msg);
+        if r.done {
+            break;
+        }
+    }
+    r.finish();
+}
+
+impl Runner {
+    fn new(project: Project, tree: BlueprintTree, blueprint: String, cancel: Arc<AtomicBool>, tx: Sender<FromGame>, debugging: Option<(Arc<Breakpoints>, Arc<std::sync::Mutex<Receiver<Debug>>>)>) -> Runner {
+        let mut game = Game::new(project.clone(), tree, Some(cancel.clone()));
+        game.st.borrow_mut().blueprint = blueprint;
+        if let Some((bp, debug)) = &debugging {
+            game.set_pause_hook(pause_hook(bp.clone(), tx.clone(), debug.clone(), cancel.clone()));
+        }
+        Runner { project, game, cancel, tx, debugging, frames: 0, done: false }
+    }
+
+    /// Saves still being written finish before the game says it's stopped (and the player quits).
+    fn finish(&mut self) {
+        if self.frames == u64::MAX {
+            return;
+        }
+        self.frames = u64::MAX;
+        self.done = true;
+        crate::extras::flush_saves();
+        let _ = self.tx.send(FromGame::Stopped { logs: self.game.take_logs() });
+    }
+
+    fn handle(&mut self, msg: ToGame) {
+        let (project, cancel, tx) = (self.project.clone(), self.cancel.clone(), self.tx.clone());
+        let game = &mut self.game;
         match msg {
-            ToGame::Stop => break,
+            ToGame::Stop => self.done = true,
             ToGame::Reload(res) => {
                 if res.ends_with(".jlb") {
                     game.reload_script(&res);
@@ -227,10 +291,11 @@ fn run(project: Project, tree: BlueprintTree, blueprint: String, cancel: Arc<Ato
                 }
             }
             ToGame::Frame(input) => {
-                let started = std::time::Instant::now();
+                let started = gex_core::time::Instant::now();
                 game.step(input);
                 if cancel.load(Ordering::Relaxed) {
-                    break;
+                    self.done = true;
+                    return;
                 }
                 let next = game.st.borrow_mut().change_blueprint.take();
                 if let Some(res) = next {
@@ -252,9 +317,11 @@ fn run(project: Project, tree: BlueprintTree, blueprint: String, cancel: Arc<Ato
                     match project.read_text(&res).map_err(|e| e).and_then(|t| blueprint::load(&t, &|p: &str| project.read_text(p)).map_err(|e| e.0)) {
                         Ok(t) => {
                             let mut next = Game::new(project.clone(), t, Some(cancel.clone()));
-                            next.carry_over(&mut game);
-                            game = next;
-                            game.set_pause_hook(pause_hook(bp.clone(), tx.clone(), debug.clone(), cancel.clone()));
+                            next.carry_over(game);
+                            *game = next;
+                            if let Some((bp, debug)) = &self.debugging {
+                                game.set_pause_hook(pause_hook(bp.clone(), tx.clone(), debug.clone(), cancel.clone()));
+                            }
                             let mut st = game.st.borrow_mut();
                             st.window_title = title;
                             st.project.config.graphics = graphics;
@@ -278,20 +345,20 @@ fn run(project: Project, tree: BlueprintTree, blueprint: String, cancel: Arc<Ato
                 stats.objects = game.tree().objects.len();
                 stats.sprites = list.sprites.len();
                 stats.meshes = list.meshes.len();
-                frames += 1;
+                self.frames += 1;
                 // The editor's object list follows the game a few times a second; a built game
                 // has no editor to send it to.
                 let standalone = crate::world::STANDALONE.load(Ordering::Relaxed);
-                let tree = (!standalone && frames % 6 == 1).then(|| game.tree().clone());
+                let tree = (!standalone && self.frames % 6 == 1).then(|| game.tree().clone());
                 let blueprint = tree.as_ref().map(|_| game.st.borrow().blueprint.clone());
                 let logs = game.take_logs();
                 if tx.send(FromGame::Frame { list, tree, blueprint, logs, stats }).is_err() || quit {
-                    break;
+                    self.done = true;
                 }
             }
         }
+        if self.done {
+            self.finish();
+        }
     }
-    // Saves still being written finish before the game says it's stopped (and the player quits).
-    crate::extras::flush_saves();
-    let _ = tx.send(FromGame::Stopped { logs: game.take_logs() });
 }

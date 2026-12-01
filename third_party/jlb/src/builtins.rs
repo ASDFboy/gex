@@ -2,7 +2,8 @@
 
 use std::io::{BufRead, Write};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::time::Instant;
 
 use crate::interp::Interp;
 use crate::number::{Number, Rounding};
@@ -387,7 +388,7 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
         "READ" | "READ_LINES" => {
             count(name, &a, 1, 1)?;
             let p = display(&a[0]);
-            let s = std::fs::read_to_string(&p).map_err(|e| fault(format!("couldn't read the file {}: {}", p, e)))?;
+            let s = crate::files::read_to_string(std::path::Path::new(&p)).map_err(|e| fault(format!("couldn't read the file {}: {}", p, e)))?;
             if name == "READ" {
                 Ok(text(s))
             } else {
@@ -397,7 +398,7 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
         "WRITE" => {
             count(name, &a, 2, 2)?;
             let p = display(&a[0]);
-            std::fs::write(&p, display(&a[1])).map_err(|e| fault(format!("couldn't write the file {}: {}", p, e)))?;
+            crate::files::write(std::path::Path::new(&p), display(&a[1]).as_bytes()).map_err(|e| fault(format!("couldn't write the file {}: {}", p, e)))?;
             Ok(Value::Null)
         }
         "DELETE" => {

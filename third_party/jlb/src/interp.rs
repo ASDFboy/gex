@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use crate::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::ast::*;
 use crate::builtins;
@@ -527,8 +527,8 @@ impl Interp {
     /// A file's program: parsed once, again only when the file changes (a game loads the same
     /// script for every object that has it).
     fn load_program(&mut self, path: &Path) -> R<(Rc<Vec<Stmt>>, Rc<Source>)> {
-        let meta = std::fs::metadata(path).ok();
-        let stamp = (meta.as_ref().and_then(|m| m.modified().ok()), meta.as_ref().map_or(0, |m| m.len()));
+        let meta = crate::files::stamp(path);
+        let stamp = meta.unwrap_or((None, 0));
         if let Some((t, len, prog, src)) = self.parsed.get(path) {
             if meta.is_some() && (*t, *len) == stamp {
                 return Ok((prog.clone(), src.clone()));
@@ -543,7 +543,7 @@ impl Interp {
     }
 
     fn parse_file(&mut self, path: &Path) -> R<(Vec<Stmt>, Rc<Source>)> {
-        let text = std::fs::read_to_string(path).map_err(|e| fault(format!("couldn't open {}: {}", path.display(), e)))?;
+        let text = crate::files::read_to_string(path).map_err(|e| fault(format!("couldn't open {}: {}", path.display(), e)))?;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let dir = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
         let syntax = |msg: String, line: usize| {

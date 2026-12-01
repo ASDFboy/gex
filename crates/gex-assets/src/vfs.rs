@@ -93,7 +93,7 @@ impl Vfs {
         let (scheme, rel) = split(path).ok_or_else(|| format!("{} needs a scheme like res://", path))?;
         if scheme == "res" {
             let p = safe_join(&self.project_dir, rel).ok_or("paths can't leave the project")?;
-            return std::fs::read(&p).map_err(|e| format!("{}: {}", path, e));
+            return gex_core::fs::read(&p).map_err(|e| format!("{}: {}", path, e));
         }
         if scheme == "gex" {
             return crate::builtin::get(rel).map(|b| b.to_vec()).ok_or_else(|| format!("{} isn't one of the built-in assets", path));
@@ -127,8 +127,8 @@ impl Vfs {
         let mut stack = vec![self.project_dir.clone()];
         let mut seen = 0;
         while let Some(d) = stack.pop() {
-            let Ok(rd) = std::fs::read_dir(&d) else { continue };
-            for e in rd.flatten() {
+            let Ok(rd) = gex_core::fs::read_dir(&d) else { continue };
+            for e in rd {
                 seen += 1;
                 if seen > 200_000 {
                     return true;
@@ -138,7 +138,7 @@ impl Vfs {
                 if name.starts_with('.') {
                     continue;
                 }
-                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                if e.is_dir() {
                     stack.push(e.path());
                 } else if name.ends_with(".sprite") {
                     return true;
@@ -151,7 +151,7 @@ impl Vfs {
     pub fn disk_file(&self, path: &str) -> Option<PathBuf> {
         let (scheme, rel) = split(path)?;
         if scheme == "res" {
-            return safe_join(&self.project_dir, rel).filter(|p| p.is_file());
+            return safe_join(&self.project_dir, rel).filter(|p| gex_core::fs::is_file(p));
         }
         self.folder_file(path).filter(|p| p.is_file())
     }
@@ -224,14 +224,13 @@ impl Vfs {
         let base = |n: &str| if rel.is_empty() { format!("{}://{}", scheme, n) } else { format!("{}://{}/{}", scheme, rel, n) };
         let from_fs = |root: &Path| -> Vec<Entry> {
             let Some(d) = safe_join(root, rel) else { return Vec::new() };
-            let mut v: Vec<Entry> = std::fs::read_dir(d)
+            let mut v: Vec<Entry> = gex_core::fs::read_dir(&d)
                 .into_iter()
-                .flatten()
                 .flatten()
                 .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
                 .map(|e| {
                     let name = e.file_name().to_string_lossy().into_owned();
-                    Entry { path: base(&name), is_dir: e.path().is_dir(), name }
+                    Entry { path: base(&name), is_dir: e.is_dir(), name }
                 })
                 .collect();
             v.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));

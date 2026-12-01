@@ -135,7 +135,7 @@ impl Project {
     /// this computer's own mounts (see MOUNTS_FILE).
     pub fn peek(dir: &Path) -> Result<ProjectConfig, String> {
         let mut config = Project::read_file(dir)?;
-        match std::fs::read_to_string(dir.join(MOUNTS_FILE)).ok().and_then(|t| ron::from_str::<Vec<MountConfig>>(&t).ok()) {
+        match crate::fs::read_to_string(dir.join(MOUNTS_FILE)).ok().and_then(|t| ron::from_str::<Vec<MountConfig>>(&t).ok()) {
             Some(m) => config.mounts = m,
             // From before mounts were kept per computer: the ones the file names that are on
             // this computer (another computer's folders aren't).
@@ -149,7 +149,7 @@ impl Project {
     /// The project file's settings as written (mounts named in it from older versions too).
     fn read_file(dir: &Path) -> Result<ProjectConfig, String> {
         let f = dir.join(PROJECT_FILE);
-        let text = std::fs::read_to_string(&f).map_err(|e| format!("couldn't open {}: {}", f.display(), e))?;
+        let text = crate::fs::read_to_string(&f).map_err(|e| format!("couldn't open {}: {}", f.display(), e))?;
         let mut config: ProjectConfig = ron::from_str(&text).map_err(|e| format!("{}: {}", f.display(), e))?;
         config.migrate();
         Ok(config)
@@ -189,7 +189,7 @@ impl Project {
     /// Reads a res:// file as text (what blueprint instancing uses).
     pub fn read_text(&self, res: &str) -> Result<String, String> {
         let p = self.res_to_path(res).ok_or_else(|| format!("{} isn't a project path", res))?;
-        std::fs::read_to_string(&p).map_err(|e| e.to_string())
+        crate::fs::read_to_string(&p).map_err(|e| e.to_string())
     }
 }
 

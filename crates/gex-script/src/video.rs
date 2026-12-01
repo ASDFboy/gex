@@ -25,9 +25,14 @@ pub fn open(path: &std::path::Path) -> Result<Box<dyn Frames>, String> {
     {
         mf::Reader::open(path).map(|r| Box::new(r) as Box<dyn Frames>)
     }
-    #[cfg(not(windows))]
+    #[cfg(all(not(windows), not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))]
     {
         h264::Reader::open(path).map(|r| Box::new(r) as Box<dyn Frames>)
+    }
+    #[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
+    {
+        let _ = path;
+        Err("videos don't play on this platform yet".into())
     }
 }
 
@@ -341,7 +346,7 @@ mod mf {
 
 // ---------------------------------------------------------------- elsewhere: OpenH264
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))]
 mod h264 {
     use std::io::BufReader;
 

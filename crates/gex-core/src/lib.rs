@@ -2,6 +2,8 @@
 //! here: just the object tree, blueprint files, projects, input state and render extraction.
 
 pub mod anim;
+pub mod fs;
+pub mod time;
 pub mod input;
 
 /// Where GEX keeps things for this user (saves, logs, caches): %APPDATA% on Windows,

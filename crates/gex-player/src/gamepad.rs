@@ -3,12 +3,29 @@
 
 use std::collections::{HashMap, HashSet};
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 use gilrs::{Axis, Button, Gilrs};
 
+// (Phones and the web have no gamepad support here yet: no pads.)
+#[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
+pub struct Pads;
+
+#[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
+impl Pads {
+    pub fn new() -> Pads {
+        Pads
+    }
+    pub fn poll(&mut self) -> (HashSet<String>, HashMap<String, f32>) {
+        (HashSet::new(), HashMap::new())
+    }
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 pub struct Pads {
     gilrs: Option<Gilrs>,
 }
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 const BUTTONS: &[(Button, &str)] = &[
     (Button::South, "pad_a"),
     (Button::East, "pad_b"),
@@ -28,6 +45,7 @@ const BUTTONS: &[(Button, &str)] = &[
     (Button::DPadRight, "pad_right"),
 ];
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 impl Pads {
     pub fn new() -> Pads {
         Pads { gilrs: Gilrs::new().ok() }

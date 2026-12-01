@@ -5,7 +5,7 @@
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::time::Instant;
+use gex_core::time::Instant;
 
 use gex_render::RenderStats;
 use gex_script::world::FrameStats;
@@ -129,7 +129,7 @@ impl HitchLog {
 
 /// The date and time now, as 2026-11-30 17:04:05.
 fn utc_now() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let secs = gex_core::time::SystemTime::now().duration_since(gex_core::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let (days, rem) = (secs.div_euclid(86400), secs.rem_euclid(86400));
     // Days since 1970 as a calendar date (Howard Hinnant's method).
     let z = days + 719468;

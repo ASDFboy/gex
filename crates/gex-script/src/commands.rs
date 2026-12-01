@@ -151,6 +151,19 @@ pub const OLD_NAMES: &[(&str, &str)] = &[("NODE", "OBJECT"), ("NODES", "OBJECTS"
 pub fn register() {
     let names: Vec<&str> = COMMANDS.iter().map(|c| c.0).chain(OLD_NAMES.iter().map(|o| o.0)).collect();
     jlb::host::register(&names);
+    // Scripts are read through GEX's files (in a browser, the game's pack).
+    jlb::files::set(jlb::files::Files {
+        read_to_string: |p| gex_core::fs::read_to_string(p),
+        write: |p, b| gex_core::fs::write(p, b),
+        stamp: |p| {
+            let m = gex_core::fs::metadata(p).ok()?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let t = m.modified;
+            #[cfg(target_arch = "wasm32")]
+            let t = None;
+            Some((t, m.len))
+        },
+    });
 }
 
 pub struct EngineHost {
@@ -1183,18 +1196,18 @@ impl Host for EngineHost {
                 }
                 for f in files {
                     // A folder: every picture in it (and its folders).
-                    match st.project.res_to_path(&f).filter(|p| p.is_dir()) {
+                    match st.project.res_to_path(&f).filter(|p| gex_core::fs::is_dir(p)) {
                         Some(dir) => {
                             let base = f.trim_end_matches('/').to_string();
                             let mut stack = vec![(dir, base)];
                             while let Some((d, res)) = stack.pop() {
-                                let Ok(rd) = std::fs::read_dir(&d) else { continue };
-                                let mut names: Vec<_> = rd.flatten().collect();
+                                let Ok(rd) = gex_core::fs::read_dir(&d) else { continue };
+                                let mut names: Vec<_> = rd;
                                 names.sort_by_key(|e| e.file_name());
                                 for e in names {
                                     let name = e.file_name().to_string_lossy().to_string();
                                     let r = format!("{}/{}", res, name);
-                                    if e.path().is_dir() {
+                                    if e.is_dir() {
                                         stack.push((e.path(), r));
                                     } else if gex_assets::image_load::is_image(&r) {
                                         st.preload.push(r);

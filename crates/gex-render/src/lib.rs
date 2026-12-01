@@ -346,7 +346,7 @@ pub struct Renderer {
     clamp: wgpu::Sampler,
     shadow_bg1: wgpu::BindGroup,
     shadow_globals1: wgpu::Buffer,
-    clock: std::time::Instant,
+    clock: gex_core::time::Instant,
     mesh_pipe: wgpu::RenderPipeline,
     mesh_pipe_2s: wgpu::RenderPipeline,
     alpha_pipe: wgpu::RenderPipeline,
@@ -732,7 +732,7 @@ impl Renderer {
             clamp,
             shadow_bg1,
             shadow_globals1,
-            clock: std::time::Instant::now(),
+            clock: gex_core::time::Instant::now(),
             mesh_pipe,
             mesh_pipe_2s,
             alpha_pipe,
@@ -892,61 +892,18 @@ impl Renderer {
         self.warm = Some(rx);
         self.warm_done = false;
         let held: u64 = self.textures.iter().flat_map(|m| m.values()).filter_map(|t| t.as_ref().ok()).map(|t| t.bytes).sum();
-        let mut room = (PICTURE_BUDGET * 3 / 4).saturating_sub(held);
+        let room = (PICTURE_BUDGET * 3 / 4).saturating_sub(held);
         let mips = self.mips_for(sprite_pixel);
         let packed = self.compress.is_some();
         let root = vfs.project_dir.clone();
         let (device, globals, tex) = (device.clone(), self.globals_layout.clone(), self.tex_layout.clone());
-        let _ = std::thread::Builder::new().name("warm-up".into()).spawn(move || {
-            let (mut pictures, mut shaders) = (Vec::new(), Vec::new());
-            let mut stack = vec![(root, String::from("res://"))];
-            while let Some((dir, res)) = stack.pop() {
-                let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-                let mut names: Vec<_> = rd.flatten().collect();
-                names.sort_by_key(|e| e.file_name());
-                for e in names {
-                    let name = e.file_name().to_string_lossy().to_string();
-                    // Hidden folders (.git, .gex, .trash) and builds aren't the game's.
-                    if name.starts_with('.') || name == "target" {
-                        continue;
-                    }
-                    let r = format!("{}{}", res, name);
-                    if e.file_type().is_ok_and(|t| t.is_dir()) {
-                        stack.push((e.path(), r + "/"));
-                    } else if gex_assets::image_load::is_image(&r) {
-                        pictures.push((r, e.path()));
-                    } else if name.ends_with(".wgsl") {
-                        shaders.push((r, e.path()));
-                    }
-                }
-            }
-            for (r, path) in pictures {
-                let Some([w, h]) = gex_assets::image_load::file_image_size(&path) else { continue };
-                let mut bytes = w as u64 * h as u64 * 4 * if mips { 4 } else { 3 } / 3;
-                // Kept compressed: a quarter of that.
-                if packed && w as u64 * h as u64 >= 256 * 256 {
-                    bytes /= 4;
-                }
-                if bytes <= room {
-                    room -= bytes;
-                    if tx.send(Warm::Picture(r)).is_err() {
-                        return;
-                    }
-                }
-            }
-            // (Listed: the renderer tells the game once it has asked for them all.)
-            let _ = tx.send(Warm::Listed);
-            for (r, path) in shaders {
-                let Ok(src) = std::fs::read_to_string(&path) else { continue };
-                if src.contains("fn sprite(") {
-                    if let Ok(p) = build_sprite_pipeline(&device, &globals, &tex, &r, &src, Blend::Normal) {
-                        if tx.send(Warm::Shader(r, p)).is_err() {
-                            return;
-                        }
-                    }
-                }
-            }
-        });
+        let work = move || warm_up(root, device, globals, tex, mips, packed, room, tx);
+        // Where there are no threads (a browser) it's done now; the files are in memory there.
+        if cfg!(target_arch = "wasm32") {
+            work();
+        } else {
+            let _ = std::thread::Builder::new().name("warm-up".into()).spawn(work);
+        }
     }
 
     /// Takes what the warm-up found: pictures to preload, shaders built.
@@ -1666,7 +1623,7 @@ impl Renderer {
     /// registered with egui must be updated to the new view.
     #[allow(clippy::too_many_arguments)]
     pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vfs: &Vfs, size: [u32; 2], list: &RenderList, cams: &Cameras, overlay: &Overlay) -> bool {
-        let t = std::time::Instant::now();
+        let t = gex_core::time::Instant::now();
         self.stats = RenderStats::default();
         let r = self.render_frame(device, queue, vfs, size, list, cams, overlay);
         self.stats.ms = t.elapsed().as_secs_f32() * 1000.0;
@@ -1702,6 +1659,10 @@ impl Renderer {
             gex_core::loading::warm_listed();
         }
         self.take_warm(device, queue, vfs, sprite_pixel);
+        // No decoding threads in a browser: some of the work each frame.
+        if cfg!(target_arch = "wasm32") {
+            self.loader.pump(std::time::Duration::from_millis(if self.loading[0].values().chain(self.loading[1].values()).any(|u| *u) { 40 } else { 8 }));
+        }
         // Videos: their newest frames; and let go of finished ones.
         if !self.videos.is_empty() || list.sprites.iter().any(|s| s.texture.starts_with(gex_core::video::PREFIX)) {
             self.videos.retain(|k, _| gex_core::video::get(k).is_some());
@@ -2617,6 +2578,60 @@ fn build_sprite_pipeline(device: &wgpu::Device, globals_layout: &wgpu::BindGroup
         multiview_mask: None,
         cache: None,
     }))
+}
+
+/// The warm-up's work (see Renderer::start_warm): lists the project's pictures (as many as fit
+/// in `room`) and builds its sprite shaders, handing them over through `tx`.
+#[allow(clippy::too_many_arguments)]
+fn warm_up(root: std::path::PathBuf, device: wgpu::Device, globals: wgpu::BindGroupLayout, tex: wgpu::BindGroupLayout, mips: bool, packed: bool, mut room: u64, tx: std::sync::mpsc::Sender<Warm>) {
+    let (mut pictures, mut shaders) = (Vec::new(), Vec::new());
+    let mut stack = vec![(root, String::from("res://"))];
+    while let Some((dir, res)) = stack.pop() {
+        let Ok(rd) = gex_core::fs::read_dir(&dir) else { continue };
+        let mut names: Vec<_> = rd;
+        names.sort_by_key(|e| e.file_name());
+        for e in names {
+            let name = e.file_name().to_string_lossy().to_string();
+            // Hidden folders (.git, .gex, .trash) and builds aren't the game's.
+            if name.starts_with('.') || name == "target" {
+                continue;
+            }
+            let r = format!("{}{}", res, name);
+            if e.is_dir() {
+                stack.push((e.path(), r + "/"));
+            } else if gex_assets::image_load::is_image(&r) {
+                pictures.push((r, e.path()));
+            } else if name.ends_with(".wgsl") {
+                shaders.push((r, e.path()));
+            }
+        }
+    }
+    for (r, path) in pictures {
+        let Some([w, h]) = gex_assets::image_load::file_image_size(&path) else { continue };
+        let mut bytes = w as u64 * h as u64 * 4 * if mips { 4 } else { 3 } / 3;
+        // Kept compressed: a quarter of that.
+        if packed && w as u64 * h as u64 >= 256 * 256 {
+            bytes /= 4;
+        }
+        if bytes <= room {
+            room -= bytes;
+            if tx.send(Warm::Picture(r)).is_err() {
+                return;
+            }
+        }
+    }
+    // (Listed: the renderer tells the game once it has asked for them all.)
+    let _ = tx.send(Warm::Listed);
+    for (r, path) in shaders {
+        let Ok(src) = gex_core::fs::read_to_string(&path) else { continue };
+        if src.contains("fn sprite(") {
+            if let Ok(p) = build_sprite_pipeline(&device, &globals, &tex, &r, &src, Blend::Normal) {
+                if tx.send(Warm::Shader(r, p)).is_err() {
+                    return;
+                }
+            }
+        }
+    }
 }
 
 fn make_nearest_repeat(device: &wgpu::Device) -> wgpu::Sampler {

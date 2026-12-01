@@ -957,7 +957,7 @@ impl Game {
         self.st.borrow_mut().current = Some(id);
         // Tasks this event STARTs belong to this object.
         self.it.event_tag = object_tag(id);
-        let t0 = std::time::Instant::now();
+        let t0 = gex_core::time::Instant::now();
         let r = self.it.call_value(&f, args);
         let ms = t0.elapsed().as_secs_f32() * 1000.0;
         self.stats.scripts_ms += ms;
@@ -1112,7 +1112,7 @@ impl Game {
             steps += 1;
             self.broadcast("on_physics", vec![num(step)]);
             {
-                let t0 = std::time::Instant::now();
+                let t0 = gex_core::time::Instant::now();
                 let mut st = self.st.borrow_mut();
                 let st = &mut *st;
                 st.physics.step(&mut st.tree);
@@ -2229,7 +2229,7 @@ fn with_imported_handlers(env: &jlb::Env, mut own: HashSet<String>) -> HashSet<S
 
 /// The `on_...` and `when_...` functions a script file defines (top-level DEFs).
 pub fn scan_handlers(path: &Path) -> HashSet<String> {
-    std::fs::read_to_string(path).map(|t| scan_handlers_text(&t)).unwrap_or_default()
+    gex_core::fs::read_to_string(path).map(|t| scan_handlers_text(&t)).unwrap_or_default()
 }
 
 pub fn scan_handlers_text(text: &str) -> HashSet<String> {
@@ -2319,13 +2319,13 @@ pub(crate) fn load_script(rc: &Rc<RefCell<WorldState>>, it: &mut Interp, id: Obj
     };
     // What the file has (events, $variables): read once per file, not per object (SPAWN
     // of a bullet happens often).
-    let meta = std::fs::metadata(&path).ok();
-    let stamp = (meta.as_ref().and_then(|m| m.modified().ok()), meta.as_ref().map_or(0, |m| m.len()));
+    let meta = gex_core::fs::metadata(&path).ok();
+    let stamp = (meta.as_ref().and_then(|m| m.modified), meta.as_ref().map_or(0, |m| m.len));
     let cached = rc.borrow().script_info.get(&path).cloned();
 let info = match cached {
         Some((s, info)) if meta.is_some() && s == stamp => info,
         _ => {
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let text = gex_core::fs::read_to_string(&path).unwrap_or_default();
             let info = Rc::new((scan_handlers_text(&text), gex_core::object::script_vars(&text)));
             rc.borrow_mut().script_info.insert(path.clone(), (stamp, info.clone()));
             info

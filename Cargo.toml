@@ -13,6 +13,7 @@ gex-core = { path = "crates/gex-core" }
 gex-script = { path = "crates/gex-script" }
 gex-assets = { path = "crates/gex-assets" }
 gex-render = { path = "crates/gex-render" }
+gex-player = { path = "crates/gex-player" }
 jlb = { path = "third_party/jlb" }
 glam = { version = "0.33", features = ["serde", "bytemuck"] }
 serde = { version = "1", features = ["derive"] }

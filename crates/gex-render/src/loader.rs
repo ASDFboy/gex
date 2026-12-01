@@ -74,6 +74,8 @@ struct Queue {
 pub struct Loader {
     queue: Arc<Queue>,
     pub done: Receiver<Done>,
+    /// Where there are no threads (a browser), `pump` does the work, a little each frame.
+    tx: Sender<Done>,
 }
 
 impl Loader {
@@ -82,11 +84,25 @@ impl Loader {
         let (tx, done) = channel::<Done>();
         // Leave a core for the game and one for drawing.
         let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).saturating_sub(2).clamp(1, 6);
-        for i in 0..n {
-            let (q, tx): (Arc<Queue>, Sender<Done>) = (queue.clone(), tx.clone());
-            let _ = std::thread::Builder::new().name(format!("textures {}", i)).spawn(move || work(q, tx));
+        if !cfg!(target_arch = "wasm32") {
+            for i in 0..n {
+                let (q, tx): (Arc<Queue>, Sender<Done>) = (queue.clone(), tx.clone());
+                let _ = std::thread::Builder::new().name(format!("textures {}", i)).spawn(move || work(q, tx));
+            }
         }
-        Loader { queue, done }
+        Loader { queue, done, tx }
+    }
+
+    /// Without worker threads (a browser): decodes pictures for up to `budget`, the ones
+    /// needed now first.
+    pub fn pump(&self, budget: std::time::Duration) {
+        let start = gex_core::time::Instant::now();
+        while start.elapsed() < budget {
+            let Some(job) = self.queue.jobs.lock().unwrap().pop_front() else { return };
+            if !do_job(&self.queue, job, &self.tx) {
+                return;
+            }
+        }
     }
 
     /// Asks for a picture: `urgent` ones (needed for this frame) go first in line.
@@ -154,6 +170,15 @@ fn work(q: Arc<Queue>, tx: Sender<Done>) {
             }
         };
         let Some(job) = job else { continue };
+        if !do_job(&q, job, &tx) {
+            return;
+        }
+    }
+}
+
+/// Decodes one picture and hands it over. False when nobody's listening any more.
+fn do_job(q: &Queue, job: Job, tx: &Sender<Done>) -> bool {
+    {
         let result = (|| -> Result<Decoded, String> {
             let file = match &job.src {
                 Src::File(p) => Some(p.clone()),
@@ -166,7 +191,7 @@ fn work(q: Arc<Queue>, tx: Sender<Done>) {
                 }
             }
             let bytes = match job.src {
-                Src::File(p) => std::fs::read(&p).map_err(|e| format!("{}: {}", job.path, e))?,
+                Src::File(p) => gex_core::fs::read(&p).map_err(|e| format!("{}: {}", job.path, e))?,
                 Src::Bytes(b) => b,
             };
             let img = gex_assets::decode_image(&job.path, &bytes)?;
@@ -184,9 +209,7 @@ fn work(q: Arc<Queue>, tx: Sender<Done>) {
         })();
         let bytes = result.as_ref().map(|d| d.levels.iter().map(|l| l.len()).sum()).unwrap_or(0);
         q.backlog.fetch_add(bytes, Ordering::Relaxed);
-        if tx.send(Done { key: job.key, path: job.path, bytes, generation: job.generation, result }).is_err() {
-            return;
-        }
+        tx.send(Done { key: job.key, path: job.path, bytes, generation: job.generation, result }).is_ok()
     }
 }
 
