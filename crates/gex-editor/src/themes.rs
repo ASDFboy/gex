@@ -1012,7 +1012,7 @@ pub fn import(text: &str) -> Result<Theme, String> {
     Ok(t)
 }
 
-mod b64 {
+pub(crate) mod b64 {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     pub fn encode(b: &[u8]) -> String {
         let mut s = String::with_capacity(b.len() / 3 * 4 + 4);

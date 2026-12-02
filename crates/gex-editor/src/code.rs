@@ -214,6 +214,9 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     if gex_core::sfx::is_sfx(res) {
         return crate::sfx_ui::sheet_ui(ui, st, res);
     }
+    if crate::pixel::is_pixel(res) {
+        return crate::pixel::sheet_ui(ui, st, res);
+    }
     crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:script_editor");
     let vim_on = st.vim_enabled;
     let paused_here: Option<usize> = st.playing.as_ref().and_then(|p| p.handle.paused.as_ref()).and_then(|p| {

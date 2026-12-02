@@ -45,6 +45,7 @@ mod prefabs;
 mod sfx_ui;
 mod online_ui;
 mod asset_store;
+mod pixel;
 
 use std::path::PathBuf;
 

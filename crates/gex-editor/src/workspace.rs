@@ -745,6 +745,8 @@ fn script_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, tab: 
         let cols = text.lines().map(|x| x.replace('\t', "    ").chars().count()).max().unwrap_or(0) as f32;
         let rows = text.lines().count().max(6) as f32 + 2.0;
         let size = Vec2::new((cols * 8.5 + 110.0).clamp(380.0, (view.width() - 24.0).max(380.0)), (rows * 17.5 + 78.0).clamp(200.0, (view.height() - 24.0).max(200.0)));
+        // The Sprite editor wants room for its canvas, whatever its file's text is like.
+        let size = if crate::pixel::is_pixel(&showing) { Vec2::new((view.width() - 24.0).clamp(380.0, 1000.0), (view.height() - 24.0).max(200.0)) } else { size };
         let k = (gi % 6) as f32 * 26.0;
         let win_id = egui::Id::new(("blueprint script", key));
         let new = ctx.memory(|m| m.area_rect(win_id)).is_none();

@@ -1412,6 +1412,20 @@ impl EditorState {
         Some(res)
     }
 
+    /// A new sprite (.pixel) in `dir`, opened in the Sprite editor.
+    pub fn new_pixel_file(&mut self, dir: &str) -> Option<String> {
+        let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
+        let res = crate::files::free_name(&self.project, dir, "new_sprite.pixel")?;
+        let path = self.project.res_to_path(&res)?;
+        if let Err(e) = std::fs::write(&path, crate::pixel::new_text(32, 32)) {
+            self.log(LogKind::Error, e.to_string());
+            return None;
+        }
+        self.open_script(&res, None);
+        self.file_undo.push(FileOp::Created(vec![res.clone()]));
+        Some(res)
+    }
+
     /// A new sound effect (.sfx) in `dir`, opened in the Sound maker.
     pub fn new_sound_file(&mut self, dir: &str) -> Option<String> {
         let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
@@ -1655,6 +1669,10 @@ impl EditorState {
             Ok(_) => {
                 s.saved = s.text.clone();
                 self.status = format!("saved {}", res);
+                if crate::pixel::is_pixel(res) {
+                    crate::pixel::write_sheet(self, res);
+                    return;
+                }
                 if gex_core::neo::is_script(&res) {
                     // A running game picks the change up at once.
                     if let Some(p) = &self.playing {

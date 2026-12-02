@@ -735,6 +735,11 @@ impl EditorApp {
         if typing {
             return;
         }
+        // Over the Sprite editor, undo, delete, copy and paste are its own.
+        let paste_key = ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::V));
+        if st.playing.is_none() && crate::pixel::take_keys(undo, redo, del, copy, cut, paste.is_some() || paste_key) {
+            return;
+        }
         if undo {
             st.undo();
         }

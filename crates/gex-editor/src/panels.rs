@@ -1353,6 +1353,10 @@ fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &gex_assets::
                     ui.close();
                 }
             }
+            if !e.is_dir && gex_assets::image_load::is_image(&e.name) && ui.button("Edit in Sprite editor").tip("Draws on it pixel by pixel, with layers and frames: a .pixel file beside it keeps them, and saving writes the picture").clicked() {
+                crate::pixel::edit_picture(st, &e.path);
+                ui.close();
+            }
             if e.name.ends_with(".jblueprint") && st.blueprint_res.as_deref() != Some(e.path.as_str()) && ui.button("Place in the current blueprint").tip("Adds an instance of this blueprint to the one being edited.").clicked() {
                 st.instance_blueprint(&e.path);
                 ui.close();
@@ -1404,7 +1408,7 @@ fn open_tip(name: &str) -> &'static str {
 }
 
 fn is_text_asset(name: &str) -> bool {
-    [".jlb", ".neo", ".sfx", ".txt", ".vmt", ".wgsl", ".json", ".md"].iter().any(|x| name.ends_with(x))
+    [".jlb", ".neo", ".sfx", ".pixel", ".txt", ".vmt", ".wgsl", ".json", ".md"].iter().any(|x| name.ends_with(x))
 }
 
 /// Opens a project file: a blueprint in its tab, a script or text in the script editor,
@@ -1511,6 +1515,9 @@ fn new_asset_menu(ui: &mut egui::Ui, st: &mut EditorState, dir: &str) {
         if ui.button(if neo { "New neoScript" } else { "New JLB script" }).tip(script_kind_tip(neo)).clicked() {
             made = st.new_script_file(dir, neo);
         }
+    }
+    if ui.button("New sprite (pixel art)").tip("A picture to draw pixel by pixel, with layers and animation frames (the Sprite editor). Saving it also writes a .png sheet for Sprite2D").clicked() {
+        made = st.new_pixel_file(dir);
     }
     if ui.button("New sound effect").tip("A retro sound made from a few numbers (the Sound maker): coins, lasers, jumps, explosions...").clicked() {
         made = st.new_sound_file(dir);

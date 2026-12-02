@@ -54,6 +54,23 @@ vframes and pivot), plays through its frames by itself (its `picture_speed` mult
 speed; 0 stops it) and is sized to one frame when the picture is put on it. DRAW_SPRITE uses
 them too.
 
+**Drawing sprites (the Sprite editor).** Right-click a folder in Assets → **New sprite (pixel
+art)**, or right-click a picture → **Edit in Sprite editor**. It opens in a tab with:
+- Tools: pencil (pixel-perfect lines), eraser, line, rectangle, ellipse, fill, color picker
+  (or Alt+click), select and move. Brush size and mirror drawing work with them.
+- A palette. Load any palette from lospec.com by its name.
+- Layers with opacity, and animation frames with onion skin and a Play preview.
+- Tags: name a run of frames as an animation (Shift+click frame numbers, then **+ Tag**).
+
+The source is a `.pixel` file. Saving it also writes the sprite sheet beside it (`hero.pixel` →
+`hero.png`, frames in rows) and that picture's sprite settings, so any Sprite2D can show it.
+**Use on Sprite2D** gives the selected Sprite2D the sheet, with the tags as its `animations`.
+**Sprite → Export animated GIF** saves a .gif for sharing.
+
+Keys: B pencil, E eraser, L line, U rectangle, O ellipse, G fill, I picker, M select, V move,
+H hand (or Space, or the middle button), X swaps colors, [ and ] change the brush size, comma
+and period step through frames, Enter plays, and Ctrl+Z, Ctrl+C, Ctrl+V and Delete work on it.
+
 **Persistent objects.** Tick **Persistent** in the Inspector (or set `persistent`) and the object
 comes along when the game moves to another blueprint (CHANGE_BLUEPRINT), with everything inside
 it, like GameMaker's persistent: its scripts keep their variables and its timers keep running;

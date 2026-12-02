@@ -2,6 +2,15 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.2:
+- Sprite editor: draw pixel art in GEX. Right-click a folder in Assets → New sprite (pixel art), or right-click a picture → Edit in Sprite editor.
+  - Tools: pencil (with pixel-perfect lines), eraser, line, rectangle, ellipse (outlined or filled), fill, color picker (or Alt+click), select, move and hand. Brush size, mirror drawing and a pixel grid work with them; the right button draws with a second color.
+  - Layers (show/hide, opacity, order, copy, merge down) and animation frames (add, copy, reorder) with onion skin and a Play preview.
+  - Tags name runs of frames as animations; Use on Sprite2D gives the selected Sprite2D the sheet with its tags as animations.
+  - A palette kept in the file; load any palette from lospec.com by its name.
+  - Canvas size, scale ×2/×3/×½, flips, copy/cut/paste of a selection, undo and redo, and export to an animated GIF or a single frame.
+  - The source is a .pixel file. Saving also writes the sprite sheet (.png) and its sprite settings, so it works anywhere a picture does.
+
 New in 0.8.1:
 - Achievements and score boards: Project settings → Online. Name your achievements and boards there, and they work in scripts at once: ACHIEVE("first_coin"), ACHIEVED, ACHIEVEMENTS, POST_SCORE("high_scores", score), BEST_SCORE, plus the events on_achievement(name) and on_online(service, what, ok, message). They're always kept on the player's computer.
   - Newgrounds (medals and scoreboards), Game Jolt (trophies and score tables) and Steam (achievements) get them too in Build and exported games: give each achievement its id there. ONLINE_LOGIN and ONLINE_USER sign players in and give their name; games played on Newgrounds' or Game Jolt's site are signed in already.
