@@ -137,13 +137,9 @@ pub struct Search {
     pub open: bool,
 }
 
-/// Find in files: a window over whatever is open (Ctrl+F; Escape closes).
+/// Find in files: a window over whatever is open (Ctrl+F; Escape in its box closes it).
 pub fn search_window(ctx: &egui::Context, st: &mut EditorState) {
     if !st.search.open {
-        return;
-    }
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        st.search.open = false;
         return;
     }
     let mut open = true;
@@ -162,6 +158,10 @@ pub fn search(ui: &mut egui::Ui, st: &mut EditorState) {
         let r = ui.add(egui::TextEdit::singleline(&mut st.search.query).hint_text("find in every script and blueprint…").desired_width(ui.available_width() - 120.0));
         if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             go = true;
+        }
+        // Escape in the search box closes it (not Escape anywhere: a script's Vim keys use it).
+        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            st.search.open = false;
         }
         if std::mem::take(&mut st.search.focus) {
             r.request_focus();

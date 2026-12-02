@@ -305,6 +305,12 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
             }
         }
         for r in std::mem::take(&mut st.open_requests) {
+            // Kept as a tab at the top: that tab shows.
+            let key = format!("{}{}", SCRIPT_TAB, r);
+            if let Some(i) = l.tabs.iter().position(|t| *t == key) {
+                l.active = i;
+                continue;
+            }
             let list = l.scripts.entry(tab.clone()).or_default();
             if !list.contains(&r) {
                 list.push(r.clone());

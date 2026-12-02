@@ -603,6 +603,13 @@ pub(crate) fn poll(st: &mut WorldState, dt: f64) -> Vec<Action> {
                 Err(_) => break,
             }
         }
+        // Connections that haven't said hello in 20 seconds (not a GEX game) are let go.
+        #[cfg(not(target_arch = "wasm32"))]
+        for (id, c) in n.peers.iter_mut() {
+            if *id == 0 && c.age() > std::time::Duration::from_secs(20) {
+                c.closed = true;
+            }
+        }
     }
     let mut inbox: Vec<(usize, Msg, Vec<u8>)> = Vec::new();
     for (i, (_, c)) in n.peers.iter_mut().enumerate() {

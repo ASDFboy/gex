@@ -199,8 +199,11 @@ enum Warm {
     Listed,
     Shader(String, wgpu::RenderPipeline),
 }
-/// Video memory 2D pictures may take before the ones not drawn for a while are let go.
-const PICTURE_BUDGET: u64 = 1024 << 20;
+/// Video memory 2D pictures may take before the ones not drawn for a while are let go (and
+/// most of which a game fills with its pictures as it starts). Phones and browsers get a
+/// quarter: they share far less memory with everything else, and a phone stops an app that
+/// takes too much.
+const PICTURE_BUDGET: u64 = if cfg!(any(target_os = "android", target_os = "ios", target_arch = "wasm32")) { 256 << 20 } else { 1024 << 20 };
 
 struct Target {
     color: wgpu::Texture,

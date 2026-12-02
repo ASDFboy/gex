@@ -1436,6 +1436,8 @@ impl eframe::App for EditorApp {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), theme::window_buttons);
             });
             self.launcher(ui);
+            // No tabs at the top here: windows kept there in a project are windows again.
+            crate::docks::set_main(Vec::new(), egui::Rect::NOTHING);
             self.windows(&ctx);
             return;
         }

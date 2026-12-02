@@ -644,7 +644,22 @@ impl EditorState {
     /// Rebuilds the open blueprints instance_users described, from the file as it is now.
     fn rebuild_users(&mut self, users: Vec<(Option<usize>, String)>) {
         for (which, text) in users {
-            let Ok(tree) = blueprint::load(&text, &|p: &str| self.project.read_text(p)) else { continue };
+            let Ok(mut tree) = blueprint::load(&text, &|p: &str| self.project.read_text(p)) else { continue };
+            // Objects keep who they are (Work together tells objects apart by uid; a rebuilt
+            // tree would give renamed or new ones other uids, as if they'd been deleted and
+            // made again).
+            {
+                let old = match which {
+                    None => &self.tree,
+                    Some(i) => &self.docs[i].tree,
+                };
+                let by_path: HashMap<String, u64> = old.walk().into_iter().map(|id| (old.path_of(id), old.objects[id].uid)).collect();
+                for id in tree.walk() {
+                    if let Some(u) = by_path.get(&tree.path_of(id)) {
+                        tree.objects[id].uid = *u;
+                    }
+                }
+            }
             match which {
                 None => {
                     // The selection by path, so it survives the rebuild.

@@ -481,6 +481,10 @@ mod tests {
             st.save_all();
             let top = if edited_last { st.tree.clone() } else { st.docs.iter().find(|d| d.blueprint_res.as_deref() == Some("res://blueprints/top.jblueprint")).unwrap().tree.clone() };
             assert_eq!(tileset(&top), new, "the open tab shows the instanced blueprint as it is now");
+            // (Objects keep their uids, which Work together tells them apart by.)
+            let uids = |t: &gex_core::BlueprintTree| { let mut v: Vec<u64> = t.objects.iter().map(|(_, o)| o.uid).collect(); v.sort(); v };
+            let before = if edited_last { st.undo.last().cloned() } else { st.docs.iter().find(|d| d.blueprint_res.as_deref() == Some("res://blueprints/top.jblueprint")).and_then(|d| d.undo.last().cloned()) };
+            assert_eq!(uids(&before.unwrap()), uids(&top));
             st.open_blueprint("res://blueprints/top.jblueprint");
             st.save_all();
             let text = std::fs::read_to_string(dir.join("blueprints/top.jblueprint")).unwrap();

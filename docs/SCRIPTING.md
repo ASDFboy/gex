@@ -277,7 +277,7 @@ path or id) or a surface, to draw into it instead: what's drawn into a canvas st
 
 Pictures load in the background: one that isn't ready yet is left out for a moment instead of
 the game stopping while it loads. When a game starts, every picture in the project starts
-loading in the background (as many as fit in about 768 MB of video memory), and its sprite
+loading in the background (as many as fit in about 768 MB of video memory; 192 MB on phones and in browsers), and its sprite
 shaders are built, so menus and things shown later appear at once without a pause. Pictures
 placed in a blueprint, and what's on screen, go first; `PRELOAD` puts others ahead of the rest
 (useful for pictures from mounts, or games too big to fit).

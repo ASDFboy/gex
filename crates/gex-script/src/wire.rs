@@ -36,6 +36,8 @@ pub struct Conn {
     mode: Mode,
     /// Messages queued before it's known whether this is a browser.
     held: Vec<(u8, Vec<u8>)>,
+    /// When it was made.
+    born: std::time::Instant,
 }
 
 /// How the bytes travel: as they are (GEX to GEX), or in WebSocket frames (a game in a browser,
@@ -63,7 +65,12 @@ impl Conn {
     fn with_mode(stream: TcpStream, mode: Mode) -> std::io::Result<Conn> {
         stream.set_nonblocking(true)?;
         let _ = stream.set_nodelay(true);
-        Ok(Conn { stream, raw: Vec::new(), inbuf: Vec::new(), in_pos: 0, out: Vec::new(), out_pos: 0, closed: false, mode, held: Vec::new() })
+        Ok(Conn { stream, raw: Vec::new(), inbuf: Vec::new(), in_pos: 0, out: Vec::new(), out_pos: 0, closed: false, mode, held: Vec::new(), born: std::time::Instant::now() })
+    }
+
+    /// How long ago it was made.
+    pub fn age(&self) -> std::time::Duration {
+        self.born.elapsed()
     }
 
     pub fn peer(&self) -> String {

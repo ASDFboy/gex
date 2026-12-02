@@ -2,8 +2,17 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.7.6:
+- Android games come straight back when Android restarts them (it does that for some changes no app can opt out of, such as the game having just been installed or updated): 0.7.5 ended the game there instead of freezing, but didn't bring it back. Re-export Android games to get this.
+- Phones and browsers fill at most a quarter of the memory with a game's pictures as it starts (192 MB instead of 768 MB), so a game with a lot of art isn't stopped by the phone for taking too much.
+- Saving a blueprint that's open in other tabs keeps their objects the same objects for Work together (they used to look deleted and made again to everyone else).
+- A window kept as a tab at the top (GEX settings, say) is a window again on the start screen after the project closes (it used to stay hidden there).
+- Escape closes Find in files only from its search box (typing Escape in a script with Vim keys closed it).
+- Opening a script that's kept as a tab at the top shows that tab (instead of opening it a second time over the blueprint).
+- Multiplayer hosts let go of connections that don't say hello within 20 seconds.
+
 New in 0.7.5:
-- Android games no longer freeze ("isn't responding") when Android restarts their screen: a change to the phone's settings (font size, language, the carrier's code loading after a restart...) made Android restart the game's activity and wait for it, which it never answered. Games now handle every such change themselves (re-export them to get this), and if Android does close the activity, the game ends cleanly and starts again when it's opened.
+- Android games no longer freeze ("isn't responding") when Android restarts their screen: a change to the phone's settings (font size, language, the carrier's code loading after a restart...) made Android restart the game's activity and wait for it, which it never answered. Games now handle every such change themselves (re-export them to get this), and if Android does close the activity, the game ends cleanly.
 - Scripts' tabs move the same way: drag one onto another script window's tabs to keep them together, out to give it a window of its own, or onto the tabs at the top of GEX to have it fill the whole area (and down from there to put it back over the blueprint).
 
 New in 0.7.4:
