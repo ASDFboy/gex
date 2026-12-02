@@ -746,6 +746,45 @@ impl EditorState {
 
     // ---------- undo ----------
 
+}
+
+/// Whether a blueprint is a 3D one: its top object is (or, for a top object that's neither,
+/// it has 3D things in it).
+pub fn blueprint_is_3d(tree: &BlueprintTree) -> bool {
+    let Some(root) = tree.root else { return false };
+    let k = tree.objects[root].kind;
+    k.is_3d() || (!k.is_2d() && !k.is_ui() && tree.walk().iter().any(|id| tree.objects[*id].kind.is_3d()))
+}
+
+impl EditorState {
+    /// Makes the open blueprint a 3D one or a 2D one: its top object becomes an Object3D or an
+    /// Object2D (what's in it stays as it is). Undoable.
+    pub fn set_blueprint_3d(&mut self, three: bool) {
+        if self.playing.is_some() {
+            return;
+        }
+        let Some(root) = self.tree.root else { return };
+        if blueprint_is_3d(&self.tree) == three {
+            self.mode_3d = three;
+            return;
+        }
+        self.will_change("2d3d");
+        use gex_core::object::ObjectKind;
+        let kind = if three { ObjectKind::Object3D } else { ObjectKind::Object2D };
+        let n = &mut self.tree.objects[root];
+        let old = n.kind;
+        n.kind = kind;
+        // Properties the old kind had and the new one doesn't go.
+        let keep: HashSet<&str> = kind.default_props().into_iter().map(|(k, _)| k).collect();
+        let had: HashSet<&str> = old.default_props().into_iter().map(|(k, _)| k).collect();
+        n.props.retain(|k, _| keep.contains(k.as_str()) || !had.contains(k.as_str()));
+        self.mode_3d = three;
+        self.cam_fitted = false;
+        self.status = format!("{} is a {} blueprint", self.blueprint_res.as_deref().unwrap_or("this"), if three { "3D" } else { "2D" });
+    }
+}
+
+impl EditorState {
     /// Call before changing the tree. Changes to the same thing within a second share one
     /// undo step (so dragging a value is one step).
     pub fn will_change(&mut self, what: &str) {
@@ -859,12 +898,8 @@ impl EditorState {
         }
         let slug: String = n.name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
         let slug = if slug.trim_matches('_').is_empty() { "branch".to_string() } else { slug };
-        let mut res = format!("res://blueprints/{}.jblueprint", slug);
-        let mut k = 2;
-        while self.project.res_to_path(&res).is_some_and(|p| p.exists()) {
-            res = format!("res://blueprints/{}_{}.jblueprint", slug, k);
-            k += 1;
-        }
+        // (A name no other blueprint has.)
+        let res = crate::files::free_name(&self.project, "res://blueprints", &format!("{}.jblueprint", slug))?;
         // The branch on its own, with its root at the origin.
         let mut sub = BlueprintTree::new();
         let root = sub.copy_subtree(&self.tree, id, None);

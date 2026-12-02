@@ -97,6 +97,17 @@ pub fn menu<R>(ui: &mut egui::Ui, label: impl Into<egui::WidgetText>, add: impl 
     r
 }
 
+/// `menu`, staying open while things in it are clicked (folders that open and close) until
+/// something in it closes it (`ui.close()`) or there's a click outside.
+pub fn menu_stays_open<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::Response {
+    let cfg = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let (mut r, _) = egui::containers::menu::MenuButton::new(label).config(cfg).ui(ui, add);
+    if let Some(t) = MENUS.iter().find(|m| m.0 == label).map(|m| m.1) {
+        r = r.named(label, t);
+    }
+    r
+}
+
 /// True on the frame the documentation button was clicked (middle, or mouse 4).
 pub fn clicked(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.pointer.button_clicked(egui::PointerButton::Middle) || i.pointer.button_clicked(egui::PointerButton::Extra1))

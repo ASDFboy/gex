@@ -293,6 +293,21 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
         }
     }
     let moved = theme::tab_reorder(ui, "top", &rects, started);
+    // A blueprint dragged here from Assets opens in a tab of its own.
+    // (The strip scrolls sideways: the part of it that shows.)
+    let strip = ui.max_rect().union(ui.min_rect()).intersect(ui.clip_rect());
+    if let Some(res) = crate::panels::blueprint_drop(ui, strip) {
+        if st.playing.is_some() {
+            st.status = "stop the game to open another blueprint".into();
+        } else {
+            st.open_blueprint(&res);
+            if let Some(r) = st.blueprint_res.clone() {
+                l.open_blueprint_tab(&r);
+            }
+            l.last_blueprint = st.blueprint_res.clone();
+            return;
+        }
+    }
     // Who's on which tab (working together): on top of the tabs, the showing one too.
     for (r, rect) in l.tabs.iter().zip(&rects) {
         crate::collab::tab_marks(ui, st, r, *rect);
@@ -387,7 +402,7 @@ fn blueprint_tab(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, res: &
         l.last_blueprint = st.blueprint_res.clone();
     }
     let glass = egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(6.0);
-    egui::Panel::left("blueprint tab side").resizable(true).default_size(290.0).frame(glass).show(ui, |ui| {
+    let side = egui::Panel::left("blueprint tab side").resizable(true).default_size(290.0).frame(glass).show(ui, |ui| {
         // (Kept from covering the object list when the column gets shorter, as when the
         // console opens.)
         let room = ui.available_height();
@@ -406,6 +421,8 @@ fn blueprint_tab(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, res: &
         theme::title(ui, "Blueprint");
         panels::hierarchy(ui, st);
     });
+    // Messages (bottom left) take the width of this column.
+    crate::app::status_column(ui.ctx(), side.response.rect);
     egui::CentralPanel::default().frame(glass).show(ui, |ui| viewport::viewport(ui, st, rs, viewport_tex)).response.rect
 }
 

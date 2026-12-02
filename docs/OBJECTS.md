@@ -188,11 +188,17 @@ things touch only when each is in the other's mask. Some uses:
 ## Blueprints inside blueprints
 
 Save any branch as its own `.jblueprint` (right-click → **Save branch as blueprint**), then drop that file
-into other blueprints as many times as you like (drag it from the Assets panel into the blueprint view,
-or **Instance into blueprint** in its preview): every copy follows the original file. Objects inside a
+into other blueprints as many times as you like (drag it from the Assets panel into the blueprint view
+or the Hierarchy, pick it under **+ Instance**, or right-click it → **Place in the current blueprint**):
+every copy follows the original file. Blueprints go by their names, so no two can share one, even
+in different folders. Dragging a blueprint onto the tabs at the top opens it in a tab of its own. Objects inside a
 copy show greyed in the Hierarchy; select one and change it in the Inspector to change that copy
 only (only the differences are saved). Right-click a copy → **Open its blueprint** to change them all,
-or **Make local** to cut it loose from the file. `SPAWN("res://blueprints/enemy.jblueprint", x, y)` adds one while the game runs.
+or **Make local** to cut it loose from the file. `SPAWN("res://blueprints/enemy.jblueprint", x, y)` adds one while the game runs (right-click any
+file in Assets → **Copy path** for the path to put in a script).
+
+The **2D/3D** switch above the view makes the open blueprint a 2D or a 3D one (its root becomes an
+Object2D or Object3D; undo turns it back).
 
 ## File formats
 

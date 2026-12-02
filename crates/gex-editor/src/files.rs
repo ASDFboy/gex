@@ -49,13 +49,33 @@ pub fn new_folder(p: &Project, dir: &str, name: &str) -> Result<String, String> 
     Ok(res)
 }
 
-/// A file in `dir` called `name`, or `name 2`, `name 3`... if that's taken.
+/// A file in `dir` called `name`, or `name_2`, `name_3`... if that's taken. A blueprint's
+/// name is kept free in the whole project (blueprints go by their names, with no folder).
 pub fn free_name(p: &Project, dir: &str, name: &str) -> Option<String> {
     let (stem, ext) = match name.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{}", e)),
         _ => (name.to_string(), String::new()),
     };
-    (1..10000).map(|i| if i == 1 { join_res(dir, name) } else { join_res(dir, &format!("{}_{}{}", stem, i, ext)) }).find(|r| p.res_to_path(r).is_some_and(|x| !x.exists()))
+    let blueprints = if ext == ".jblueprint" { blueprint_names(p) } else { Vec::new() };
+    (1..10000)
+        .map(|i| if i == 1 { join_res(dir, name) } else { join_res(dir, &format!("{}_{}{}", stem, i, ext)) })
+        .find(|r| p.res_to_path(r).is_some_and(|x| !x.exists()) && !blueprints.iter().any(|(n, _)| n.eq_ignore_ascii_case(blueprint_name(r))))
+}
+
+/// A blueprint's name: its file's, without the folder or ".jblueprint".
+pub fn blueprint_name(res: &str) -> &str {
+    let file = res.rsplit('/').next().unwrap_or(res);
+    file.strip_suffix(".jblueprint").unwrap_or(file)
+}
+
+/// Every blueprint in the project: (name, res:// path).
+pub fn blueprint_names(p: &Project) -> Vec<(String, String)> {
+    blueprint_files(p).into_iter().filter_map(|f| p.path_to_res(&f)).map(|r| (blueprint_name(&r).to_string(), r)).collect()
+}
+
+/// Another blueprint already called `name` (no two blueprints share a name): its path.
+pub fn blueprint_name_taken(p: &Project, name: &str, except: &str) -> Option<String> {
+    blueprint_names(p).into_iter().find(|(n, r)| n.eq_ignore_ascii_case(name) && r != except).map(|(_, r)| r)
 }
 
 /// Copies files (and folders) from anywhere on disk into a project folder. Gives the new paths.
@@ -136,6 +156,11 @@ pub fn rename(p: &Project, old: &str, new_name: &str) -> Result<(String, Vec<Str
     if to.exists() {
         return Err(format!("{} already exists", new));
     }
+    if new.ends_with(".jblueprint") {
+        if let Some(other) = blueprint_name_taken(p, blueprint_name(&new), old) {
+            return Err(format!("there's already a blueprint called {} ({}): blueprints need names of their own", blueprint_name(&new), other));
+        }
+    }
     std::fs::rename(&from, &to).map_err(|e| e.to_string())?;
     let mut files = Vec::new();
     text_files(&p.dir, &mut files);
@@ -185,6 +210,19 @@ pub fn trash(p: &Project, res: &str) -> Result<PathBuf, String> {
 }
 
 /// Opens a folder in the system's file manager.
+/// Opens a file in the program this computer opens it with.
+pub fn open_with_system(path: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("cmd").args(["/C", "start", ""]).arg(path).creation_flags(0x0800_0000).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(path).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+}
+
 pub fn reveal(path: &Path) {
     let dir = if path.is_dir() { path.to_path_buf() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() };
     #[cfg(windows)]
@@ -208,6 +246,21 @@ mod tests {
         let t = r#"Res("res://art/hero.png") Res("res://artwork/x.png")"#;
         assert_eq!(replace_ref(t, "res://art", "res://gfx").unwrap(), r#"Res("res://gfx/hero.png") Res("res://artwork/x.png")"#);
         assert!(replace_ref("nothing here", "res://a", "res://b").is_none());
+    }
+
+    #[test]
+    fn blueprint_names_are_unique() {
+        let dir = std::env::temp_dir().join(format!("gex-bp-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let p = crate::templates::create_demo(&dir).unwrap();
+        std::fs::create_dir_all(dir.join("blueprints/enemies")).unwrap();
+        // Another folder doesn't make the name free.
+        assert!(rename(&p, "res://blueprints/coin.jblueprint", "menu.jblueprint").is_err());
+        assert!(rename(&p, "res://blueprints/coin.jblueprint", "res://blueprints/enemies/MENU.jblueprint").unwrap_err().contains("already a blueprint called MENU"));
+        assert_eq!(free_name(&p, "res://blueprints/enemies", "coin.jblueprint").as_deref(), Some("res://blueprints/enemies/coin_2.jblueprint"));
+        // Moving a blueprint keeps its own name.
+        assert!(rename(&p, "res://blueprints/coin.jblueprint", "res://blueprints/enemies/coin.jblueprint").is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

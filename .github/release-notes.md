@@ -2,6 +2,14 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.7.1:
+- + Instance lists only blueprints, by name and icon, in folders that open and close like Assets.
+- Drag a blueprint from Assets onto the Hierarchy to place it in the open blueprint, or onto the tabs at the top to open it in a tab of its own.
+- No two blueprints can share a name (even in different folders): renaming to a name that's taken says which blueprint has it, and new ones get a free name.
+- The 2D/3D switch makes the blueprint a 2D or a 3D one (it used to jump back to 2D). Undo turns it back.
+- Right-click anything in Assets (Built-in and linked folders too): Open, and Copy path for using it in scripts.
+- Messages at the bottom of the left column are as wide as the column.
+
 New in 0.7.0:
 - Fonts look the same everywhere: a font a game asks for by name (font: "Times New Roman") is copied into the exported game from the computer exporting it, and used on every system, phone and browser. Export lists them: check each one's license lets you share it (fonts that come with Windows or macOS usually don't; free fonts do). Game text and interface text load fonts the same way.
 - Every export comes as an installer or a portable copy (File → Export game → As):

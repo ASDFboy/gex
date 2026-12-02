@@ -792,10 +792,20 @@ impl EditorApp {
             if let Some(c) = msg.chars().next() {
                 msg.replace_range(..c.len_utf8(), &c.to_uppercase().to_string());
             }
-            egui::Area::new(id).anchor(egui::Align2::LEFT_BOTTOM, [10.0, -10.0]).order(egui::Order::Foreground).interactable(false).show(&ctx, |ui| {
+            // As wide as the column on the left (the blueprint's objects and properties) when
+            // there is one, else a comfortable width; long messages wrap within it.
+            let column: Option<(u64, egui::Rect)> = ctx.data(|d| d.get_temp(egui::Id::new(STATUS_COLUMN)));
+            let frame_nr = ctx.cumulative_frame_nr();
+            let (left, width) = match column.filter(|(f, _)| frame_nr.saturating_sub(*f) <= 1) {
+                Some((_, r)) => (r.left() + 10.0, (r.width() - 20.0).max(160.0)),
+                None => (10.0, 420.0f32.min(ctx.content_rect().width() - 20.0)),
+            };
+            egui::Area::new(id).anchor(egui::Align2::LEFT_BOTTOM, [left, -10.0]).order(egui::Order::Foreground).interactable(false).show(&ctx, |ui| {
                 ui.set_opacity(fade);
                 egui::Frame::new().fill(egui::Color32::from_rgb(0x26, 0x26, 0x26)).stroke(theme::glass_edge()).inner_margin(egui::Margin::symmetric(10, 5)).show(ui, |ui| {
-                    ui.label(RichText::new(msg).color(theme::TEXT));
+                    // (Minus the frame's margins.)
+                    ui.set_width(width - 20.0);
+                    ui.add(egui::Label::new(RichText::new(msg).color(theme::TEXT)).wrap());
                 });
             });
             ctx.request_repaint_after(std::time::Duration::from_millis(if age > 3.3 { 16 } else { 300 }));
@@ -1204,6 +1214,14 @@ impl EditorApp {
             ctx.data_mut(|d| d.remove::<Done>(mem.with("result")));
         }
     }
+}
+
+const STATUS_COLUMN: &str = "status column";
+
+/// Where messages show: over this column (its width), this frame.
+pub fn status_column(ctx: &egui::Context, rect: egui::Rect) {
+    let f = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(STATUS_COLUMN), (f, rect)));
 }
 
 fn run_command(st: &mut EditorState, c: &str, ws: &mut crate::workspace::Layout) {

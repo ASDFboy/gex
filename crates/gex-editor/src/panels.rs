@@ -126,17 +126,9 @@ pub fn hierarchy(ui: &mut egui::Ui, st: &mut EditorState) {
     ui.horizontal(|ui| {
         ui.add_enabled_ui(!playing, |ui| {
             crate::docs::menu(ui, "+ Object", |ui| add_object_menu(ui, st));
-            crate::docs::menu(ui, "+ Instance", |ui| { crate::theme::fade_in(ui);
-                let blueprints = list_files(st, "res://", "jblueprint");
-                if blueprints.is_empty() {
-                    ui.label("no .jblueprint files yet");
-                }
-                for s in blueprints {
-                    if ui.button(&s).clicked() {
-                        st.instance_blueprint(&s);
-                        ui.close();
-                    }
-                }
+            crate::docs::menu_stays_open(ui, "+ Instance", |ui| {
+                crate::theme::fade_in(ui);
+                instance_menu(ui, st);
             });
         });
         if playing {
@@ -145,6 +137,13 @@ pub fn hierarchy(ui: &mut egui::Ui, st: &mut EditorState) {
     });
     ui.separator();
     let tree = st.view_tree().clone();
+    // A blueprint dragged here from Assets is placed in this one.
+    let area = ui.available_rect_before_wrap();
+    if !playing {
+        if let Some(res) = blueprint_drop(ui, area) {
+            st.instance_blueprint(&res);
+        }
+    }
     let Some(root) = tree.root else {
         ui.label("empty blueprint");
         return;
@@ -1187,30 +1186,95 @@ pub fn list_files(st: &EditorState, dir: &str, ext: &str) -> Vec<String> {
     out
 }
 
+/// The + Instance menu: the project's blueprints by name, in their folders (which open and
+/// close as in Assets); the one being edited isn't there (a blueprint can't hold itself).
+fn instance_menu(ui: &mut egui::Ui, st: &mut EditorState) {
+    let files = project_files(ui, st);
+    let open = st.blueprint_res.clone();
+    let blueprints: Vec<&str> = files.iter().filter(|(p, d)| !d && p.ends_with(".jblueprint") && Some(p) != open.as_ref()).map(|(p, _)| p.as_str()).collect();
+    if blueprints.is_empty() {
+        ui.label(RichText::new("No other blueprints yet").color(theme::TEXT_DIM));
+        return;
+    }
+    // Folders with a blueprint somewhere in them.
+    let dirs: Vec<&str> = files.iter().filter(|(p, d)| *d && blueprints.iter().any(|b| b.starts_with(&format!("{}/", p)))).map(|(p, _)| p.as_str()).collect();
+    ui.set_min_width(180.0);
+    egui::ScrollArea::vertical().max_height(420.0).min_scrolled_height(420.0).show(ui, |ui| instance_level(ui, st, "res://", &dirs, &blueprints));
+}
+
+fn instance_level(ui: &mut egui::Ui, st: &mut EditorState, dir: &str, dirs: &[&str], blueprints: &[&str]) {
+    for d in dirs.iter().filter(|d| parent_dir(d) == dir) {
+        let name = d.rsplit('/').next().unwrap_or(d);
+        let id = egui::Id::new(("instance menu folder", *d));
+        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+        let r = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
+                crate::icons::row(ui, st, &crate::icons::Icon::Silk("folder".into()), RichText::new(name), false)
+            })
+            .inner;
+        if r.clicked() {
+            state.toggle(ui);
+        }
+        state.show_body_indented(&r, ui, |ui| instance_level(ui, st, d, dirs, blueprints));
+    }
+    for b in blueprints.iter().filter(|b| parent_dir(b) == dir) {
+        let r = crate::icons::row(ui, st, &crate::icons::blueprint(st, b), RichText::new(crate::files::blueprint_name(b)), false).tip(*b);
+        if r.clicked() {
+            st.instance_blueprint(b);
+            // (The menu, not the folder it's in.)
+            ui.close_kind(egui::UiKind::Menu);
+        }
+    }
+}
+
+/// A blueprint dragged from Assets and let go over `rect` (shown while it's over it): its path.
+pub fn blueprint_drop(ui: &egui::Ui, rect: egui::Rect) -> Option<String> {
+    let p = egui::DragAndDrop::payload::<AssetPath>(ui.ctx()).filter(|p| p.0.starts_with("res://") && p.0.ends_with(".jblueprint"))?;
+    let over = ui.input(|i| i.pointer.latest_pos()).is_some_and(|at| rect.contains(at));
+    if !over {
+        return None;
+    }
+    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.5, theme::ACCENT), egui::StrokeKind::Inside);
+    if ui.input(|i| i.pointer.any_released()) {
+        egui::DragAndDrop::clear_payload(ui.ctx());
+        return Some(p.0.clone());
+    }
+    None
+}
+
 // ---------------------------------------------------------------- assets
 
 /// Right-click menu for a file or folder in the Assets panel.
 fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &gex_assets::vfs::Entry, in_project: bool) {
-    if st.playing.is_some() {
+    // Everything has one: at least its path to copy (for scripts), also while playing.
+    let playing = st.playing.is_some();
+    if !in_project || playing {
+        r.context_menu(|ui| {
+            crate::theme::fade_in(ui);
+            copy_path_button(ui, &e.path);
+            if !playing && e.path.starts_with("gex://") && !e.is_dir && ui.button("Copy into project").tip("makes a copy in res://assets/placeholders you can change").clicked() {
+                st.copy_builtin(&e.path);
+                ui.close();
+            }
+        });
         return;
     }
-    if in_project {
+    {
         r.context_menu(|ui| { crate::theme::fade_in(ui);
-            if e.name.ends_with(".jblueprint") {
-                if ui.button("Open").tip("Opens the blueprint in a tab of its own").clicked() {
-                    st.open_blueprint(&e.path);
+            if !e.is_dir {
+                if ui.button("Open").tip(open_tip(&e.name)).clicked() {
+                    open_asset(st, &e.path);
                     ui.close();
                 }
-                if ui.button("Open in its own tab").tip("The blueprint view, to place and arrange things in it").clicked() {
-                    st.open_blueprint(&e.path);
-                    ui.close();
-                }
-                if st.blueprint_res.as_deref() != Some(e.path.as_str()) && ui.button("Place in the current blueprint").tip("Adds an instance of this blueprint to the one being edited.").clicked() {
-                    st.instance_blueprint(&e.path);
-                    ui.close();
-                }
-                ui.separator();
             }
+            if e.name.ends_with(".jblueprint") && st.blueprint_res.as_deref() != Some(e.path.as_str()) && ui.button("Place in the current blueprint").tip("Adds an instance of this blueprint to the one being edited.").clicked() {
+                st.instance_blueprint(&e.path);
+                ui.close();
+            }
+            copy_path_button(ui, &e.path);
+            ui.separator();
             if e.is_dir {
                 new_asset_menu(ui, st, &e.path);
                 ui.separator();
@@ -1234,13 +1298,41 @@ fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &gex_assets::
                 ui.close();
             }
         });
-    } else if e.path.starts_with("gex://") && !e.is_dir {
-        r.context_menu(|ui| { crate::theme::fade_in(ui);
-            if ui.button("Copy into project").tip("makes a copy in res://assets/placeholders you can change").clicked() {
-                st.copy_builtin(&e.path);
-                ui.close();
-            }
-        });
+    }
+}
+
+/// "Copy path": puts the file's path (res://..., gex://...) on the clipboard, to use in scripts.
+fn copy_path_button(ui: &mut egui::Ui, path: &str) {
+    if ui.button("Copy path").tip(format!("Copies {} to use in scripts, like SPAWN(\"{}\", x, y)", path, path)).clicked() {
+        ui.ctx().copy_text(path.to_string());
+        ui.close();
+    }
+}
+
+fn open_tip(name: &str) -> &'static str {
+    if name.ends_with(".jblueprint") {
+        "Opens the blueprint in a tab of its own"
+    } else if is_text_asset(name) {
+        "Opens it in the script editor"
+    } else {
+        "Opens it in the program this computer opens it with"
+    }
+}
+
+fn is_text_asset(name: &str) -> bool {
+    [".jlb", ".txt", ".vmt", ".wgsl", ".json", ".md"].iter().any(|x| name.ends_with(x))
+}
+
+/// Opens a project file: a blueprint in its tab, a script or text in the script editor,
+/// anything else in the program the computer opens it with.
+fn open_asset(st: &mut EditorState, path: &str) {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if name.ends_with(".jblueprint") {
+        st.open_blueprint(path);
+    } else if is_text_asset(name) {
+        st.open_script(path, None);
+    } else if let Some(p) = st.project.res_to_path(path) {
+        crate::files::open_with_system(&p);
     }
 }
 
@@ -1398,12 +1490,8 @@ fn asset_interact(ui: &egui::Ui, st: &mut EditorState, r: &egui::Response, path:
         }
     }
     asset_context_menu(r, st, &gex_assets::vfs::Entry { name: name.to_string(), path: path.to_string(), is_dir: false }, in_project);
-    if r.double_clicked() && in_project && st.playing.is_none() {
-        if name.ends_with(".jblueprint") {
-            st.open_blueprint(path);
-        } else if [".jlb", ".txt", ".vmt", ".wgsl", ".json", ".md"].iter().any(|x| name.ends_with(x)) {
-            st.open_script(path, None);
-        }
+    if r.double_clicked() && in_project && st.playing.is_none() && (name.ends_with(".jblueprint") || is_text_asset(name)) {
+        open_asset(st, path);
     }
 }
 
@@ -1473,8 +1561,8 @@ fn asset_dir_row(ui: &mut egui::Ui, st: &mut EditorState, path: &str, name: &str
     if in_project {
         r.dnd_set_drag_payload(AssetPath(path.to_string()));
         take_asset_drop(ui, st, &r, path);
-        asset_context_menu(&r, st, &gex_assets::vfs::Entry { name: name.to_string(), path: path.to_string(), is_dir: true }, true);
     }
+    asset_context_menu(&r, st, &gex_assets::vfs::Entry { name: name.to_string(), path: path.to_string(), is_dir: true }, in_project);
     state.show_body_indented(&r, ui, |ui| match files {
         Some(f) => asset_level(ui, st, f, path),
         None => asset_folder(ui, st, path),

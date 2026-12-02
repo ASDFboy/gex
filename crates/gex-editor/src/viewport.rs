@@ -229,25 +229,30 @@ struct Drag {
 pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::RenderState>, textures: &mut Option<egui::TextureId>) {
     let playing = st.playing.is_some();
     crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:blueprint_view");
-    // A blueprint with only 2D things in it has nothing to see in 3D.
-    let flat_only = {
-        let t = st.view_tree();
-        let (mut two, mut three) = (false, false);
-        for (_, n) in t.objects.iter() {
-            two |= n.kind.is_2d() || n.kind.is_ui();
-            three |= n.kind.is_3d();
-        }
-        two && !three
-    };
-    if flat_only && st.mode_3d && !playing {
-        st.mode_3d = false;
+    // The view is the blueprint's: a 2D blueprint shows in 2D, a 3D one in 3D (while
+    // playing, the switch only changes the view).
+    if !playing {
+        st.mode_3d = crate::state::blueprint_is_3d(&st.tree);
     }
     ui.horizontal(|ui| {
         let mut three = st.mode_3d;
-        let tip = if flat_only { "This blueprint has only 2D things in it (add a 3D object to see it in 3D)" } else { "Switches the view between 2D (sprites, menus) and 3D" };
-        let r = crate::theme::switch(ui, &mut three, "2D", "3D", !flat_only).tip(tip);
+        // A menu blueprint (its top object a plain Object or a menu item) draws over the game,
+        // flat: it has no 3D to switch to.
+        let menu = st.tree.root.map(|r| st.tree.objects[r].kind).is_some_and(|k| !k.is_2d() && !k.is_3d());
+        let tip = if playing {
+            "Switches the view between 2D and 3D"
+        } else if menu {
+            "A menu blueprint (its top object is an Object, not an Object2D or Object3D) draws flat over the game"
+        } else {
+            "Makes this a 2D blueprint or a 3D one: its top object becomes an Object2D or an Object3D (what's in it stays). Undo puts it back."
+        };
+        let r = crate::theme::switch(ui, &mut three, "2D", "3D", playing || !menu).tip(tip);
         if r.changed() {
-            st.mode_3d = three;
+            if playing {
+                st.mode_3d = three;
+            } else {
+                st.set_blueprint_3d(three);
+            }
         }
         crate::docs::mark(ui, r.rect, "ui:2d3d");
         // While playing, the editing tools don't do anything: they step aside.
@@ -747,6 +752,10 @@ fn drop_asset(st: &mut EditorState, path: &str, at: Vec3) {
             n.props.insert("collision".into(), Variant::Bool(true));
         }
         let id = st.tree.add(st.tree.root, n);
+        // A model makes a 2D blueprint a 3D one (it would be out of sight).
+        if !crate::state::blueprint_is_3d(&st.tree) {
+            st.set_blueprint_3d(true);
+        }
         place(st, id);
         st.selected = Some(id);
         st.mode_3d = true;
