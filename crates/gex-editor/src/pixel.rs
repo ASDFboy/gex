@@ -291,6 +291,67 @@ impl Doc {
         self.h = h;
     }
 
+    /// The whole sprite turned a quarter: clockwise, or the other way.
+    pub fn rotate(&mut self, clockwise: bool) {
+        let (w, h) = (self.w, self.h);
+        for row in &mut self.cels {
+            for px in row.iter_mut() {
+                let mut out = vec![0; px.len()];
+                for y in 0..h {
+                    for x in 0..w {
+                        let (nx, ny) = if clockwise { (h - 1 - y, x) } else { (y, w - 1 - x) };
+                        let s = ((y * w + x) * 4) as usize;
+                        let d = ((ny * h + nx) * 4) as usize;
+                        out[d..d + 4].copy_from_slice(&px[s..s + 4]);
+                    }
+                }
+                *px = out;
+            }
+        }
+        self.w = h;
+        self.h = w;
+    }
+
+    /// A one-pixel outline in `c` around what's drawn on layer `l`, in every frame.
+    pub fn outline(&mut self, l: usize, c: [u8; 4], corners: bool) {
+        let (w, h) = (self.w as i32, self.h as i32);
+        for row in &mut self.cels {
+            let px = &row[l];
+            let solid = |x: i32, y: i32| x >= 0 && y >= 0 && x < w && y < h && px[((y * w + x) * 4 + 3) as usize] > 0;
+            let mut add = Vec::new();
+            for y in 0..h {
+                for x in 0..w {
+                    if solid(x, y) {
+                        continue;
+                    }
+                    let side = solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1);
+                    let corner = corners && (solid(x - 1, y - 1) || solid(x + 1, y - 1) || solid(x - 1, y + 1) || solid(x + 1, y + 1));
+                    if side || corner {
+                        add.push(((y * w + x) * 4) as usize);
+                    }
+                }
+            }
+            let px = &mut row[l];
+            for i in add {
+                px[i..i + 4].copy_from_slice(&c);
+            }
+        }
+    }
+
+    /// Every pixel of one color on layer `l` (every frame) made another.
+    pub fn replace(&mut self, l: usize, from: [u8; 4], to: [u8; 4]) -> usize {
+        let mut n = 0;
+        for row in &mut self.cels {
+            for p in row[l].chunks_exact_mut(4) {
+                if p == from || (p[3] == 0 && from[3] == 0) {
+                    p.copy_from_slice(&to);
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
     /// Every cel scaled by a whole number up (k > 0) or down (k < 0), nearest pixel.
     pub fn scale(&mut self, k: i32) {
         let (w, h) = if k > 0 { (self.w * k as u32, self.h * k as u32) } else { ((self.w / (-k) as u32).max(1), (self.h / (-k) as u32).max(1)) };
@@ -314,6 +375,41 @@ impl Doc {
         self.w = w;
         self.h = h;
     }
+}
+
+/// A color with its hue turned (degrees) and saturation and brightness moved (-1 to 1).
+fn adjust_color(c: [u8; 4], hue: f32, sat: f32, light: f32) -> [u8; 4] {
+    let (r, g, b) = (c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let v = max;
+    let d = max - min;
+    let mut s = if max > 0.0 { d / max } else { 0.0 };
+    let mut h = if d == 0.0 {
+        0.0
+    } else if max == r {
+        60.0 * (((g - b) / d).rem_euclid(6.0))
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    h = (h + hue).rem_euclid(360.0);
+    s = if sat >= 0.0 { s + (1.0 - s) * sat } else { s * (1.0 + sat) };
+    let v = if light >= 0.0 { v + (1.0 - v) * light } else { v * (1.0 + light) };
+    let c2 = v * s;
+    let x = c2 * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let m = v - c2;
+    let (r, g, b) = match (h / 60.0) as i32 {
+        0 => (c2, x, 0.0),
+        1 => (x, c2, 0.0),
+        2 => (0.0, c2, x),
+        3 => (0.0, x, c2),
+        4 => (x, 0.0, c2),
+        _ => (c2, 0.0, x),
+    };
+    let q = |f: f32| ((f + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+    [q(r), q(g), q(b), c[3]]
 }
 
 fn blend(d: &mut [u8], s: [u8; 4]) {
@@ -482,6 +578,9 @@ enum Tool {
     Select,
     Move,
     Hand,
+    Shade,
+    Spray,
+    Gradient,
 }
 
 const TOOLS: &[(Tool, &str, &str, egui::Key)] = &[
@@ -495,6 +594,9 @@ const TOOLS: &[(Tool, &str, &str, egui::Key)] = &[
     (Tool::Select, "Select", "Drag a box to work in (M). Ctrl+C, Ctrl+X, Ctrl+V and Delete work on it", egui::Key::M),
     (Tool::Move, "Move", "Drags the selection's pixels, or the whole layer (V)", egui::Key::V),
     (Tool::Hand, "Hand", "Drags the view (H; or the middle button, or Space)", egui::Key::H),
+    (Tool::Shade, "Shade", "Moves pixels one color along the palette (D): left button to the next color, right button to the one before. Lay a ramp of colors next to each other in the palette", egui::Key::D),
+    (Tool::Spray, "Spray", "Sprinkles pixels around the mouse while held (A); size sets how wide", egui::Key::A),
+    (Tool::Gradient, "Gradient", "Drag across the selection (or the layer) to fade from the first color to the second (K); dithered for pixel art if you like", egui::Key::K),
 ];
 
 /// What every sprite tab shares: the tool, colors and brush.
@@ -518,6 +620,11 @@ struct Kit {
     /// The editor's keys (undo, delete...) go to the sprite under the mouse.
     active: bool,
     board: Option<egui::TextureHandle>,
+    /// Gradients in two colors with a checker pattern, not blended.
+    dither: bool,
+    /// The sprite shown repeated around itself (for tiles).
+    tiled: bool,
+    seed: u64,
     keys: Keys,
 }
 
@@ -553,6 +660,9 @@ impl Default for Kit {
             rx,
             active: false,
             board: None,
+            dither: true,
+            tiled: false,
+            seed: 0x9e37_79b9_7f4a_7c15,
             keys: Keys::default(),
         }
     }
@@ -598,6 +708,8 @@ struct Ed {
     renaming: Option<(usize, String)>,
     tag_edit: Option<(usize, String)>,
     resize: Option<(u32, u32, bool)>,
+    /// Adjust colors: hue (degrees), saturation and brightness (-1 to 1), and the cel before.
+    adjust: Option<([f32; 3], Vec<u8>)>,
     version: u64,
 }
 
@@ -627,6 +739,7 @@ impl Ed {
             renaming: None,
             tag_edit: None,
             resize: None,
+            adjust: None,
             version: 0,
         }
     }
@@ -1091,6 +1204,69 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
                 ed.touched();
                 ui.close();
             }
+            for (label, cw) in [("Turn right", true), ("Turn left", false)] {
+                if ui.button(label).tip("The whole sprite, a quarter turn (every frame and layer)").clicked() {
+                    ed.checkpoint();
+                    ed.doc.rotate(cw);
+                    ed.sel = None;
+                    ed.fitted = false;
+                    ed.touched();
+                    ui.close();
+                }
+            }
+            ui.separator();
+            if ui.button("Outline").tip("A one-pixel outline in the first color around what's on this layer, in every frame").clicked() {
+                ed.checkpoint();
+                ed.doc.outline(ed.layer, kit.color, false);
+                ed.touched();
+                ui.close();
+            }
+            if ui.button("Outline with corners").tip("The same, with the corners filled in too (a thicker look)").clicked() {
+                ed.checkpoint();
+                ed.doc.outline(ed.layer, kit.color, true);
+                ed.touched();
+                ui.close();
+            }
+            if ui.button("Replace color").tip("Every pixel of the second color on this layer (every frame) becomes the first color").clicked() {
+                ed.checkpoint();
+                let n = ed.doc.replace(ed.layer, kit.color2, kit.color);
+                st.status = format!("{} pixel{} changed", n, if n == 1 { "" } else { "s" });
+                ed.touched();
+                ui.close();
+            }
+            if ui.button("Adjust colors…").tip("Hue, saturation and brightness of the selection (or this layer) in this frame").clicked() {
+                ed.checkpoint();
+                ed.adjust = Some(([0.0; 3], ed.doc.cels[ed.frame][ed.layer].clone()));
+                ui.close();
+            }
+            if ui.button("Add a picture as a layer…").tip("A picture from your computer on a new layer in this frame, at the top-left (cut to the sprite's size)").clicked() {
+                if let Some(path) = crate::appearance::dialog::open("Pictures", &["png", "jpg", "jpeg", "gif", "bmp", "webp", "tga"]) {
+                    match image::open(&path) {
+                        Ok(img) => {
+                            let img = img.to_rgba8();
+                            ed.checkpoint();
+                            let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Picture".into());
+                            ed.doc.layers.insert(ed.layer + 1, Layer { name, visible: true, opacity: 255 });
+                            let blank = ed.doc.blank();
+                            for row in &mut ed.doc.cels {
+                                row.insert(ed.layer + 1, blank.clone());
+                            }
+                            ed.layer += 1;
+                            let (w, h) = (ed.doc.w, ed.doc.h);
+                            let cel = &mut ed.doc.cels[ed.frame][ed.layer];
+                            for y in 0..h.min(img.height()) {
+                                for x in 0..w.min(img.width()) {
+                                    let i = ((y * w + x) * 4) as usize;
+                                    cel[i..i + 4].copy_from_slice(&img.get_pixel(x, y).0);
+                                }
+                            }
+                            ed.touched();
+                        }
+                        Err(e) => st.status = format!("couldn't open {}: {}", path.display(), e),
+                    }
+                }
+                ui.close();
+            }
             ui.separator();
             if ui.button("Export animated GIF").tip("Saves the frames as a .gif next to the file, for sharing").clicked() {
                 st.status = export_gif(st, res, &ed.doc);
@@ -1136,6 +1312,45 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
         }
         if close {
             ed.resize = None;
+        }
+    }
+    if let Some((v, base)) = &mut ed.adjust {
+        let before = *v;
+        let (mut ok, mut cancel) = (false, false);
+        ui.horizontal(|ui| {
+            ui.add(egui::Slider::new(&mut v[0], -180.0..=180.0).text("hue").suffix("°"));
+            ui.add(egui::Slider::new(&mut v[1], -1.0..=1.0).text("saturation"));
+            ui.add(egui::Slider::new(&mut v[2], -1.0..=1.0).text("brightness"));
+            ok = ui.button("OK").clicked();
+            cancel = ui.button("Cancel").clicked();
+        });
+        let base = base.clone();
+        if *v != before || ok {
+            let [hue, sat, light] = *v;
+            ed.doc.cels[ed.frame][ed.layer] = base.clone();
+            let (sx, sy, sw, sh) = ed.sel_or_all();
+            let w = ed.doc.w as i32;
+            let cel = &mut ed.doc.cels[ed.frame][ed.layer];
+            for y in sy.max(0)..(sy + sh).min(ed.doc.h as i32) {
+                for x in sx.max(0)..(sx + sw).min(w) {
+                    let i = ((y * w + x) * 4) as usize;
+                    if cel[i + 3] > 0 {
+                        let c = adjust_color([cel[i], cel[i + 1], cel[i + 2], cel[i + 3]], hue, sat, light);
+                        cel[i..i + 4].copy_from_slice(&c);
+                    }
+                }
+            }
+            // Shown as it changes; written when it's OK'd.
+            ed.version += 1;
+        }
+        if ok {
+            ed.adjust = None;
+            ed.touched();
+        } else if cancel {
+            ed.doc.cels[ed.frame][ed.layer] = base;
+            ed.undo.pop();
+            ed.adjust = None;
+            ed.version += 1;
         }
     }
     let full = ui.available_rect_before_wrap();
@@ -1294,6 +1509,9 @@ fn tools(ui: &mut egui::Ui, kit: &mut Kit, ed: &mut Ed) {
             Tool::Pencil => {
                 ui.checkbox(&mut kit.perfect, "Pixel-perfect").tip("Smooths 1-pixel lines by leaving out L-shaped corners");
             }
+            Tool::Gradient => {
+                ui.checkbox(&mut kit.dither, "Dithered").tip("Only the two colors, in a checker pattern that fades (pixel art); off: blended");
+            }
             _ => {}
         }
         ui.horizontal(|ui| {
@@ -1304,6 +1522,7 @@ fn tools(ui: &mut egui::Ui, kit: &mut Kit, ed: &mut Ed) {
             ui.checkbox(&mut kit.grid, "Grid");
             ui.checkbox(&mut kit.onion, "Onion skin").tip("Shows the frames before (red) and after (blue) faintly");
         });
+        ui.checkbox(&mut kit.tiled, "Tiled view").tip("Shows the sprite repeated around itself, to see how a tile joins up");
         ui.separator();
         ui.horizontal(|ui| {
             ui.color_edit_button_srgba_unmultiplied(&mut kit.color).tip("The color (left button)");
@@ -1352,6 +1571,18 @@ fn tools(ui: &mut egui::Ui, kit: &mut Kit, ed: &mut Ed) {
         });
         if !kit.lospec_note.is_empty() {
             ui.label(RichText::new(&kit.lospec_note).small().color(theme::text_dim()));
+        }
+        // The sprite at its real size (and twice that while small), as the game shows it.
+        if let Some(t) = &ed.tex {
+            ui.add_space(6.0);
+            ui.label(RichText::new("Preview").small());
+            let (w, h) = (ed.doc.w as f32, ed.doc.h as f32);
+            let k = if w.max(h) <= 64.0 { 2.0 } else { 1.0 };
+            let fit = (150.0 / (w * k)).min(150.0 / (h * k)).min(1.0);
+            let size = Vec2::new(w, h) * k * fit;
+            let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+            checker(ui.painter(), r, 4.0);
+            ui.painter().image(t.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         }
     });
 }
@@ -1434,6 +1665,9 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
         let at = to_px(p);
         if down {
             continue_drag(kit, ed, at, shift);
+            if kit.tool == Tool::Spray {
+                ctx.request_repaint_after(std::time::Duration::from_millis(33));
+            }
         } else {
             end_drag(kit, ed);
         }
@@ -1491,6 +1725,12 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
         }
     }
     if let Some(t) = &ed.tex {
+        if kit.tiled {
+            for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                let r = img_rect.translate(Vec2::new(dx as f32 * img_rect.width(), dy as f32 * img_rect.height()));
+                p.image(t.id(), r, uv, Color32::from_white_alpha(150));
+            }
+        }
         p.image(t.id(), img_rect, uv, Color32::WHITE);
     }
     // The pixel grid, only where it's on screen and the pixels are big enough.
@@ -1516,7 +1756,11 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
     // Where the brush lands.
     if let Some(m) = resp.hover_pos() {
         let (x, y) = to_px(m);
-        let s = if matches!(kit.tool, Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse) { kit.size.max(1) } else { 1 };
+        let s = match kit.tool {
+            Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse | Tool::Shade => kit.size.max(1),
+            Tool::Spray => kit.size.max(1) * 4 + 3,
+            _ => 1,
+        };
         let o = s / 2;
         let r = Rect::from_min_size(origin + Vec2::new((x - o) as f32, (y - o) as f32) * ed.zoom, Vec2::splat(s as f32 * ed.zoom));
         p.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
@@ -1675,8 +1919,89 @@ fn continue_drag(kit: &mut Kit, ed: &mut Ed, at: (i32, i32), shift: bool) {
             ed.sel = sel0.map(|_| (sx + dx, sy + dy, sw, sh));
             ed.touched();
         }
+        Tool::Shade => {
+            // Each pixel moves once per stroke, however often the brush passes over it.
+            let dir: i32 = if d.button == egui::PointerButton::Secondary { -1 } else { 1 };
+            let pts = if d.points.len() > 1 { line(last, at) } else { vec![at] };
+            d.last = at;
+            d.points.push(at);
+            let base = d.base.clone();
+            let pal = ed.doc.palette.clone();
+            let (w, h) = (ed.doc.w as i32, ed.doc.h as i32);
+            let s = kit.size.max(1);
+            let o = s / 2;
+            for (px, py) in pts {
+                for dy in 0..s {
+                    for dx in 0..s {
+                        let (x, y) = (px + dx - o, py + dy - o);
+                        if x < 0 || y < 0 || x >= w || y >= h || !ed.in_sel(x, y) {
+                            continue;
+                        }
+                        let i = ((y * w + x) * 4) as usize;
+                        let was: [u8; 4] = base[i..i + 4].try_into().unwrap_or([0; 4]);
+                        let now: [u8; 4] = ed.doc.cels[ed.frame][ed.layer][i..i + 4].try_into().unwrap_or([0; 4]);
+                        if was != now || was[3] == 0 {
+                            continue;
+                        }
+                        if let Some(k) = pal.iter().position(|c| *c == was) {
+                            let n = (k as i32 + dir).clamp(0, pal.len() as i32 - 1) as usize;
+                            ed.put(x, y, pal[n]);
+                        }
+                    }
+                }
+            }
+            ed.touched();
+        }
+        Tool::Spray => {
+            d.last = at;
+            let r = (kit.size.max(1) * 2 + 1) as f32;
+            let n = (r * r / 6.0).ceil() as usize;
+            for _ in 0..n {
+                let (a, b) = (rand01(&mut kit.seed), rand01(&mut kit.seed));
+                let (ang, dist) = (a * std::f32::consts::TAU, b.sqrt() * r);
+                ed.put(at.0 + (ang.cos() * dist).round() as i32, at.1 + (ang.sin() * dist).round() as i32, color);
+            }
+            ed.touched();
+        }
+        Tool::Gradient => {
+            let end = if shift { constrain(start, at, Tool::Line) } else { at };
+            d.last = end;
+            let base = d.base.clone();
+            ed.doc.cels[ed.frame][ed.layer] = base;
+            let (c0, c1) = if d.button == egui::PointerButton::Secondary { (kit.color2, kit.color) } else { (kit.color, kit.color2) };
+            let (sx, sy, sw, sh) = ed.sel_or_all();
+            let (dx, dy) = ((end.0 - start.0) as f32, (end.1 - start.1) as f32);
+            let len2 = (dx * dx + dy * dy).max(1.0);
+            for y in sy..sy + sh {
+                for x in sx..sx + sw {
+                    let t = (((x - start.0) as f32 * dx + (y - start.1) as f32 * dy) / len2).clamp(0.0, 1.0);
+                    let c = if kit.dither {
+                        if t > bayer(x, y) { c1 } else { c0 }
+                    } else {
+                        let l = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+                        [l(c0[0], c1[0]), l(c0[1], c1[1]), l(c0[2], c1[2]), l(c0[3], c1[3])]
+                    };
+                    ed.put(x, y, c);
+                }
+            }
+            ed.touched();
+        }
         Tool::Fill | Tool::Picker | Tool::Hand => {}
     }
+}
+
+/// A number from 0 to 1 (xorshift).
+fn rand01(seed: &mut u64) -> f32 {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 7;
+    *seed ^= *seed << 17;
+    (*seed >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// The 4×4 ordered-dither threshold at a pixel (0 to 1).
+fn bayer(x: i32, y: i32) -> f32 {
+    const M: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+    (M[y.rem_euclid(4) as usize][x.rem_euclid(4) as usize] as f32 + 0.5) / 16.0
 }
 
 fn end_drag(kit: &mut Kit, ed: &mut Ed) {
@@ -2095,6 +2420,28 @@ mod tests {
         assert_eq!(&d.cels[1][0][12..16], &[0, 0, 255, 255]);
         assert_eq!(d.tags, vec![Tag { name: "walk".into(), from: 0, to: 1 }]);
         assert_eq!(d.fps, 10.0);
+    }
+
+    #[test]
+    fn turns_outlines_and_colors() {
+        let mut d = Doc::new(3, 2);
+        d.cels[0][0][0..4].copy_from_slice(&[1, 2, 3, 255]);
+        d.rotate(true);
+        assert_eq!((d.w, d.h), (2, 3));
+        assert_eq!(&d.cels[0][0][4..8], &[1, 2, 3, 255], "top-left goes to top-right");
+        d.rotate(false);
+        assert_eq!(&d.cels[0][0][0..4], &[1, 2, 3, 255]);
+        let mut o = Doc::new(3, 3);
+        o.cels[0][0][16..20].copy_from_slice(&[9, 9, 9, 255]);
+        o.outline(0, [0, 0, 0, 255], false);
+        let solid = o.cels[0][0].chunks(4).filter(|p| p[3] > 0).count();
+        assert_eq!(solid, 5, "the middle and its four sides");
+        assert_eq!(o.replace(0, [0, 0, 0, 255], [5, 5, 5, 255]), 4);
+        assert_eq!(adjust_color([255, 0, 0, 255], 120.0, 0.0, 0.0), [0, 255, 0, 255]);
+        assert_eq!(adjust_color([100, 100, 100, 200], 0.0, 0.0, -1.0), [0, 0, 0, 200]);
+        assert!(bayer(0, 0) < bayer(1, 1) && (0..4).all(|x| bayer(x, 0) > 0.0 && bayer(x, 0) < 1.0));
+        let mut seed = 7;
+        assert!((0..100).map(|_| rand01(&mut seed)).all(|v| (0.0..1.0).contains(&v)));
     }
 
     #[test]
