@@ -33,8 +33,8 @@ const BRANCH: &str = "main";
 /// GitHub refuses files bigger than 100 MB: those stay on this computer.
 const MAX_FILE: u64 = 95 << 20;
 /// How often to look for saved changes (on this computer only, cheap), and to sync anyway.
+/// While a sync runs: how often its result is looked for (it also wakes the editor when done).
 const LOOK_EVERY: Duration = Duration::from_secs(20);
-const SYNC_EVERY: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Link {
@@ -360,7 +360,14 @@ pub struct Synced {
 }
 
 /// One sync: commit what's saved here, bring in what's new there (when `merge`), send it all.
+#[cfg(test)]
 pub fn sync(dir: &Path, l: &Link, merge: bool) -> Result<Synced, String> {
+    sync_with(dir, l, merge, true)
+}
+
+/// A sync that sends (`push`) or only brings in. When the project here is file for file what
+/// GitHub has, nothing is committed or sent.
+pub fn sync_with(dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Synced, String> {
     // A merge cut short (GEX closed in the middle): finished first.
     if dir.join(".git").join("MERGE_HEAD").exists() {
         let _ = git(dir, &["add", "-A"]);
@@ -369,11 +376,24 @@ pub fn sync(dir: &Path, l: &Link, merge: bool) -> Result<Synced, String> {
     ignore_file(dir);
     let mut out = Synced { too_big: keep_big_files_here(dir), ..Default::default() };
     git(dir, &["add", "-A"])?;
+    // The same as GitHub, file for file: nothing to save or send (only catch up, if this
+    // computer's history says otherwise).
+    git(dir, &["fetch", "-q", REMOTE]).map_err(|e| why(&e))?;
+    let theirs = format!("{}/{}", REMOTE, BRANCH);
+    if git_ok(dir, &["rev-parse", "-q", "--verify", &theirs]) && git_ok(dir, &["diff", "--cached", "--quiet", &theirs]) {
+        if git(dir, &["rev-parse", "HEAD"]).ok() != git(dir, &["rev-parse", &theirs]).ok() {
+            git(dir, &["reset", "-q", "--soft", &theirs])?;
+        }
+        return Ok(out);
+    }
     if !git_ok(dir, &["diff", "--cached", "--quiet"]) {
         git_as(dir, l, &["commit", "-q", "-m", &format!("Saved on {}", computer())])?;
     }
     for attempt in 0..3 {
         bring_in(dir, l, merge, &mut out)?;
+        if !push_too {
+            break;
+        }
         match push(dir) {
             Ok(()) => break,
             // The other computer sent something meanwhile: bring that in too, and again.
@@ -597,7 +617,8 @@ fn get(r: &Repo, email: &str, base: &Path, say: &dyn Fn(&str)) -> Result<PathBuf
 // ---------- the open project's syncing ----------
 
 enum Job {
-    Sync { merge: bool, all: bool },
+    /// `push`: send to GitHub too (on closing, or Sync now); otherwise only bring in.
+    Sync { merge: bool, all: bool, push: bool },
 }
 
 /// Syncing the open project, in the background.
@@ -615,8 +636,6 @@ pub struct Syncer {
     pub waiting: bool,
     pub conflicts: Vec<String>,
     pub too_big: Vec<String>,
-    looked: Instant,
-    synced: Instant,
 }
 
 impl Syncer {
@@ -628,9 +647,9 @@ impl Syncer {
             .name("github sync".into())
             .spawn(move || {
                 while let Ok(job) = jobs.recv() {
-                    let Job::Sync { merge, all } = job;
+                    let Job::Sync { merge, all, push } = job;
                     // Nothing saved here since last time and no time for a full sync: done.
-                    let r = if !all && git(&d, &["status", "--porcelain"]).is_ok_and(|s| s.trim().is_empty()) { Ok(None) } else { sync(&d, &l, merge).map(Some) };
+                    let r = if !all && git(&d, &["status", "--porcelain"]).is_ok_and(|s| s.trim().is_empty()) { Ok(None) } else { sync_with(&d, &l, merge, push).map(Some) };
                     if done.send(r).is_err() {
                         break;
                     }
@@ -638,19 +657,20 @@ impl Syncer {
                 }
             })
             .ok();
-        let now = Instant::now();
-        let mut s = Syncer { link, dir: dir.to_path_buf(), tx, rx, busy: false, busy_full: false, last_ok: None, problem: None, waiting: false, conflicts: Vec::new(), too_big: Vec::new(), looked: now, synced: now };
-        s.now(true);
+        let mut s = Syncer { link, dir: dir.to_path_buf(), tx, rx, busy: false, busy_full: false, last_ok: None, problem: None, waiting: false, conflicts: Vec::new(), too_big: Vec::new() };
+        // Opening: the other computers' changes come in; this one's go up when it closes.
+        if s.tx.send(Job::Sync { merge: true, all: true, push: false }).is_ok() {
+            s.busy = true;
+            s.busy_full = true;
+        }
         s
     }
 
-    /// Syncs now (`merge`: bring in the other computers' changes too).
+    /// Syncs now, sending too (`merge`: bring in the other computers' changes too).
     pub fn now(&mut self, merge: bool) {
-        if !self.busy && self.tx.send(Job::Sync { merge, all: true }).is_ok() {
+        if !self.busy && self.tx.send(Job::Sync { merge, all: true, push: true }).is_ok() {
             self.busy = true;
             self.busy_full = true;
-            self.looked = Instant::now();
-            self.synced = Instant::now();
         }
     }
 
@@ -677,27 +697,11 @@ impl Syncer {
                 Err(e) => self.problem = Some(e),
             }
         }
-        if self.busy || st.playing.is_some() {
+        // Nothing more while the project is open: what's saved here goes to GitHub when the
+        // project (or GEX) closes, or on Sync now. While a sync runs, its result is looked for.
+        if self.busy {
             ctx.request_repaint_after(LOOK_EVERY);
-            return;
         }
-        // After a problem, tried again soon (back online); a sign-in that's needed waits for the
-        // button, or the usual time.
-        let full = self.synced.elapsed() > SYNC_EVERY || self.problem.as_deref().is_some_and(|p| !p.starts_with(SIGN_IN));
-        if full || self.looked.elapsed() > LOOK_EVERY {
-            // Others' changes come in only when nothing here is unsaved (they'd clash).
-            let merge = can_merge(st);
-            let all = full || self.waiting && merge;
-            if self.tx.send(Job::Sync { merge, all }).is_ok() {
-                self.busy = true;
-                self.busy_full = all;
-                self.looked = Instant::now();
-                if full {
-                    self.synced = Instant::now();
-                }
-            }
-        }
-        ctx.request_repaint_after(LOOK_EVERY);
     }
 
     /// The project closing: what was saved here and isn't on GitHub yet goes up (waiting up to
@@ -712,7 +716,7 @@ impl Syncer {
         }
         let theirs = format!("{}/{}", REMOTE, BRANCH);
         let to_send = git(&self.dir, &["status", "--porcelain"]).is_ok_and(|s| !s.trim().is_empty()) || git(&self.dir, &["rev-list", "--count", &format!("{}..HEAD", theirs)]).map_or(true, |c| c.trim() != "0");
-        if !busy && to_send && self.tx.send(Job::Sync { merge: true, all: true }).is_ok() {
+        if !busy && to_send && self.tx.send(Job::Sync { merge: true, all: true, push: true }).is_ok() {
             let _ = self.rx.recv_timeout(wait.saturating_sub(t.elapsed()).max(Duration::from_secs(1)));
         }
     }
@@ -741,7 +745,7 @@ impl Syncer {
             return ("Save to sync".into(), theme::warn());
         }
         match self.last_ok {
-            Some(_) => ("Synced".into(), theme::text_dim()),
+            Some(_) => ("Synced (sends on close)".into(), theme::text_dim()),
             None => ("Syncing…".into(), theme::text_dim()),
         }
     }
@@ -1114,7 +1118,7 @@ impl Panel {
                 let (word, color) = s.status();
                 ui.label(RichText::new(match (&s.problem, s.last_ok) {
                     (Some(p), _) => format!("{}: {}", word, p),
-                    (None, Some(t)) if !s.syncing() => format!("Synced {} ago.", ago(t.elapsed())),
+                    (None, Some(t)) if !s.syncing() => format!("Brought in {} ago; what's saved here is sent when the project closes.", ago(t.elapsed())),
                     _ => word,
                 }).color(color));
                 if s.waiting {
@@ -1126,7 +1130,7 @@ impl Panel {
                 if !s.conflicts.is_empty() {
                     ui.label(RichText::new(format!("Changed on both computers (the other versions are in \"(sync conflicts)\" beside the project): {}", s.conflicts.join(", "))).small().color(theme::warn()));
                 }
-                ui.label(RichText::new("It saves to and loads from GitHub by itself whenever it's open, on every computer signed in to your GitHub account (the start screen lists it there). These changes take effect at once.").small().color(theme::text_dim()));
+                ui.label(RichText::new("Opening the project brings in what your other computers sent; closing it (or GEX) sends what you saved here, unless it's already the same as GitHub file for file. Sync now sends at once. Every computer signed in to your GitHub account can open it (the start screen lists it there).").small().color(theme::text_dim()));
                 ui.horizontal(|ui| {
                     if s.problem.as_deref().is_some_and(|p| p.starts_with(SIGN_IN)) || self.account.is_none() {
                         if ui.add_enabled(self.job.is_none(), egui::Button::new("Sign in to GitHub")).tip("Git opens GitHub's sign-in in your browser").clicked() {
@@ -1251,6 +1255,18 @@ mod tests {
         assert_eq!(s.too_big, vec!["huge.bin".to_string()]);
         sync(&b, &l, true).unwrap();
         assert!(!b.join("huge.bin").exists());
+        // The same as GitHub file for file: nothing is committed or sent.
+        sync(&a, &l, true).unwrap();
+        let head = git(&a, &["rev-parse", "HEAD"]).unwrap();
+        sync(&a, &l, true).unwrap();
+        assert_eq!(git(&a, &["rev-parse", "HEAD"]).unwrap(), head, "no new commit when nothing changed");
+        // While the project is open, changes are only brought in, not sent.
+        std::fs::write(a.join(&script), "// a only\n").unwrap();
+        sync_with(&a, &l, true, false).unwrap();
+        assert_eq!(git(&a, &["show", &format!("{}/{}:{}", REMOTE, BRANCH, script)]).unwrap().trim(), "// b's");
+        // Closing sends them.
+        sync(&a, &l, true).unwrap();
+        assert_eq!(git(&a, &["show", &format!("{}/{}:{}", REMOTE, BRANCH, script)]).unwrap().trim(), "// a only");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

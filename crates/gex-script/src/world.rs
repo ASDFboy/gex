@@ -1972,35 +1972,7 @@ impl Game {
     fn collisions(&mut self) {
         let (now, before) = {
             let st = self.st.borrow();
-            let tree = &st.tree;
-            let areas = collect_areas(tree, &st.physics.layers, |id| self.scripts.contains_key(&id));
-            let mut now = HashSet::new();
-            // Physics bodies touching each other, reported for their owners.
-            let owner_of = |id: ObjectId| -> ObjectId {
-                match tree.get(id) {
-                    Some(n) if !self.scripts.contains_key(&id) => match n.parent {
-                        Some(p) if self.scripts.contains_key(&p) && n.kind != ObjectKind::Body2D && n.kind != ObjectKind::Body3D => p,
-                        _ => id,
-                    },
-                    _ => id,
-                }
-            };
-            for (a, b) in st.physics.touching() {
-                let (a, b) = (owner_of(a), owner_of(b));
-                if a != b {
-                    now.insert((a, b));
-                    now.insert((b, a));
-                }
-            }
-            for i in 0..areas.len() {
-                for j in i + 1..areas.len() {
-                    let (a, b) = (&areas[i], &areas[j]);
-                    if a.owner != b.owner && !(a.body && b.body) && crate::physics::Layers::meet(a.groups, b.groups) && a.shape.overlaps(&b.shape) {
-                        now.insert((a.owner, b.owner));
-                        now.insert((b.owner, a.owner));
-                    }
-                }
-            }
+            let now = touching_pairs(&st, None, |id| self.scripts.contains_key(&id));
             (now, st.touching.clone())
         };
         let mut started: Vec<_> = now.difference(&before).copied().collect();
@@ -2175,6 +2147,9 @@ impl Game {
 struct Area {
     owner: ObjectId,
     body: bool,
+    /// Something solid (a solid tile row, a solid sprite): it's touched, but doesn't touch
+    /// other solid things.
+    solid: bool,
     groups: (u32, u32),
     shape: AreaShape,
 }
@@ -2199,7 +2174,7 @@ impl AreaShape {
     }
 }
 
-fn collect_areas(tree: &BlueprintTree, layers: &crate::physics::Layers, has_scripts: impl Fn(ObjectId) -> bool) -> Vec<Area> {
+fn collect_areas(tree: &BlueprintTree, layers: &crate::physics::Layers, has_scripts: &impl Fn(ObjectId) -> bool) -> Vec<Area> {
     let mut out = Vec::new();
     for &id in tree.of_kinds(&[ObjectKind::Collider2D, ObjectKind::Collider3D, ObjectKind::Body2D, ObjectKind::Body3D]).iter() {
         let n = &tree.objects[id];
@@ -2239,9 +2214,84 @@ fn collect_areas(tree: &BlueprintTree, layers: &crate::physics::Layers, has_scri
                 }
             }
         };
-        out.push(Area { owner, body, groups, shape });
+        out.push(Area { owner, body, solid: false, groups, shape });
     }
     out
+}
+
+/// Solid tiles and solid sprites as areas, so colliders and bodies notice touching them.
+fn solid_areas(st: &WorldState) -> Vec<Area> {
+    st.physics
+        .statics_2d
+        .iter()
+        .filter(|b| st.tree.contains(b.owner))
+        .map(|b| {
+            let half = if b.circle || b.angle == 0.0 {
+                b.half
+            } else {
+                let (s, c) = b.angle.sin_cos();
+                glam::Vec2::new((b.half.x * c).abs() + (b.half.y * s).abs(), (b.half.x * s).abs() + (b.half.y * c).abs())
+            };
+            let (lo, hi) = (b.center - half, b.center + half);
+            Area { owner: b.owner, body: false, solid: true, groups: st.physics.layers.of(&st.tree, b.owner), shape: AreaShape::Rect([lo.x, lo.y, hi.x, hi.y]) }
+        })
+        .collect()
+}
+
+/// Which object a touch is reported for: a collider (or a part without scripts) speaks for
+/// its parent when the parent has scripts; bodies speak for themselves.
+fn report_owner(tree: &BlueprintTree, id: ObjectId, has_scripts: &impl Fn(ObjectId) -> bool) -> ObjectId {
+    match tree.get(id) {
+        Some(n) if !has_scripts(id) => match n.parent {
+            Some(p) if has_scripts(p) && n.kind != ObjectKind::Body2D && n.kind != ObjectKind::Body3D => p,
+            _ => id,
+        },
+        _ => id,
+    }
+}
+
+/// Everything touching right now, as (owner, other) both ways: physics bodies in contact,
+/// colliders and bodies overlapping each other, and anything overlapping something solid
+/// (solid tiles and sprites). With `only`, just the touches of that object (for COLLIDING,
+/// as things are at this moment, not as they were at the last physics step).
+pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_scripts: impl Fn(ObjectId) -> bool) -> HashSet<(ObjectId, ObjectId)> {
+    let tree = &st.tree;
+    let mut now = HashSet::new();
+    let mut add = |a: ObjectId, b: ObjectId| {
+        if a != b && only.is_none_or(|o| o == a || o == b) {
+            now.insert((a, b));
+            now.insert((b, a));
+        }
+    };
+    for (a, b) in st.physics.touching() {
+        add(report_owner(tree, a, &has_scripts), report_owner(tree, b, &has_scripts));
+    }
+    let mut areas = collect_areas(tree, &st.physics.layers, &has_scripts);
+    areas.extend(solid_areas(st));
+    // Only the object's own areas need checking against the rest.
+    let mine: Vec<usize> = match only {
+        Some(o) => (0..areas.len()).filter(|i| areas[*i].owner == o).collect(),
+        None => (0..areas.len()).collect(),
+    };
+    for &i in &mine {
+        for j in 0..areas.len() {
+            if (only.is_none() && j <= i) || i == j {
+                continue;
+            }
+            let (a, b) = (&areas[i], &areas[j]);
+            if a.owner == b.owner || (a.body && b.body) || (a.solid && b.solid) {
+                continue;
+            }
+            // An object's own solid parts (a tile map drawing a player) don't count against it.
+            if (b.solid && tree.is_ancestor(a.owner, b.owner)) || (a.solid && tree.is_ancestor(b.owner, a.owner)) {
+                continue;
+            }
+            if crate::physics::Layers::meet(a.groups, b.groups) && a.shape.overlaps(&b.shape) {
+                add(a.owner, b.owner);
+            }
+        }
+    }
+    now
 }
 
 pub fn aabb(tree: &BlueprintTree, id: ObjectId) -> [f32; 4] {
@@ -2296,7 +2346,7 @@ pub fn project_at(dir: PathBuf) -> Result<Project, String> {
 
 /// A value from a script's `self` put on the object: the transform shortcuts, name and
 /// visible, or a property.
-fn apply_prop(n: &mut gex_core::Object, k: &str, v: Variant) {
+pub(crate) fn apply_prop(n: &mut gex_core::Object, k: &str, v: Variant) {
     let f = v.as_f64().unwrap_or(0.0) as f32;
     let tr = &mut n.transform;
     match k {

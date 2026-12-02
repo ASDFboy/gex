@@ -2,6 +2,16 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.3:
+- Collisions:
+  - Collider2Ds (and bodies) touch anything solid: solid TileMap2Ds and solid sprites. COLLIDING() lists them and on_collide_start/on_collide/on_collide_end run for them (the other object is the tile map or sprite). An object's own solid parts don't count against it.
+  - COLLIDING() is as things are right now, not a frame behind: move, then check, in the same event.
+- Projects kept on GitHub: opening one brings in what your other computers sent, and what you saved goes up when you close the project or GEX (or press Sync now), not every few minutes. When the project is already the same as GitHub file for file, nothing is sent.
+- Sprite editor:
+  - New tools: Shade (moves pixels along the palette: left button forward, right button back), Spray, and Gradient (dithered for pixel art, or smooth).
+  - Sprite menu: turn left or right, outline (with or without corners), replace color, adjust colors (hue, saturation and brightness, shown as you change them), and add a picture as a new layer.
+  - Tiled view (the sprite repeated around itself, for tiles) and a live preview at real size.
+
 New in 0.8.2:
 - Sprite editor: draw pixel art in GEX. Right-click a folder in Assets → New sprite (pixel art), or right-click a picture → Edit in Sprite editor.
   - Tools: pencil (with pixel-perfect lines), eraser, line, rectangle, ellipse (outlined or filled), fill, color picker (or Alt+click), select, move and hand. Brush size, mirror drawing and a pixel grid work with them; the right button draws with a second color.

@@ -115,7 +115,7 @@ scripts can read it with `GET(object, "speed")`.
 | `on_mouse_moved(x, y)`, `on_mouse_wheel(amount)` | |
 | `on_mouse_enter()` / `on_mouse_leave()` | a 2D object: the mouse went over / off it (a Sprite2D by its picture, or only its visible pixels with `mouse_precise`; a Collider2D, Body2D or Label2D by its shape) |
 | `on_clicked(button)` / `on_click_held(button)` / `on_click_released(button)` | a 2D object: a mouse button went down / is held / came up with the mouse over it (every object under the mouse gets them, not just the top one) |
-| `on_collide_start(other)` / `on_collide(other)` / `on_collide_end(other)` | a Collider2D or a body touches another |
+| `on_collide_start(other)` / `on_collide(other)` / `on_collide_end(other)` | a Collider2D or a body touches another, or something solid (a solid TileMap2D or sprite: `other` is the tile map or sprite) |
 | `on_timer(name)` / `on_timer_<name>()` | a `TIMER` finishing |
 | `on_achievement(name)` | every object: `ACHIEVE` unlocked an achievement for the first time |
 | `on_online(service, what, ok, message)` | every object: an online service answered (`what` is `"login"`, `"achievement <name>"` or `"score <board>"`; `ok` is FALSE if it failed, with why in `message`) |
@@ -198,7 +198,7 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 
 | Command | |
 |---|---|
-| `COLLIDING(object)` | the objects touching this one now, as a table of ids |
+| `COLLIDING(object)` | the objects touching this one right now (colliders, bodies, and anything solid: solid tiles and sprites), as a table of ids; for the object running the script, where the script has just moved it |
 | `MOVE(object, dx, dy, dz)` | moves a body, sliding along walls; gives TRUE when it's on the floor after |
 | `IMPULSE(object, x, y, z)` | adds to a dynamic body's velocity at once (a kick or a jump), whatever its mass |
 | `RAYCAST(x, y, dx, dy, length, ignore, layers)` | the first 2D body along a line: [object:, x:, y:, nx:, ny:, distance:] or NULL; layers (like "world, enemies") limits what it can hit |

@@ -1754,3 +1754,26 @@ fn shared_inputs_change_properties() {
     assert!(errors.iter().any(|e| e.contains("seen 3 5 3")), "log: {:?}", errors);
     assert!(errors.iter().any(|e| e.contains("hit TRUE TRUE")), "log: {:?}", errors);
 }
+
+#[test]
+fn colliders_touch_solid_things_at_once() {
+    // A player (a Collider2D, and tiles of its own for a picture) steps into a solid tile map:
+    // COLLIDING sees the walls straight after the move, in the same frame, and not its own tiles.
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "walls", kind: Some(TileMap2D), props: {"tiles": Text("-1,0"), "tile_width": Num(16.0), "tile_height": Num(16.0)}),
+        (name: "player", kind: Some(Object2D), scripts: ["res://p.jlb"], children: [
+            (name: "look", kind: Some(TileMap2D), props: {"tiles": Text("0"), "tile_width": Num(16.0), "tile_height": Num(16.0)}),
+            (name: "Collider2D", kind: Some(Collider2D), transform: Some((position: (8.0, 8.0, 0.0))), props: {"width": Num(14.0), "height": Num(14.0)}),
+        ]),
+    ]))"#;
+    let p = "DEF names() {\n    LOCAL out = \"\"\n    FOR o IN COLLIDING() { out += NAME_OF(o) + \" \" }\n    RETURN out\n}\nDEF on_step(dt) {\n    IF x == 0 {\n        PRINT(\"before [\" + names() + \"]\")\n        x += 16\n        PRINT(\"after [\" + names() + \"]\")\n    }\n}\nDEF on_collide_start(o) { PRINT(\"started \" + NAME_OF(o)) }\n";
+    let pr = project("solid_touch", &[("main.jblueprint", blueprint), ("p.jlb", p)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    for _ in 0..3 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    assert!(logs.iter().any(|l| l == "before []"), "{:?}", logs);
+    assert!(logs.iter().any(|l| l == "after [walls ]"), "{:?}", logs);
+    assert!(logs.iter().any(|l| l == "started walls"), "{:?}", logs);
+}

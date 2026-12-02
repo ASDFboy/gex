@@ -104,7 +104,7 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
      "Kicks a dynamic body: adds (x, y, z) to its velocity at once, the same for heavy and light bodies. For jumps, explosions, knockback. 2D velocities are pixels per second; 3D metres per second. Kinematic and static bodies ignore it.",
      "DEF on_collide_start(other) {\n\tIMPULSE(other, 0, -400)\n}"),
     ("COLLIDING", "Physics",
-     "The objects touching this one right now, as a table of ids. For things you check every frame (standing in water, on a button); for the moment of touching use on_collide_start(other).",
+     "The objects touching this one right now, as a table of ids: Collider2Ds, bodies, and anything solid (a solid TileMap2D counts as itself, a solid sprite as itself). It's as things are at that moment: for the object running the script, where the script has just put it, so you can move and then check. For things you check every frame (standing in water, on a button); for the moment of touching use on_collide_start(other).",
      "FOR o IN COLLIDING() {\n\tIF NAME_OF(o) == \"Lava\" { hp -= 50 * DELTA_TIME() }\n}"),
     ("RAYCAST", "Physics",
      "Looks along a line from (x, y) in direction (dx, dy) and gives the first 2D body or collider it hits, or NULL: RAYCAST(x, y, dx, dy, length, ignore, layers).\n\n\

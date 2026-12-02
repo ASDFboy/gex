@@ -39,7 +39,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("VIDEO_LENGTH", "(object)", "how long a Sprite2D's video is, in seconds (0 until it's open)"),
     ("TWEEN_STOP", "(object, property)", "stops an object's tweens (just that property's, if given), leaving the value where it is"),
     ("TIMER_STOP", "(name)", "cancels this object's timer"),
-    ("COLLIDING", "(object)", "the objects touching this one now, as a table of ids"),
+    ("COLLIDING", "(object)", "the objects touching this one right now (colliders, bodies, and anything solid: solid tiles and sprites), as a table of ids; for the object running the script, where the script has just moved it"),
     ("MOVE", "(object, dx, dy, dz)", "moves a body, sliding along walls; gives TRUE when it's on the floor after"),
     ("IMPULSE", "(object, x, y, z)", "adds to a dynamic body's velocity at once (a kick or a jump), whatever its mass"),
     ("RAYCAST", "(x, y, dx, dy, length, ignore, layers)", "the first 2D body along a line: [object:, x:, y:, nx:, ny:, distance:] or NULL; layers (like \"world, enemies\") limits what it can hit"),
@@ -609,6 +609,24 @@ impl EngineHost {
     }
 }
 
+/// Puts the running script's `self` position, turn and size on its object for a moment (they
+/// reach the object when the event ends), giving back what the object had.
+fn live_transform(it: &Interp, st: &mut WorldState, id: ObjectId) -> Option<gex_core::Transform> {
+    let slot = it.lookup("self")?;
+    let v = slot.borrow();
+    let Value::Table(t, _) = &*v else { return None };
+    let n = st.tree.get_mut(id)?;
+    let old = n.transform.clone();
+    for k in ["x", "y", "z", "rotation", "rotation_x", "rotation_y", "scale_x", "scale_y", "scale_z"] {
+        if let Some(s) = t.named.get(k) {
+            if let Value::Num(f) = &*s.borrow() {
+                crate::world::apply_prop(n, k, gex_core::Variant::Num(f.to_f64()));
+            }
+        }
+    }
+    Some(old)
+}
+
 fn read_self_back_checked(rc: &Rc<RefCell<WorldState>>, id: ObjectId, env: &jlb::Env, before: &crate::world::SelfSnap) {
     if rc.borrow().tree.contains(id) {
         crate::world::read_self_back(rc, id, env, before);
@@ -695,7 +713,15 @@ impl Host for EngineHost {
             }
             "COLLIDING" => {
                 let id = target(st, a.first())?;
-                let mut v: Vec<ObjectId> = st.touching.iter().filter(|(x, _)| *x == id).map(|(_, y)| *y).collect();
+                // As things are now, not at the last physics step: the object running the script
+                // counts where its script has just put it (`x += 16` the line before).
+                let saved = if st.current == Some(id) { live_transform(_it, st, id) } else { None };
+                let tree = &st.tree;
+                let now = crate::world::touching_pairs(st, Some(id), |o| tree.get(o).is_some_and(|n| !n.scripts.is_empty()));
+                if let Some(t) = saved {
+                    st.tree.objects[id].transform = t;
+                }
+                let mut v: Vec<ObjectId> = now.iter().filter(|(x, _)| *x == id).map(|(_, y)| *y).collect();
                 v.sort();
                 Ok(ids(v))
             }
