@@ -97,6 +97,8 @@ pub fn file(name: &str) -> &'static str {
         "plugin"
     } else if ends(&[".jlb"]) {
         "script"
+    } else if ends(&[gex_core::neo::EXT]) {
+        "script_lightning"
     } else if gex_assets::formats::is_audio(&n) {
         "music"
     } else if gex_assets::model::is_model(&n) {

@@ -241,7 +241,7 @@ fn rename_old_files(dir: &Path) {
     }
     for f in &files {
         let ext = f.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if matches!(ext, "jscene" | "jlb" | "jproj" | "ron" | "janim" | "txt" | "json") {
+        if matches!(ext, "jscene" | "jlb" | "neo" | "jproj" | "ron" | "janim" | "txt" | "json") {
             if let Ok(text) = std::fs::read_to_string(f) {
                 if text.contains(".jscene") {
                     let _ = std::fs::write(f, text.replace(".jscene", ".jblueprint"));

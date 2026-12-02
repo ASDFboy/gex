@@ -217,7 +217,7 @@ pub fn find_in_files(dir: &std::path::Path, query: &str, case: bool) -> Vec<(Str
             }
             if p.is_dir() {
                 walk(&p, out);
-            } else if matches!(p.extension().and_then(|x| x.to_str()), Some("jlb" | "jblueprint" | "jproj" | "txt" | "wgsl" | "json" | "md")) {
+            } else if matches!(p.extension().and_then(|x| x.to_str()), Some("jlb" | "neo" | "jblueprint" | "jproj" | "txt" | "wgsl" | "json" | "md")) {
                 out.push(p);
             }
         }

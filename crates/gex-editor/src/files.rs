@@ -16,7 +16,7 @@ fn text_files(dir: &Path, out: &mut Vec<PathBuf>) {
         }
         if p.is_dir() {
             text_files(&p, out);
-        } else if matches!(p.extension().and_then(|x| x.to_str()), Some("jblueprint" | "jlb" | "jproj" | "txt" | "json" | "vmt")) {
+        } else if matches!(p.extension().and_then(|x| x.to_str()), Some("jblueprint" | "jlb" | "neo" | "jproj" | "txt" | "json" | "vmt")) {
             out.push(p);
         }
     }
@@ -356,7 +356,7 @@ mod tests {
         st.delete_asset("res://blueprints/main.jblueprint").unwrap();
         assert!(st.blueprint_res.as_deref() != Some("res://blueprints/main.jblueprint") && st.tree.root.is_some());
         st.undo_file_op();
-        let made = st.new_script_file("res://scripts").unwrap();
+        let made = st.new_script_file("res://scripts", false).unwrap();
         assert!(st.project.res_to_path(&made).unwrap().exists());
         st.undo_file_op();
         assert!(!st.project.res_to_path(&made).unwrap().exists());

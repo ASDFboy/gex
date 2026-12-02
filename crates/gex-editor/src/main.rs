@@ -35,6 +35,7 @@ mod firewall;
 mod install;
 mod view_tools;
 mod docks;
+mod neo_ui;
 
 use std::path::PathBuf;
 

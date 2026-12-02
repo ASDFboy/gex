@@ -352,7 +352,7 @@ fn lookup(topic: &str) -> (String, &'static str, String) {
             let low = n.to_ascii_lowercase();
             let what = if low.ends_with(".jblueprint") {
                 "A blueprint: a saved tree of objects. Open it to edit it; drag it into another blueprint to place an instance of it (instances follow the file when it changes)."
-            } else if low.ends_with(".jlb") {
+            } else if gex_core::neo::is_script(&low) {
                 "A script. Attach it to an object (Events) and the engine calls its on_... functions."
             } else if gex_assets::image_load::is_image(&low) {
                 "A picture. Drag it into the 2D view to make a sprite, or onto a texture property."

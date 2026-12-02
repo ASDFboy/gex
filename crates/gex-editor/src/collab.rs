@@ -1319,7 +1319,7 @@ impl Session {
     fn changed_outside(&mut self, st: &EditorState, rels: &[String]) {
         for rel in rels {
             let res = format!("res://{}", rel);
-            if rel.ends_with(".jlb") && !st.scripts.contains_key(&res) {
+            if gex_core::neo::is_script(rel) && !st.scripts.contains_key(&res) {
                 let Some(d) = self.scripts.get_mut(&res) else { continue };
                 let Ok(text) = std::fs::read_to_string(self.dir.join(rel)) else { continue };
                 if text != d.text {
@@ -1430,7 +1430,7 @@ fn file_arrived(st: &mut EditorState, rel: &str, bytes: &[u8]) -> bool {
             }
         }
         false
-    } else if !rel.ends_with(".jlb") && !rel.ends_with(".jblueprint") {
+    } else if !gex_core::neo::is_script(rel) && !rel.ends_with(".jblueprint") {
         st.previews.forget(&res);
         true
     } else {
@@ -2583,7 +2583,7 @@ impl Session {
         let mut all = Vec::new();
         let mut seen = HashSet::new();
         for (rel, len, m) in walk(&st.project.dir) {
-            if ![".jblueprint", ".jlb", ".anim", ".jproj", ".ron", ".json", ".txt", ".vmt"].iter().any(|e| rel.ends_with(e)) {
+            if ![".jblueprint", ".jlb", ".neo", ".anim", ".jproj", ".ron", ".json", ".txt", ".vmt"].iter().any(|e| rel.ends_with(e)) {
                 continue;
             }
             seen.insert(rel.clone());

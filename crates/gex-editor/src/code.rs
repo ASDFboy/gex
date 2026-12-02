@@ -198,6 +198,9 @@ fn find_definition(st: &EditorState, res: &str, name: &str) -> Option<(String, u
 }
 
 pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
+    if res.ends_with(gex_core::neo::EXT) {
+        return crate::neo_ui::sheet_ui(ui, st, res);
+    }
     crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:script_editor");
     let vim_on = st.vim_enabled;
     let paused_here: Option<usize> = st.playing.as_ref().and_then(|p| p.handle.paused.as_ref()).and_then(|p| {
@@ -212,7 +215,13 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         return;
     };
     if s.checked_text != s.text {
-        s.problems = if res.ends_with(".jlb") { check(&s.text) } else { Vec::new() };
+        s.problems = if res.ends_with(".jlb") {
+            check(&s.text)
+        } else if res.ends_with(gex_core::neo::EXT) {
+            check(&gex_core::neo::source(res, s.text.clone()))
+        } else {
+            Vec::new()
+        };
         s.checked_text = s.text.clone();
     }
     let mut save = false;

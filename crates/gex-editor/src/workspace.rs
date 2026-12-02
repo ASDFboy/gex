@@ -393,7 +393,7 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
         let script = script_of_tab(r);
         let label = match (pane, script) {
             (Some(p), _) => p.title(),
-            (_, Some(s)) => s.rsplit('/').next().unwrap_or(s).trim_end_matches(".jlb"),
+            (_, Some(s)) => gex_core::neo::script_name(s),
             _ => r.rsplit('/').next().unwrap_or(r).trim_end_matches(".jblueprint"),
         };
         let dirty = match script {
@@ -647,10 +647,6 @@ fn tool_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
     l.tools.retain(|t| !close.contains(t));
 }
 
-fn short(res: &str) -> String {
-    res.rsplit('/').next().unwrap_or(res).to_string()
-}
-
 /// The scripts open in a tab: small windows floating over the view, one per object (its
 /// scripts are tabs in it), each wired to where its object is.
 fn script_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, tab: &str, view: egui::Rect) {
@@ -758,7 +754,7 @@ fn script_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, tab: 
                         for (n, i) in members.iter().enumerate() {
                             let res = &list[*i];
                             let dirty = st.scripts.get(res).is_some_and(|s| s.dirty());
-                            let out = theme::tab(ui, short(res).trim_end_matches(".jlb"), *res == showing, true, dirty);
+                            let out = theme::tab(ui, gex_core::neo::script_name(res), *res == showing, true, dirty);
                             let out = crate::theme::TabOut { resp: out.resp.on_hover_text(res.trim_start_matches("res://")), close: out.close };
                             rects.push(out.resp.rect);
                             if out.close || out.resp.middle_clicked() {
@@ -854,7 +850,7 @@ fn script_drags(ctx: &egui::Context, l: &mut Layout, tab: &str, strips: &[(Strin
                 l.script_place = None;
                 egui::Area::new(egui::Id::new("script ghost")).order(egui::Order::Tooltip).fixed_pos(pos - Vec2::new(40.0, 12.0)).interactable(false).show(ctx, |ui| {
                     ui.set_opacity(0.85);
-                    theme::tab(ui, short(&d.res).trim_end_matches(".jlb"), true, false, false);
+                    theme::tab(ui, gex_core::neo::script_name(&d.res), true, false, false);
                     theme::flush_active_tab(ui);
                 });
             }

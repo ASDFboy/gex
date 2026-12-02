@@ -1681,3 +1681,44 @@ fn sprite_videos_play_pause_and_end() {
     assert!(printed.iter().any(|t| t == "ended at 10"), "{:?}", printed);
     assert_eq!(g.tree().objects[screen].props.get("video_playing"), Some(&Variant::Bool(false)));
 }
+
+#[test]
+fn neo_scripts_run_like_typed_ones() {
+    use gex_core::neo::{self, Act, Cond, CondKind, Event, Sheet};
+    let sheet = Sheet {
+        format: neo::FORMAT,
+        variables: vec![("speed".into(), "100".into())],
+        events: vec![
+            Event { trigger: "on_create".into(), actions: vec![Act::Set { target: "self.ticks".into(), op: "=".into(), value: "0".into() }], ..Default::default() },
+            Event {
+                trigger: "on_step".into(),
+                conditions: vec![Cond { kind: CondKind::Check { command: "KEY_DOWN".into(), args: vec!["\"right\"".into()] }, not: false }],
+                actions: vec![Act::Set { target: "self.x".into(), op: "+=".into(), value: "speed * dt".into() }],
+                children: vec![Event {
+                    conditions: vec![Cond { kind: CondKind::Compare { left: "self.x".into(), op: ">".into(), right: "50".into() }, not: true }],
+                    actions: vec![Act::Code("self.ticks += 1".into())],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            Event { trigger: "on_collide_start".into(), actions: vec![Act::Call { command: "PRINT".into(), args: vec!["\"hit \" + NAME_OF(other)".into()] }], ..Default::default() },
+        ],
+    };
+    let main = MAIN.replace("res://player.jlb", "res://player.neo").replace(", scripts: [\"res://wall.jlb\"]", "");
+    let p = project("neo", &[("blueprints/main.jblueprint", &main), ("player.neo", &neo::to_text(&sheet))]);
+    let mut g = Game::from_blueprint(p, "res://blueprints/main.jblueprint", None).unwrap();
+    let right: HashSet<String> = ["right".to_string()].into();
+    for _ in 0..60 {
+        g.frame(1.0 / 60.0, right.clone(), [0.0, 0.0], HashSet::new());
+    }
+    let logs = g.take_logs();
+    let errors: Vec<_> = logs.iter().filter(|l| l.kind == LogKind::Error).map(|l| l.text.clone()).collect();
+    assert!(errors.is_empty(), "{:#?}", errors);
+    assert!(logs.iter().any(|l| l.text == "hit Wall"), "{:?}", logs.iter().map(|l| &l.text).collect::<Vec<_>>());
+    let t = g.tree();
+    let player = t.find_path(None, "Root/Player").unwrap();
+    assert!((t.objects[player].transform.position.x - 100.0).abs() < 0.01);
+    // The sub-event ran while x was 50 or less (NOT turned the comparison around).
+    let ticks = t.objects[player].num("ticks", 0.0);
+    assert!((29.0..=31.0).contains(&ticks), "ticks {}", ticks);
+}

@@ -2330,7 +2330,7 @@ pub(crate) fn load_script(rc: &Rc<RefCell<WorldState>>, it: &mut Interp, id: Obj
 let info = match cached {
         Some((s, info)) if meta.is_some() && s == stamp => info,
         _ => {
-            let text = gex_core::fs::read_to_string(&path).unwrap_or_default();
+            let text = gex_core::neo::source(res, gex_core::fs::read_to_string(&path).unwrap_or_default());
             let info = Rc::new((scan_handlers_text(&text), gex_core::object::script_vars(&text)));
             rc.borrow_mut().script_info.insert(path.clone(), (stamp, info.clone()));
             info

@@ -56,6 +56,8 @@ pub struct Prefs {
     pub scope: Scope,
     /// What a blueprint (or project) starts with.
     pub defaults: ViewTools,
+    /// New scripts are neoScripts (rows) rather than typed JLB.
+    pub neo_scripts: bool,
 }
 
 fn prefs_file() -> std::path::PathBuf {
@@ -145,7 +147,7 @@ mod tests {
         crate::templates::create_demo(&dir).unwrap();
         let mut st = EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         // (Not written to this computer's settings.)
-        *PREFS.lock().unwrap() = Some(Prefs { scope: Scope::Blueprint, defaults: ViewTools { snap2: 8.0, ..Default::default() } });
+        *PREFS.lock().unwrap() = Some(Prefs { scope: Scope::Blueprint, defaults: ViewTools { snap2: 8.0, ..Default::default() }, ..Default::default() });
         let (mut kept, mut showing) = (Kept::default(), None);
         st.open_blueprint("res://blueprints/main.jblueprint");
         kept.follow(&mut st, &mut showing);
@@ -167,7 +169,7 @@ mod tests {
         again.follow(&mut st2, &mut None);
         assert_eq!((st2.snap2, st2.show_grid), (16.0, false));
         // For the whole project: one set.
-        *PREFS.lock().unwrap() = Some(Prefs { scope: Scope::Project, defaults: ViewTools::default() });
+        *PREFS.lock().unwrap() = Some(Prefs { scope: Scope::Project, defaults: ViewTools::default(), ..Default::default() });
         kept.follow(&mut st, &mut showing);
         st.snap_angle = 15.0;
         kept.follow(&mut st, &mut showing);

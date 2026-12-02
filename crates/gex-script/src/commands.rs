@@ -151,9 +151,10 @@ pub const OLD_NAMES: &[(&str, &str)] = &[("NODE", "OBJECT"), ("NODES", "OBJECTS"
 pub fn register() {
     let names: Vec<&str> = COMMANDS.iter().map(|c| c.0).chain(OLD_NAMES.iter().map(|o| o.0)).collect();
     jlb::host::register(&names);
-    // Scripts are read through GEX's files (in a browser, the game's pack).
+    // Scripts are read through GEX's files (in a browser, the game's pack); a neoScript is
+    // read as the JLB it runs as.
     jlb::files::set(jlb::files::Files {
-        read_to_string: |p| gex_core::fs::read_to_string(p),
+        read_to_string: |p| gex_core::fs::read_to_string(p).map(|t| gex_core::neo::source(&p.to_string_lossy(), t)),
         write: |p, b| gex_core::fs::write(p, b),
         stamp: |p| {
             let m = gex_core::fs::metadata(p).ok()?;

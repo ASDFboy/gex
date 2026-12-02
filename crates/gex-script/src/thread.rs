@@ -269,7 +269,7 @@ impl Runner {
         match msg {
             ToGame::Stop => self.done = true,
             ToGame::Reload(res) => {
-                if res.ends_with(".jlb") {
+                if gex_core::neo::is_script(&res) {
                     game.reload_script(&res);
                 } else {
                     game.st.borrow_mut().images.forget(&res);

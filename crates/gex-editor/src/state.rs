@@ -813,7 +813,7 @@ impl EditorState {
                         sc.saved = t;
                     }
                 }
-            } else if !rel.ends_with(".jblueprint") && !rel.ends_with(".jlb") {
+            } else if !rel.ends_with(".jblueprint") && !gex_core::neo::is_script(rel) {
                 self.forget_picture_meta(&res);
                 self.ui_images.remove(&res);
                 if let Some(p) = res.strip_suffix(".sprite") {
@@ -1397,12 +1397,13 @@ impl EditorState {
         Some(res)
     }
 
-    /// A new script file in a folder, opened in a tab.
-    pub fn new_script_file(&mut self, dir: &str) -> Option<String> {
+    /// A new script file in a folder (a neoScript, or typed JLB), opened in a tab.
+    pub fn new_script_file(&mut self, dir: &str, neo: bool) -> Option<String> {
         let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
-        let res = crate::files::free_name(&self.project, dir, "new_script.jlb")?;
+        let res = crate::files::free_name(&self.project, dir, if neo { "new_script.neo" } else { "new_script.jlb" })?;
         let path = self.project.res_to_path(&res)?;
-        if let Err(e) = std::fs::write(&path, ">> Attach this to an object in the Events panel.\n\nDEF on_create() {\n\t\n}\n") {
+        let text = if neo { gex_core::neo::to_text(&gex_core::neo::new_sheet()) } else { ">> Attach this to an object in the Events panel.\n\nDEF on_create() {\n\t\n}\n".to_string() };
+        if let Err(e) = std::fs::write(&path, text) {
             self.log(LogKind::Error, e.to_string());
             return None;
         }
@@ -1640,7 +1641,7 @@ impl EditorState {
             Ok(_) => {
                 s.saved = s.text.clone();
                 self.status = format!("saved {}", res);
-                if res.ends_with(".jlb") {
+                if gex_core::neo::is_script(&res) {
                     // A running game picks the change up at once.
                     if let Some(p) = &self.playing {
                         p.handle.reload(res);
@@ -1704,9 +1705,40 @@ impl EditorState {
         }
     }
 
+    /// A script as the JLB it runs as (a neoScript turned into JLB; a typed one as it is).
+    pub fn script_jlb(&self, res: &str) -> String {
+        gex_core::neo::source(res, self.script_text(res))
+    }
+
     /// Makes a new script file for an object and attaches it.
-    pub fn new_script_for(&mut self, id: ObjectId) -> Option<String> {
-        self.new_script_named(id, "")
+    pub fn new_script_for(&mut self, id: ObjectId, neo: bool) -> Option<String> {
+        self.new_script_named(id, "", neo)
+    }
+
+    /// Turns a neoScript into the typed JLB script it runs as (next to it, with its name), and
+    /// everything using it uses that instead. A copy of the neoScript goes to .trash.
+    pub fn convert_neo(&mut self, res: &str) -> Result<String, String> {
+        if self.playing.is_some() {
+            return Err("stop the game first".into());
+        }
+        self.save_script(res);
+        let path = self.project.res_to_path(res).ok_or("not a project file")?;
+        let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let kept = self.project.dir.join(".trash").join(stamp.to_string()).join(res.trim_start_matches("res://"));
+        let _ = std::fs::create_dir_all(kept.parent().unwrap());
+        std::fs::write(&kept, &text).map_err(|e| e.to_string())?;
+        let jlb = gex_core::neo::source(res, text);
+        let jlb = jlb.replacen(">> Made from a neoScript: change the sheet, not this.", &format!(">> Made from the neoScript {}.", gex_core::neo::script_name(res)), 1);
+        let dir = res.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_else(|| "res:/".into());
+        let dir = if dir.ends_with(':') { format!("{}/", dir) } else { dir };
+        let name = crate::files::free_name(&self.project, &dir, &format!("{}.jlb", gex_core::neo::script_name(res))).ok_or("no free name")?;
+        let new_name = name.rsplit('/').next().unwrap_or(&name).to_string();
+        std::fs::write(&path, jlb).map_err(|e| e.to_string())?;
+        self.scripts.remove(res);
+        let new = self.rename_asset(res, &new_name)?;
+        self.open_script(&new, None);
+        Ok(new)
     }
 
     /// Adds an event to an object the way picking it from "Add event" does: in a script of
@@ -1724,7 +1756,7 @@ impl EditorState {
             text.lines().any(|l| l.trim_start().strip_prefix("DEF ").is_some_and(|r| r.trim_start().starts_with(&def)))
         };
         let have = scripts.iter().find(has).or_else(|| scripts.iter().find(|s| s.rsplit('/').next() == Some(wanted.as_str()))).cloned();
-        if let Some(res) = have.or_else(|| self.new_script_named(id, &event)) {
+        if let Some(res) = have.or_else(|| self.new_script_named(id, &event, false)) {
             self.add_event(&res, signature);
         }
     }
@@ -1737,18 +1769,19 @@ impl EditorState {
 
     /// Makes a script for an object, attaches and opens it. `event`: the event it's for
     /// (part of its name), or "" for a general script.
-    fn new_script_named(&mut self, id: ObjectId, event: &str) -> Option<String> {
+    fn new_script_named(&mut self, id: ObjectId, event: &str, neo: bool) -> Option<String> {
+        let ext = if neo { "neo" } else { "jlb" };
         let base = Self::script_base(&self.tree.objects[id].name);
         let base = if event.is_empty() { base } else { format!("{}_{}", base, event) };
         // Next to the blueprint it's for (no folders are made for you).
         let dir = self.blueprint_res.as_deref().and_then(|r| r.rsplit_once('/')).map(|(d, _)| d.trim_end_matches('/').to_string()).filter(|d| d.len() > "res:/".len()).unwrap_or_else(|| "res:/".into());
-        let mut res = format!("{}/{}.jlb", dir, base);
+        let mut res = format!("{}/{}.{}", dir, base, ext);
         let mut i = 2;
         while self.project.res_to_path(&res).is_some_and(|p| p.exists()) {
-            res = format!("{}/{}_{}.jlb", dir, base, i);
+            res = format!("{}/{}_{}.{}", dir, base, i, ext);
             i += 1;
         }
-        let text = format!(">> {}'s script. `self` is the object.\n", self.tree.objects[id].name);
+        let text = if neo { gex_core::neo::to_text(&gex_core::neo::new_sheet()) } else { format!(">> {}'s script. `self` is the object.\n", self.tree.objects[id].name) };
         let p = self.project.res_to_path(&res)?;
         let _ = std::fs::create_dir_all(p.parent()?);
         if let Err(e) = std::fs::write(&p, text) {

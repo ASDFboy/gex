@@ -1093,6 +1093,11 @@ fn editor_settings_page(ui: &mut egui::Ui) {
     use crate::view_tools::{prefs, set_prefs, Scope};
     let mut p = prefs();
     let before = p;
+    theme::title(ui, "New scripts");
+    ui.radio_value(&mut p.neo_scripts, false, "JLB scripts (typed code)");
+    ui.radio_value(&mut p.neo_scripts, true, "neoScripts (rows of conditions and actions)");
+    ui.label(RichText::new("Both kinds are always offered; this one comes first. A neoScript can be turned into JLB later.").small().color(theme::TEXT_DIM));
+    ui.add_space(8.0);
     theme::title(ui, "Blueprint view tools");
     ui.label(RichText::new("Snap steps, Grid and Colliders above the blueprint view are kept as you leave them (with the project, on this computer):").small().color(theme::TEXT_DIM));
     ui.radio_value(&mut p.scope, Scope::Blueprint, "For each blueprint: every tab keeps its own");
@@ -1338,7 +1343,7 @@ fn run_command(st: &mut EditorState, c: &str, ws: &mut crate::workspace::Layout)
         },
         "script" => {
             if let Some(id) = st.selected {
-                st.new_script_for(id);
+                st.new_script_for(id, crate::view_tools::prefs().neo_scripts);
             }
         }
         "layout" => {

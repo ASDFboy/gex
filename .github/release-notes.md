@@ -3,6 +3,7 @@
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
 New in 0.7.7:
+- neoScripts: scripts made of rows instead of typed code. Each row says when (created, every frame, a key pressed, a message...), checks conditions (compare two values, or a check like KEY_DOWN, each can be turned around with NOT, all or any of them) and does actions (change a value, or any engine command, picked from the same groups as the Commands window). Rows can have sub-rows, notes, be turned off or moved, and a condition or action can be a small piece of JLB when there's no row for it. They run exactly like JLB (problems show on their row), and "Convert to JLB…" turns one into a typed script after asking (it can't be turned back; a copy goes to the project's .trash). "+ Script" and Events → New script offer both kinds; GEX settings → Editor chooses which comes first.
 - A correction to 0.7.6: an Android game opened within a moment of being installed or updated may still close (Android restarts it then, which the window library GEX uses can't follow); open it again. It no longer freezes there.
 
 New in 0.7.6:

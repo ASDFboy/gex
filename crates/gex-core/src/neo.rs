@@ -208,8 +208,11 @@ impl Out {
     }
 }
 
+/// A command's inputs: empty ones at the end are left out (they take their defaults), empty
+/// ones before a filled one are NULL.
 fn args(a: &[String]) -> String {
-    a.iter().map(|x| if x.trim().is_empty() { "NULL" } else { x.trim() }).collect::<Vec<_>>().join(", ")
+    let n = a.iter().rposition(|x| !x.trim().is_empty()).map_or(0, |i| i + 1);
+    a[..n].iter().map(|x| if x.trim().is_empty() { "NULL" } else { x.trim() }).collect::<Vec<_>>().join(", ")
 }
 
 /// A condition as a JLB expression.
@@ -313,7 +316,7 @@ mod tests {
                     }],
                     ..Default::default()
                 },
-                Event { trigger: "on_create".into(), actions: vec![Act::Call { command: "PRINT".into(), args: vec!["\"hi\"".into()] }], ..Default::default() },
+                Event { trigger: "on_create".into(), actions: vec![Act::Call { command: "PRINT".into(), args: vec!["\"hi\"".into(), "".into()] }], ..Default::default() },
                 Event { trigger: "on_step".into(), off: true, actions: vec![Act::Code("NOPE".into())], ..Default::default() },
                 Event { trigger: "on_step".into(), any: true, conditions: vec![Cond { kind: CondKind::Code("a".into()), not: false }, Cond { kind: CondKind::Code("b".into()), not: false }], ..Default::default() },
             ],

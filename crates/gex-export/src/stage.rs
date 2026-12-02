@@ -41,7 +41,7 @@ pub fn stage_game(project: &gex_core::project::Project, game_dir: &Path, skip: &
             // Text files are read for font names (and, in scripts, files from mounts).
             if e.metadata().is_ok_and(|m| m.len() < 4 << 20) && !is_binary_name(&fname) {
                 if let Ok(text) = std::fs::read_to_string(&p) {
-                    if fname.ends_with(".jblueprint") || fname.ends_with(".jlb") {
+                    if fname.ends_with(".jblueprint") || gex_core::neo::is_script(&fname) {
                         for s in &schemes {
                             if text.contains(s.as_str()) {
                                 warnings.push(format!("{} uses files from {} (they aren't included, so they'll be missing)", rel.display(), s));

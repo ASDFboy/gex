@@ -51,8 +51,8 @@ fn object_button(ui: &mut egui::Ui, st: &EditorState, k: ObjectKind) -> egui::Re
 
 /// The $variables a script declares (from the open editor, or the file read twice a second).
 fn script_vars_of(ui: &egui::Ui, st: &EditorState, res: &str) -> Vec<String> {
-    if let Some(s) = st.scripts.get(res) {
-        return gex_core::object::script_vars(&s.text);
+    if st.scripts.contains_key(res) {
+        return gex_core::object::script_vars(&st.script_jlb(res));
     }
     let id = egui::Id::new(("script vars", res));
     let now = ui.input(|i| i.time);
@@ -61,7 +61,7 @@ fn script_vars_of(ui: &egui::Ui, st: &EditorState, res: &str) -> Vec<String> {
             return v;
         }
     }
-    let v = st.project.read_text(res).map(|t| gex_core::object::script_vars(&t)).unwrap_or_default();
+    let v = st.project.read_text(res).map(|t| gex_core::object::script_vars(&gex_core::neo::source(res, t))).unwrap_or_default();
     ui.data_mut(|d| d.insert_temp(id, (now, v.clone())));
     v
 }
@@ -972,8 +972,8 @@ fn event_label(h: &str) -> String {
 /// Names sent with EMIT / BROADCAST / SEND anywhere in the project's scripts.
 fn broadcast_names(st: &EditorState) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for f in list_files(st, "res://", "jlb") {
-        let text = st.script_text(&f);
+    for f in script_files(st) {
+        let text = st.script_jlb(&f);
         for call in ["EMIT(\"", "BROADCAST(\"", "NET_EMIT(\""] {
             for part in text.split(call).skip(1) {
                 if let Some(name) = part.split('"').next().filter(|n| jlb::value::is_ident(n)) {
@@ -1108,7 +1108,7 @@ pub fn events(ui: &mut egui::Ui, st: &mut EditorState) {
     });
     let mut any = false;
     for res in &scripts {
-        let text = st.script_text(res);
+        let text = st.script_jlb(res);
         // In the order they're written.
         let found = gex_script::world::scan_handlers_text(&text);
         let mut handlers: Vec<(usize, String)> = found.into_iter().filter_map(|h| text.lines().position(|l| l.trim_start().strip_prefix("DEF ").is_some_and(|r| r.trim_start().starts_with(&format!("{}(", h)))).map(|l| (l + 1, h))).collect();
@@ -1146,11 +1146,17 @@ pub fn events(ui: &mut egui::Ui, st: &mut EditorState) {
         return;
     }
     ui.horizontal(|ui| {
-        if ui.small_button("New script").tip("Makes a new script file and opens it.").clicked() {
-            st.new_script_for(id);
-        }
+        crate::docs::menu(ui, "New script", |ui| {
+            crate::theme::fade_in(ui);
+            for neo in script_kinds() {
+                if ui.button(if neo { "neoScript" } else { "JLB script" }).tip(script_kind_tip(neo)).clicked() {
+                    st.new_script_for(id, neo);
+                    ui.close();
+                }
+            }
+        });
         crate::docs::menu(ui, "Attach", |ui| { crate::theme::fade_in(ui);
-            let all: Vec<String> = list_files(st, "res://", "jlb").into_iter().filter(|s| !scripts.contains(s)).collect();
+            let all: Vec<String> = script_files(st).into_iter().filter(|s| !scripts.contains(s)).collect();
             if all.is_empty() {
                 ui.label(RichText::new("No other scripts in the project.").color(theme::TEXT_DIM));
             }
@@ -1166,6 +1172,28 @@ pub fn events(ui: &mut egui::Ui, st: &mut EditorState) {
 }
 
 /// Every file with this extension under a folder (res:// paths).
+/// The kinds of script to offer, the default (GEX settings → Editor) first: true is a neoScript.
+pub fn script_kinds() -> [bool; 2] {
+    let neo = crate::view_tools::prefs().neo_scripts;
+    [neo, !neo]
+}
+
+pub fn script_kind_tip(neo: bool) -> &'static str {
+    if neo {
+        "A script made of rows: when something happens, check conditions, do actions. Picked from lists, no typing needed."
+    } else {
+        "A script typed in JLB."
+    }
+}
+
+/// Every script in the project (typed .jlb and neoScripts), sorted.
+pub fn script_files(st: &EditorState) -> Vec<String> {
+    let mut v = list_files(st, "res://", "jlb");
+    v.extend(list_files(st, "res://", "neo"));
+    v.sort();
+    v
+}
+
 pub fn list_files(st: &EditorState, dir: &str, ext: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_string()];
@@ -1316,7 +1344,7 @@ fn open_tip(name: &str) -> &'static str {
 }
 
 fn is_text_asset(name: &str) -> bool {
-    [".jlb", ".txt", ".vmt", ".wgsl", ".json", ".md"].iter().any(|x| name.ends_with(x))
+    [".jlb", ".neo", ".txt", ".vmt", ".wgsl", ".json", ".md"].iter().any(|x| name.ends_with(x))
 }
 
 /// Opens a project file: a blueprint in its tab, a script or text in the script editor,
@@ -1388,7 +1416,7 @@ fn project_files(ui: &egui::Ui, st: &EditorState) -> std::sync::Arc<Vec<(String,
         };
         let here = |script: &str| st.tree.objects.iter().filter(|(_, n)| !n.from_instance && n.scripts.iter().any(|x| x == script)).count();
         out.retain(|(p, d)| {
-            if *d || !p.ends_with(".jlb") {
+            if *d || !gex_core::neo::is_script(p) {
                 return true;
             }
             let quoted = format!("\"{}\"", p);
@@ -1418,8 +1446,10 @@ fn new_asset_menu(ui: &mut egui::Ui, st: &mut EditorState, dir: &str) {
             }
         }
     });
-    if ui.button("New script").tip("Makes a new script file and opens it.").clicked() {
-        made = st.new_script_file(dir);
+    for neo in script_kinds() {
+        if ui.button(if neo { "New neoScript" } else { "New JLB script" }).tip(script_kind_tip(neo)).clicked() {
+            made = st.new_script_file(dir, neo);
+        }
     }
     if let Some(r) = made {
         let name = r.rsplit('/').next().unwrap_or("").to_string();
@@ -1762,9 +1792,17 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
             })
             .response
             .tip(format!("Makes a new blueprint in {}.", place));
-            if ui.button("+ Script").tip(format!("Makes a new script in {} and opens it.", place)).clicked() {
-                made = st.new_script_file(&dir);
-            }
+            crate::docs::menu(ui, "+ Script", |ui| {
+                crate::theme::fade_in(ui);
+                for neo in script_kinds() {
+                    if ui.button(if neo { "neoScript" } else { "JLB script" }).tip(script_kind_tip(neo)).clicked() {
+                        made = st.new_script_file(&dir, neo);
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .tip(format!("Makes a new script in {} and opens it.", place));
             if ui.button("+ Folder").tip(format!("Makes a new folder in {}.", place)).clicked() {
                 made = st.new_folder(&dir);
             }
