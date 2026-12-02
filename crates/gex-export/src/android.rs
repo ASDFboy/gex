@@ -20,6 +20,13 @@ pub fn export(dest: &Path, libs: &[(String, std::path::PathBuf)], game: &crate::
         if let Ok(v) = attr::SCREEN_ORIENTATION.parse(o) {
             activity.set_attr(attr::SCREEN_ORIENTATION, v);
         }
+        // Every kind of configuration change is the game's to handle (a new size, at most):
+        // Android never restarts the activity for one (a phone's carrier code loading, the
+        // font size or language changing...). See gex-android's gex_on_create.
+        if let Ok(v) = attr::CONFIG_CHANGES.parse(crate::ANDROID_CONFIG_CHANGES) {
+            activity.set_attr(attr::CONFIG_CHANGES, v);
+        }
+        activity.push_child(apk::manifest::meta_data("android.app.func_name", "gex_on_create"));
         // Full screen, no title bar or status bar (android:style/Theme.NoTitleBar.Fullscreen).
         activity.set_attr(attr::THEME, apk::res::ResourceRef::Id(apk::res::ResourceId(0x0103_0007)));
     }
@@ -154,5 +161,14 @@ mod tests {
         assert!(m.contains("gex.game.testgame"), "{}", m);
         assert!(a.read("assets/game.gexpack").is_ok());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod config_tests {
+    #[test]
+    fn every_config_change_is_the_games() {
+        use apk::prelude::*;
+        assert_eq!(attr::CONFIG_CHANGES.parse(crate::ANDROID_CONFIG_CHANGES).unwrap(), apk::res::Value::Hex(crate::ANDROID_CONFIG_CHANGES_BITS));
     }
 }

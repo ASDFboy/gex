@@ -97,10 +97,12 @@ fn manifest(id: &str, label: &str, version_code: u32, landscape: bool) -> Vec<u8
             a(0x0101_0003, "name", "android.app.NativeActivity", V::Str("android.app.NativeActivity")),
             a(0x0101_0010, "exported", "true", V::Bool(true)),
             a(0x0101_001e, "screenOrientation", orientation.0, V::Int(orientation.1)),
-            a(0x0101_001f, "configChanges", "density|keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode", V::Hex(0x1fb0)),
+            a(0x0101_001f, "configChanges", crate::ANDROID_CONFIG_CHANGES, V::Hex(crate::ANDROID_CONFIG_CHANGES_BITS)),
         ],
         vec![
             element("meta-data", vec![a(0x0101_0003, "name", "android.app.lib_name", V::Str("android.app.lib_name")), a(0x0101_0024, "value", "gex_android", V::Str("gex_android"))], vec![], false),
+            // GEX's own entry point (see gex-android's gex_on_create).
+            element("meta-data", vec![a(0x0101_0003, "name", "android.app.func_name", V::Str("android.app.func_name")), a(0x0101_0024, "value", "gex_on_create", V::Str("gex_on_create"))], vec![], false),
             element(
                 "intent-filter",
                 vec![],

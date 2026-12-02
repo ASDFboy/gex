@@ -2326,6 +2326,7 @@ dependencies = [
  "gex-core",
  "gex-player",
  "log",
+ "ndk-sys",
  "winit",
 ]
 

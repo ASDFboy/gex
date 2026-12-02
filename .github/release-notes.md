@@ -3,6 +3,7 @@
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
 New in 0.7.5:
+- Android games no longer freeze ("isn't responding") when Android restarts their screen: a change to the phone's settings (font size, language, the carrier's code loading after a restart...) made Android restart the game's activity and wait for it, which it never answered. Games now handle every such change themselves (re-export them to get this), and if Android does close the activity, the game ends cleanly and starts again when it's opened.
 - Scripts' tabs move the same way: drag one onto another script window's tabs to keep them together, out to give it a window of its own, or onto the tabs at the top of GEX to have it fill the whole area (and down from there to put it back over the blueprint).
 
 New in 0.7.4:

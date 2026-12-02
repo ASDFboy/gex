@@ -14,6 +14,11 @@ pub mod stage;
 pub mod web;
 pub mod windows;
 
+/// Every configuration change an Android game handles itself (so Android never restarts its
+/// activity for one), by name and as the manifest's number.
+pub const ANDROID_CONFIG_CHANGES: &str = "mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|grammaticalGender|fontWeightAdjustment|fontScale";
+pub const ANDROID_CONFIG_CHANGES_BITS: u32 = 0x5000_ffff;
+
 /// What every export needs to know about the game.
 pub struct Game {
     /// Its name, as people see it.

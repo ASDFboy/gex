@@ -53,6 +53,28 @@ mod app {
         .map_err(|e| e.to_string())
     }
 
+    /// The activity's entry point (the manifest's android.app.func_name): android-activity's,
+    /// then GEX's own handling of the activity being destroyed. android-activity waits there
+    /// for the game's loop to end, which winit never does (it only logs "TODO: forward
+    /// onDestroy"), so Android would wait forever and say the app isn't responding. A game ends
+    /// with its activity instead (its saves are written in one step each, so none is left half
+    /// written); Android starts it again in a new process when it's opened.
+    #[no_mangle]
+    pub unsafe extern "C" fn gex_on_create(activity: *mut ndk_sys::ANativeActivity, saved: *mut std::ffi::c_void, saved_size: usize) {
+        extern "C" {
+            fn ANativeActivity_onCreate(activity: *mut ndk_sys::ANativeActivity, saved: *mut std::ffi::c_void, saved_size: usize);
+        }
+        ANativeActivity_onCreate(activity, saved, saved_size);
+        if !activity.is_null() && !(*activity).callbacks.is_null() {
+            (*(*activity).callbacks).onDestroy = Some(on_destroy);
+        }
+    }
+
+    unsafe extern "C" fn on_destroy(_activity: *mut ndk_sys::ANativeActivity) {
+        log::info!("the activity was destroyed: the game ends");
+        std::process::exit(0);
+    }
+
     #[no_mangle]
     fn android_main(app: AndroidApp) {
         android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("gex"));
