@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GEX: a 2D and 3D game engine</title>
-<meta name="description" content="GEX is a 2D and 3D game engine with a tab-per-blueprint editor and game logic written in .jlb. One exe, no installer.">
+<meta name="description" content="GEX is a 2D and 3D game engine with a tab-per-blueprint editor and game logic written in .jlb. Runs on Windows, macOS and Linux; exports games for those, the web, Android and iPhone.">
 <meta property="og:title" content="GEX game engine">
-<meta property="og:description" content="A 2D and 3D game engine with a tab-per-blueprint editor and game logic written in .jlb.">
+<meta property="og:description" content="A 2D and 3D game engine with a tab-per-blueprint editor and game logic written in .jlb. Exports to Windows, macOS, Linux, the web, Android and iPhone.">
 <meta property="og:image" content="https://asdfboy.github.io/gex/scripts.jpg">
 <link rel="icon" type="image/png" href="logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -104,6 +104,11 @@ ol.steps { counter-reset: s; list-style: none; margin: 0; padding: 0; display: g
 ol.steps li { counter-increment: s; background: var(--panel); border: 1px solid var(--line); padding: 20px; }
 ol.steps li::before { content: counter(s); display: block; font: 600 28px var(--mono); color: var(--green); margin-bottom: 6px; }
 .build { margin-top: 28px; }
+.os { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-bottom: 28px; }
+.os div { background: var(--panel); padding: 20px 22px; }
+.os h3 { margin: 0 0 6px; font: 600 16px var(--mono); color: var(--green); }
+.os p { margin: 0 0 8px; color: #cfcfc8; font-size: 15px; }
+.os pre { padding: 10px 12px; background: #0c0c0c; border: 1px solid var(--line); font-size: 13px; }
 
 footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--dim); font-size: 14px; }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
@@ -134,9 +139,11 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
     <h1><img class="logo" src="logo.png" width="96" height="96" alt="GEX logo"><span>GEX<em>.</em></span></h1>
     <p class="lead">A 2D and 3D game engine. Build levels in a tab per blueprint, write game logic as <em>events in .jlb</em>, and press Play.</p>
     <div class="buttons">
-      <a class="btn go" href="https://github.com/ASDFboy/gex/releases/latest/download/GEX.zip">Download for Windows</a>
+      <a class="btn go" data-os="win" href="https://github.com/ASDFboy/gex/releases/latest/download/GEX.zip">Download for Windows</a>
+      <a class="btn" data-os="mac" href="https://github.com/ASDFboy/gex/releases/latest/download/gex-macos">macOS</a>
+      <a class="btn" data-os="linux" href="https://github.com/ASDFboy/gex/releases/latest/download/gex-linux">Linux</a>
       <a class="btn" href="https://github.com/ASDFboy/gex">Source code</a>
-      <span class="small">One .exe, no installer. Docs, templates and a demo game are built in.</span>
+      <span class="small">One program, no installer, and it keeps itself up to date. The docs and the Command reference are built in. <a href="https://github.com/ASDFboy/gex/releases/latest">What's new</a></span>
     </div>
     <figure class="shot">
       <img src="scripts.jpg" width="1600" height="900" alt="The GEX editor: a 2D blueprint with small script windows wired to the objects they belong to">
@@ -152,13 +159,15 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
         <div class="cell"><h3>Blueprints</h3><p>A blueprint is a tree of objects. Any object can be an instance of another blueprint with overrides on top, so editing the enemy updates every enemy.</p></div>
         <div class="cell"><h3>2D</h3><p>Sprites and sprite-sheet animation, text, cameras, trigger areas, physics bodies, tilemaps with automatic collision and A* pathfinding.</p></div>
         <div class="cell"><h3>3D</h3><p>Shapes and models (glTF with skeletal animation, OBJ), lights with shadows, sky, fog, physics and mesh collision.</p></div>
-        <div class="cell"><h3>The editor</h3><p>Move, rotate and scale tools, undo, a debugger with breakpoints, a profiler, an animation timeline, Vim keys if you want them, and live values while the game runs.</p></div>
+        <div class="cell"><h3>The editor</h3><p>Move, rotate and scale tools with snapping, undo, a debugger with breakpoints, a profiler, an animation timeline, Vim keys if you want them, and live values while the game runs. Play runs the game in the view; Build runs it in a window of its own, as players get it.</p></div>
+        <div class="cell"><h3>Windows as tabs</h3><p>Every window and script is a tab: keep several together in one window, pull one out on its own, or drag it into the tabs at the top to fill the whole area.</p></div>
         <div class="cell"><h3>Display</h3><p>Pick a resolution and how it scales: fit with bars, stretch, whole-number pixel scaling, or expand. Full screen fills any screen.</p></div>
-        <div class="cell"><h3>Export</h3><p>File → Export game makes a folder for Windows, Linux or macOS, with your name and icon on it.</p></div>
+        <div class="cell"><h3>Export everywhere</h3><p>File → Export game makes your game for Windows, macOS, Linux, the web (ready for itch.io), Android (an .apk, or an .aab for Google Play) or iPhone and iPad. Each as an installer (Setup.exe, .pkg, .deb, an installable web app) or a portable .zip, with your name and icon. No SDKs or accounts needed.</p></div>
+        <div class="cell"><h3>Looks the same everywhere</h3><p>Fonts a game names go in with it, so text is identical on every computer, phone and browser. Videos play on every system too.</p></div>
         <div class="cell"><h3>UI, sound, input</h3><p>Panels, buttons, text inputs and bars anchored to the screen; sound effects and music; keyboard, mouse and gamepads with named input actions.</p></div>
         <div class="cell"><h3>Particles and tweens</h3><p>Sparks, smoke and trails previewed live in the editor, and any property slid over time with one command.</p></div>
-        <div class="cell"><h3>Multiplayer</h3><p>One player hosts, the others join. Shared objects stay in step between everyone's games, and events cross over: <code>HOST_GAME</code>, <code>JOIN_GAME</code>, <code>NET_SPAWN</code>, <code>NET_EMIT</code>.</p></div>
-        <div class="cell"><h3>Work together</h3><p>Share a project and work on it at the same time: blueprints and scripts stay in step as you edit, and you see each other's tabs, pointers, selections and text cursors.</p></div>
+        <div class="cell"><h3>Multiplayer</h3><p>One player hosts, the others join, even from the web version of the game in a browser. Shared objects stay in step between everyone's games, and events cross over: <code>HOST_GAME</code>, <code>JOIN_GAME</code>, <code>NET_SPAWN</code>, <code>NET_EMIT</code>.</p></div>
+        <div class="cell"><h3>Work together</h3><p>Share a project and work on it at the same time: blueprints and scripts stay in step as you edit, and you see each other's tabs, pointers, selections and text cursors. Or keep a project on GitHub, and it's the same on every computer you use.</p></div>
         <div class="cell"><h3>Half-Life 2 assets</h3><p>Textures, models, maps and sounds read straight from your own Steam install. Never copied into exports.</p></div>
       </div>
     </div>
@@ -203,8 +212,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
           <figcaption>A 3D blueprint: lights, shadows, glow and see-through materials.</figcaption>
         </figure>
         <figure class="shot">
-          <img src="play.jpg" width="1600" height="900" alt="The Breakout sample game running inside the GEX editor" loading="lazy">
-          <figcaption>Breakout, one of the sample games, running in the editor.</figcaption>
+          <img src="play.jpg" width="1600" height="900" alt="A Breakout game running inside the GEX editor" loading="lazy">
+          <figcaption>A Breakout game running right in the editor.</figcaption>
         </figure>
       </div>
     </div>
@@ -213,15 +222,23 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
   <section id="start">
     <div class="wrap">
       <h2><span class="n">04</span>Get started</h2>
-      <p class="sub">Windows 10 or 11 with a graphics card that runs DirectX 12 or Vulkan.</p>
+      <p class="sub">GEX runs on Windows, macOS and Linux. It's one program with nothing to install, and it updates itself when it starts.</p>
+      <div class="os">
+        <div><h3>Windows</h3><p>Windows 10 or 11, with a graphics card that runs DirectX 12 or Vulkan.</p><p><a href="https://github.com/ASDFboy/gex/releases/latest/download/GEX.zip">Download GEX.zip</a>, unzip it anywhere and run <code>GEX.exe</code>.</p></div>
+        <div><h3>macOS</h3><p>macOS 11 or newer, on Apple Silicon or Intel Macs.</p><p><a href="https://github.com/ASDFboy/gex/releases/latest/download/gex-macos">Download gex-macos</a>, then in Terminal:</p><pre>chmod +x gex-macos
+xattr -c gex-macos
+./gex-macos</pre></div>
+        <div><h3>Linux</h3><p>64-bit (x86-64), with Vulkan or OpenGL graphics drivers.</p><p><a href="https://github.com/ASDFboy/gex/releases/latest/download/gex-linux">Download gex-linux</a>, then:</p><pre>chmod +x gex-linux
+./gex-linux</pre></div>
+      </div>
       <ol class="steps">
-        <li><a href="https://github.com/ASDFboy/gex/releases/latest/download/GEX.zip">Download GEX.zip</a> and unzip it anywhere.</li>
-        <li>Run <code>GEX.exe</code>. The project library opens. From then on GEX updates itself when it starts.</li>
-        <li>Open the demo game, or start a new project from a template.</li>
+        <li>Start GEX. The project library opens, with your projects (and those on your GitHub, once you sign in).</li>
+        <li>Make a new project. It starts empty: add a 2D or 3D blueprint.</li>
         <li>Follow <a href="https://github.com/ASDFboy/gex/blob/main/docs/TUTORIAL-1-BASICS.md">Tutorial 1</a>: objects, scripts, collisions, a score, a menu, export.</li>
+        <li>Press Play to try it in the editor, Build to run it as players get it, and File → Export game to share it.</li>
       </ol>
       <div class="build">
-        <p class="small">On Linux or macOS, build it from source with Rust 1.85 or newer:</p>
+        <p class="small">Or build it from source with Rust 1.85 or newer:</p>
         <div class="code"><pre>git clone https://github.com/ASDFboy/gex
 cd gex
 cargo run --release -p gex-editor</pre></div>
@@ -236,5 +253,20 @@ cargo run --release -p gex-editor</pre></div>
     <span><a href="https://github.com/ASDFboy/gex/tree/main/docs">Documentation</a> · <a href="https://github.com/ASDFboy/gex/releases">Releases</a> · Icons: <a href="http://www.famfamfam.com/lab/icons/silk/">Silk</a> (CC BY 2.5)</span>
   </div>
 </footer>
+<script>
+// The download for the system this page is open on is the green one.
+(function () {
+  var p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  var os = /mac/i.test(p) ? "mac" : /linux/i.test(p) && !/android/i.test(navigator.userAgent) ? "linux" : null;
+  if (!os) return;
+  var all = document.querySelectorAll(".buttons [data-os]");
+  for (var i = 0; i < all.length; i++) {
+    var b = all[i], me = b.getAttribute("data-os") === os;
+    b.classList.toggle("go", me);
+    if (b.getAttribute("data-os") === "win") b.textContent = me ? "Download for Windows" : "Windows";
+    if (me) b.textContent = "Download for " + (os === "mac" ? "macOS" : "Linux");
+  }
+})();
+</script>
 </body>
 </html>
