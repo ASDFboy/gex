@@ -312,6 +312,12 @@ blueprint's sprites and labels by layer, in the order they were drawn.
 | `QUIT()` | stops the game |
 | `FULLSCREEN(on)` | switches the game window to full screen (TRUE) or back (FALSE); with no input, gives whether it is |
 | `WINDOW_TITLE(text)` | changes the game window's title |
+| `WINDOW_BORDERS(on)` | shows (TRUE) or hides (FALSE) the game window's title bar and edges |
+| `WINDOW_ON_TOP(on)` | keeps the game window in front of other windows (TRUE) or not (FALSE) |
+| `WINDOW_CLICK_THROUGH(on)` | lets clicks go through the game window to what's behind it (TRUE) or not |
+| `WINDOW_POSITION(x, y)` | moves the game window to x, y on the screen (in pixels) |
+| `WINDOW_ICON(picture)` | changes the game window's icon to a picture in the project |
+| `WINDOW_MINIMIZE(on)` | minimizes the game window (TRUE) or brings it back (FALSE) |
 | `PAUSE(on)` | pauses the game (TRUE) or carries on (FALSE): only objects in the group while_paused keep running, for a pause menu |
 | `PAUSED()` | TRUE while the game is paused |
 | `TIME_SCALE(scale)` | how fast game time runs: 1 normal, 0.3 slow motion, 2 double; with no input, gives the current scale |

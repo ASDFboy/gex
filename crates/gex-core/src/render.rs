@@ -595,6 +595,25 @@ pub struct Rect2D {
     pub size: Vec2,
 }
 
+/// What scripts asked of the game's window; None = as the player made it. Only a game in a
+/// window of its own (Build, exports) acts on these; in the editor's view they do nothing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WindowWish {
+    /// The title bar and edges (FALSE: a bare window).
+    pub borders: Option<bool>,
+    /// Kept in front of other windows.
+    pub on_top: Option<bool>,
+    /// Clicks go through to whatever is behind the window.
+    pub click_through: Option<bool>,
+    /// Moved to (x, y) screen pixels; the number counts moves, so the same place twice moves
+    /// it back after the player dragged it.
+    pub position: Option<([f32; 2], u32)>,
+    /// The window's icon (a picture in the project).
+    pub icon: Option<String>,
+    /// Minimized (TRUE) or brought back; counted like position.
+    pub minimized: Option<(bool, u32)>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct RenderList {
     pub sprites: Vec<Sprite>,
@@ -634,6 +653,8 @@ pub struct RenderList {
     pub post_values: [f32; 4],
     /// The game's window title (WINDOW_TITLE); None = as it is.
     pub window_title: Option<String>,
+    /// What scripts asked of the game's window (WINDOW_BORDERS, WINDOW_ON_TOP...).
+    pub window: WindowWish,
     /// The project's display settings: resolution, full screen, scaling (scripts can change them).
     pub display: crate::settings::Display,
     /// The project's graphics settings (scripts can change them while playing).

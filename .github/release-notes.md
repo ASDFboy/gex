@@ -2,6 +2,14 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.7.9:
+- Play runs the game from its main blueprint, the way players start it (F6 still runs the blueprint you're editing). Build does the same.
+- Making something new in the Assets panel (a blueprint, script, folder...) picks its whole name, so typing replaces it.
+- In Events, right-click an attached script's name for Open, Detach, Copy path, Rename, Show in file manager and Delete (Delete takes it off every object and moves the file to the project's .trash).
+- New script commands for the game window (Build and exported games): WINDOW_BORDERS (hide the title bar and edges), WINDOW_ON_TOP, WINDOW_CLICK_THROUGH, WINDOW_POSITION, WINDOW_ICON and WINDOW_MINIMIZE. WINDOW_TITLE was already there.
+- Splash screen (Project settings → General): a picture on a color, with the game's name if you like. It shows as the game opens, for as long as you set, fades in and out, and a key or click can skip it. The game waits until it's done.
+- Windows installer options (Project settings → General): publisher, a welcome message, a license players must agree to, whether the desktop shortcut starts ticked, whether players can choose the folder, and a Play button at the end. Re-export to get them.
+
 New in 0.7.8:
 - Themes (GEX settings → Appearance): change how GEX itself looks; exported games aren't affected. The default look is the same as before.
   - Built-in themes to click: GEX Dark, GEX Light, Midnight, High contrast, Frutiger Aero, Skeuomorphic, Metallic and Glass. Editing one makes your own copy. Themes can be imported and exported as .gextheme files, with their fonts and pictures inside.

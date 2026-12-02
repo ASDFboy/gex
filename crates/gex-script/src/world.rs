@@ -183,6 +183,7 @@ pub struct WorldState {
     /// A script asked for the mouse to be hidden and held (first-person look).
     pub mouse_locked: bool,
     pub window_title: Option<String>,
+    pub window: gex_core::render::WindowWish,
     /// DRAW_* commands from this frame.
     pub draws: Vec<crate::commands::Draw>,
     /// This frame's DRAW_* in screen space (screen: TRUE, or inside on_draw_gui).
@@ -370,6 +371,7 @@ impl Game {
             mouse_delta: [0.0; 2],
             mouse_locked: false,
             window_title: None,
+            window: Default::default(),
             draws: Vec::new(),
             draws_screen: Vec::new(),
             canvas_draws: HashMap::new(),
@@ -1667,6 +1669,7 @@ impl Game {
         list.mouse_locked = st.mouse_locked;
         list.display = st.project.config.display.clone();
         list.window_title = st.window_title.clone();
+        list.window = st.window.clone();
         let jolt = Self::shake_offset(&st);
         if let Some(cam) = &mut list.camera2d {
             if let Some(c) = st.cam2_center {

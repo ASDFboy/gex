@@ -19,6 +19,9 @@ pub struct SetupInfo {
     pub version: String,
     /// The program's file name in the install folder ("Name.exe").
     pub exe: String,
+    /// The project's installer settings (older installers have none: the defaults).
+    #[serde(default)]
+    pub options: gex_core::project::InstallerOptions,
 }
 
 /// Makes the installer. `program`: the game's program (the player with its icon); `game`: the
@@ -162,7 +165,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("game/sub")).unwrap();
         std::fs::write(dir.join("game/project.jproj"), "p").unwrap();
         std::fs::write(dir.join("game/sub/a.txt"), "aaa").unwrap();
-        let info = super::SetupInfo { name: "Dash".into(), id: "gex.game.dash".into(), version: "1.0".into(), exe: "Dash.exe".into() };
+        let info = super::SetupInfo { name: "Dash".into(), id: "gex.game.dash".into(), version: "1.0".into(), exe: "Dash.exe".into(), options: gex_core::project::InstallerOptions { license: "Be nice.".into(), ..Default::default() } };
         let out = dir.join("Dash Setup.exe");
         super::setup(b"MZprogram", &dir.join("game"), &info, b"png", &out).unwrap();
         let (program, _, _) = super::find_setup(&out).unwrap();

@@ -303,7 +303,7 @@ impl Runner {
                     // Settings scripts changed last for the whole run, across blueprints.
                     let (fade, title, graphics, display, physics, actions) = {
                         let st = game.st.borrow();
-                        (st.fade.clone(), st.window_title.clone(), st.project.config.graphics.clone(), st.project.config.display.clone(), st.physics.settings.clone(), st.input.actions.clone())
+                        (st.fade.clone(), (st.window_title.clone(), st.window.clone()), st.project.config.graphics.clone(), st.project.config.display.clone(), st.physics.settings.clone(), st.input.actions.clone())
                     };
                     // A multiplayer game carries on in the next blueprint.
                     let net = {
@@ -323,7 +323,7 @@ impl Runner {
                                 game.set_pause_hook(pause_hook(bp.clone(), tx.clone(), debug.clone(), cancel.clone()));
                             }
                             let mut st = game.st.borrow_mut();
-                            st.window_title = title;
+                            (st.window_title, st.window) = title;
                             st.project.config.graphics = graphics;
                             st.project.config.display = display;
                             st.physics.settings = physics;

@@ -114,6 +114,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("TIME_SCALE", "(scale)", "how fast game time runs: 1 normal, 0.3 slow motion, 2 double; with no input, gives the current scale"),
     ("FULLSCREEN", "(on)", "switches the game window to full screen (TRUE) or back (FALSE); with no input, gives whether it is"),
     ("WINDOW_TITLE", "(text)", "changes the game window's title"),
+    ("WINDOW_BORDERS", "(on)", "shows (TRUE) or hides (FALSE) the game window's title bar and edges"),
+    ("WINDOW_ON_TOP", "(on)", "keeps the game window in front of other windows (TRUE) or not (FALSE)"),
+    ("WINDOW_CLICK_THROUGH", "(on)", "lets clicks go through the game window to what's behind it (TRUE) or not (FALSE)"),
+    ("WINDOW_POSITION", "(x, y)", "moves the game window to x, y on the screen (in pixels)"),
+    ("WINDOW_ICON", "(picture)", "changes the game window's icon to a picture in the project"),
+    ("WINDOW_MINIMIZE", "(on)", "minimizes the game window (TRUE) or brings it back (FALSE)"),
     ("QUIT", "()", "stops the game"),
     ("SET_GRAPHICS", "(setting, value)", "changes a project graphics setting while the game runs (render_scale, shadows, bloom, tonemap, exposure, saturation, vignette...; see Project settings)"),
     ("GRAPHICS", "(setting)", "a graphics setting's value; with no input, a table of all of them"),
@@ -1633,6 +1639,36 @@ impl Host for EngineHost {
             }
             "WINDOW_TITLE" => {
                 st.window_title = Some(text_arg(name, &a, 0)?);
+                Ok(Value::Null)
+            }
+            "WINDOW_BORDERS" => {
+                st.window.borders = Some(truthy(a.first(), true));
+                Ok(Value::Null)
+            }
+            "WINDOW_ON_TOP" => {
+                st.window.on_top = Some(truthy(a.first(), true));
+                Ok(Value::Null)
+            }
+            "WINDOW_CLICK_THROUGH" => {
+                st.window.click_through = Some(truthy(a.first(), true));
+                Ok(Value::Null)
+            }
+            "WINDOW_POSITION" => {
+                let n = st.window.position.map(|p| p.1 + 1).unwrap_or(0);
+                st.window.position = Some(([num_arg(&a, 0, 0.0) as f32, num_arg(&a, 1, 0.0) as f32], n));
+                Ok(Value::Null)
+            }
+            "WINDOW_ICON" => {
+                let p = text_arg(name, &a, 0)?;
+                if st.project.res_to_path(&p).is_none_or(|f| !f.is_file()) && !p.starts_with("gex://") {
+                    return err(format!("WINDOW_ICON: {} isn't a file in the project", p));
+                }
+                st.window.icon = Some(p);
+                Ok(Value::Null)
+            }
+            "WINDOW_MINIMIZE" => {
+                let n = st.window.minimized.map(|p| p.1 + 1).unwrap_or(0);
+                st.window.minimized = Some((truthy(a.first(), true), n));
                 Ok(Value::Null)
             }
             "QUIT" => {

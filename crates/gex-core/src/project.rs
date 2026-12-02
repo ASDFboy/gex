@@ -43,6 +43,12 @@ pub struct ProjectConfig {
     pub vsync: Option<bool>,
     /// A .png for the window and the exported program's icon.
     pub icon: String,
+    /// What shows while the game opens.
+    #[serde(skip_serializing_if = "Splash::is_default")]
+    pub splash: Splash,
+    /// The Windows installer's (Setup.exe) words and choices.
+    #[serde(skip_serializing_if = "InstallerOptions::is_default")]
+    pub installer: InstallerOptions,
     /// Which version of the file this is (see migrate): 0 for files from before 0.5.6, which
     /// wrote down every setting, defaults too.
     #[serde(default)]
@@ -54,7 +60,68 @@ pub const PROJECT_FORMAT: u32 = 1;
 
 impl Default for ProjectConfig {
     fn default() -> Self {
-        ProjectConfig { name: "New Game".into(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), format: PROJECT_FORMAT }
+        ProjectConfig { name: "New Game".into(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), splash: Default::default(), installer: Default::default(), format: PROJECT_FORMAT }
+    }
+}
+
+/// A splash screen: a picture on a color, shown for a while as the game opens (a game in a
+/// window of its own: Build and exports; not Play in the editor).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Splash {
+    /// A picture in the project ("" for just the color, or the game's name if `name` is on).
+    pub picture: String,
+    /// "#rrggbb".
+    pub background: String,
+    /// How long it shows (0: no splash screen).
+    pub seconds: f32,
+    /// How long it fades in and out.
+    pub fade: f32,
+    /// A key, click or touch skips it.
+    pub skippable: bool,
+    /// The game's name under the picture.
+    pub name: bool,
+}
+
+impl Default for Splash {
+    fn default() -> Self {
+        Splash { picture: String::new(), background: "#000000".into(), seconds: 0.0, fade: 0.4, skippable: true, name: false }
+    }
+}
+
+impl Splash {
+    pub fn is_default(&self) -> bool {
+        *self == Splash::default()
+    }
+}
+
+/// The Windows installer's words and choices.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct InstallerOptions {
+    /// Who makes the game (shown in the installer and Settings → Apps).
+    pub publisher: String,
+    /// A few words shown at the top of the installer.
+    pub welcome: String,
+    /// Terms the player must agree to before installing ("" for none).
+    pub license: String,
+    /// "Add a shortcut to the desktop" starts ticked.
+    pub desktop_shortcut: bool,
+    /// The player can pick where it goes.
+    pub choose_folder: bool,
+    /// A Play button when it's done.
+    pub offer_play: bool,
+}
+
+impl Default for InstallerOptions {
+    fn default() -> Self {
+        InstallerOptions { publisher: String::new(), welcome: String::new(), license: String::new(), desktop_shortcut: false, choose_folder: true, offer_play: true }
+    }
+}
+
+impl InstallerOptions {
+    pub fn is_default(&self) -> bool {
+        *self == InstallerOptions::default()
     }
 }
 

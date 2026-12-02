@@ -370,6 +370,7 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
             script_windows(ui, l, st, &tab, view);
         }
         tool_windows(ui, l, st);
+        crate::panels::asset_dialogs(ui, st);
         // The Command reference in a window of its own.
         if st.commands_floating {
             let mut open = true;

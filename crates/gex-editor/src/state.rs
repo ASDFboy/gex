@@ -1989,8 +1989,7 @@ impl EditorState {
     pub fn build_and_run(&mut self) {
         self.build = None; // closes a build that's still running
         self.save_all();
-        // Like Play, it starts in the blueprint being edited.
-        let start = self.blueprint_res.clone();
+        // Like Play, it starts from the project's main blueprint (as players get it).
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!("gex-build-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2016,10 +2015,7 @@ impl EditorState {
             }
             {
                 // This computer's mounts too (they're kept apart from the project file).
-                let mut cfg = self.project.config.clone();
-                if let Some(start) = &start {
-                    cfg.main_blueprint = start.clone();
-                }
+                let cfg = self.project.config.clone();
                 let text = ron::ser::to_string_pretty(&cfg, ron::ser::PrettyConfig::new().struct_names(false)).map_err(|e| e.to_string())?;
                 std::fs::write(dir.join(gex_core::project::PROJECT_FILE), text).map_err(|e| e.to_string())?;
             }
@@ -2177,7 +2173,7 @@ impl EditorState {
                     (Platform::Windows, Kind::Installer) => {
                         let out = dest.join(format!("{} Setup.exe", file_name));
                         let program = std::fs::read(stage.join(format!("{}.exe", file_name))).map_err(|e| e.to_string())?;
-                        let info = gex_export::windows::SetupInfo { name: title.clone(), id, version, exe: format!("{}.exe", file_name) };
+                        let info = gex_export::windows::SetupInfo { name: title.clone(), id, version, exe: format!("{}.exe", file_name), options: self.project.config.installer.clone() };
                         let icon = self.export_icon(&mut warnings);
                         let icon = gex_export::Game { name: String::new(), pack: Vec::new(), icon: Some(icon), landscape: true }.icon_png(128, &[]);
                         gex_export::windows::setup(&program, &stage.join("game"), &info, &icon, &out)?;

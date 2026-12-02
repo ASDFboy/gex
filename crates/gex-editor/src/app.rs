@@ -957,6 +957,7 @@ impl EditorApp {
                 }
                 ui.end_row();
             });
+            splash_and_installer(ui, &mut st.project.config);
             }
             if f.tab == 4 {
             theme::title(ui, "Input actions");
@@ -1625,7 +1626,8 @@ fn play_controls(ui: &mut egui::Ui, st: &mut EditorState, rtl: bool) {
     }
     let playing = st.playing.is_some();
     if !playing {
-        if theme::primary_button(ui, "▶  Play", crate::themes::palette().play.c()).tip("Run this blueprint (F6). F5 runs the game from its main blueprint.").clicked() {
+        if theme::primary_button(ui, "▶  Play", crate::themes::palette().play.c()).tip("Run the game from its main blueprint (F5). F6 runs the blueprint you're editing.").clicked() {
+            st.play_from_start();
             st.play();
         }
     } else if theme::primary_button(ui, "■  Stop", crate::themes::palette().stop.c()).tip("Stop the game (F5 or F6)").clicked() {
@@ -1635,4 +1637,57 @@ fn play_controls(ui: &mut egui::Ui, st: &mut EditorState, rtl: bool) {
     if !rtl {
         build(ui, st);
     }
+}
+
+/// Project settings → General: the splash screen and the Windows installer.
+fn splash_and_installer(ui: &mut egui::Ui, cfg: &mut gex_core::project::ProjectConfig) {
+    ui.add_space(6.0);
+    egui::CollapsingHeader::new("Splash screen").default_open(cfg.splash.seconds > 0.0).show(ui, |ui| {
+        let s = &mut cfg.splash;
+        ui.label(RichText::new("Shows as the game opens, before its first blueprint (Build and exported games; Play in the editor skips it).").small().color(theme::text_dim()));
+        ui.horizontal(|ui| {
+            ui.add(egui::Slider::new(&mut s.seconds, 0.0..=10.0).suffix(" s"));
+            ui.label("How long (0: none)");
+        });
+        if s.seconds > 0.0 {
+            ui.horizontal(|ui| {
+                let r = ui.add(egui::TextEdit::singleline(&mut s.picture).hint_text("drop a picture here").desired_width(260.0));
+                if let Some(p) = r.dnd_release_payload::<panels::AssetPath>() {
+                    s.picture = p.0.clone();
+                }
+                ui.label("Picture");
+            });
+            ui.horizontal(|ui| {
+                let mut c = theme::hex(&s.background).unwrap_or(egui::Color32::BLACK);
+                if egui::color_picker::color_edit_button_srgba(ui, &mut c, egui::color_picker::Alpha::Opaque).changed() {
+                    s.background = format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+                }
+                ui.label("Background");
+            });
+            ui.horizontal(|ui| {
+                ui.add(egui::Slider::new(&mut s.fade, 0.0..=2.0).suffix(" s"));
+                ui.label("Fade in and out");
+            });
+            ui.checkbox(&mut s.name, "The game's name under the picture");
+            ui.checkbox(&mut s.skippable, "A key, click or touch skips it");
+        }
+    });
+    egui::CollapsingHeader::new("Windows installer").show(ui, |ui| {
+        let o = &mut cfg.installer;
+        ui.label(RichText::new("For Export → Windows → Installer (Setup.exe). Mac and Linux installers use their system's own.").small().color(theme::text_dim()));
+        egui::Grid::new("installer opts").num_columns(2).show(ui, |ui| {
+            ui.label("Publisher");
+            ui.add(egui::TextEdit::singleline(&mut o.publisher).hint_text("you or your studio").desired_width(300.0));
+            ui.end_row();
+            ui.label("Welcome");
+            ui.add(egui::TextEdit::multiline(&mut o.welcome).hint_text("a few words at the top of the installer").desired_rows(2).desired_width(300.0));
+            ui.end_row();
+            ui.label("License");
+            ui.add(egui::TextEdit::multiline(&mut o.license).hint_text("terms players must agree to (leave empty for none)").desired_rows(3).desired_width(300.0));
+            ui.end_row();
+        });
+        ui.checkbox(&mut o.desktop_shortcut, "\"Add a shortcut to the desktop\" starts ticked");
+        ui.checkbox(&mut o.choose_folder, "Players can choose where it's installed");
+        ui.checkbox(&mut o.offer_play, "A Play button when it's installed");
+    });
 }

@@ -59,6 +59,14 @@ pub struct PlayerApp {
     /// The window settings last asked of the OS (None until the first frame).
     applied: Option<gex_core::settings::Display>,
     applied_title: Option<String>,
+    /// The splash screen (project settings), its picture and when it started.
+    splash: gex_core::project::Splash,
+    splash_tex: Option<Option<egui::TextureHandle>>,
+    splash_start: Option<f64>,
+    splash_done: bool,
+    game_name: String,
+    /// What's been done of the scripts' window wishes.
+    applied_window: gex_core::render::WindowWish,
     /// Full screen as the window last reported it.
     last_real_full: Option<bool>,
     /// The player switched full screen: hold it until the game's frames agree...
@@ -76,10 +84,11 @@ impl PlayerApp {
         let text = project.read_text(&project.config.main_blueprint)?;
         let tree = gex_core::blueprint::load(&text, &|p: &str| project.read_text(p)).map_err(|e| e.0)?;
         let vfs = gex_assets::Vfs::new(&project.dir, &project.config);
+        let (splash, game_name) = (project.config.splash.clone(), project.config.name.clone());
         let mut list = gex_core::render::extract(&tree);
         list.graphics = project.config.graphics.clone();
         list.display = project.config.display.clone();
-        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, last_real_full: None, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0) })
+        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0) })
     }
 }
 
@@ -137,6 +146,107 @@ impl PlayerApp {
         self.pending_full = Some(v);
         self.report_full = Some(v);
     }
+}
+
+impl PlayerApp {
+    /// The splash screen while it shows (the game waits: it only moves on frames asked for).
+    /// Gives whether it's showing.
+    fn show_splash(&mut self, ui: &mut egui::Ui) -> bool {
+        let sp = &self.splash;
+        if self.splash_done || sp.seconds <= 0.0 {
+            return false;
+        }
+        let ctx = ui.ctx().clone();
+        let now = ctx.input(|i| i.time);
+        let start = *self.splash_start.get_or_insert(now);
+        let t = (now - start) as f32;
+        let fade = sp.fade.max(0.0);
+        let total = sp.seconds + fade;
+        let skip = sp.skippable && t > 0.15 && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. } | egui::Event::PointerButton { pressed: true, .. } | egui::Event::Touch { .. })));
+        if t >= total || skip {
+            self.splash_done = true;
+            // (The key or click that skipped it isn't the game's.)
+            self.taps.clear();
+            self.tap_buttons.clear();
+            return false;
+        }
+        if self.splash_tex.is_none() {
+            let tex = (!sp.picture.is_empty()).then(|| self.vfs.read(&sp.picture).ok().and_then(|b| image::load_from_memory(&b).ok())).flatten().map(|img| {
+                let rgba = img.to_rgba8();
+                let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], &rgba);
+                // (Small pictures, like pixel art, stay sharp when made bigger.)
+                let filter = if rgba.width().max(rgba.height()) < 256 { egui::TextureOptions::NEAREST } else { egui::TextureOptions::LINEAR };
+                ctx.load_texture("gex splash", ci, filter)
+            });
+            self.splash_tex = Some(tex);
+        }
+        let a = if fade > 0.0 { (t / fade).min((total - t) / fade).clamp(0.0, 1.0) } else { 1.0 };
+        let bg = hex(&sp.background).unwrap_or(egui::Color32::BLACK);
+        let rect = ctx.content_rect();
+        let p = ui.painter();
+        p.rect_filled(rect, 0.0, bg);
+        let mut bottom = rect.center().y;
+        if let Some(Some(tex)) = &self.splash_tex {
+            let size = tex.size_vec2();
+            let k = (rect.width() * 0.6 / size.x).min(rect.height() * 0.6 / size.y);
+            let r = egui::Rect::from_center_size(rect.center(), size * k);
+            p.image(tex.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE.gamma_multiply(a));
+            bottom = r.bottom();
+        }
+        if sp.name {
+            let lum = 0.299 * bg.r() as f32 + 0.587 * bg.g() as f32 + 0.114 * bg.b() as f32;
+            let c = if lum > 140.0 { egui::Color32::from_gray(20) } else { egui::Color32::from_gray(235) };
+            let size = (rect.height() * 0.05).clamp(16.0, 56.0);
+            p.text(egui::pos2(rect.center().x, bottom + size * 0.6), egui::Align2::CENTER_TOP, &self.game_name, egui::FontId::proportional(size), c.gamma_multiply(a));
+        }
+        ctx.request_repaint();
+        true
+    }
+
+    /// Carries out what scripts asked of the window (WINDOW_BORDERS, WINDOW_ON_TOP...).
+    fn apply_window(&mut self, ctx: &egui::Context) {
+        use egui::ViewportCommand as V;
+        let w = self.list.window.clone();
+        if PHONE || w == self.applied_window {
+            return;
+        }
+        let a = &self.applied_window;
+        if let Some(b) = w.borders.filter(|b| a.borders != Some(*b)) {
+            ctx.send_viewport_cmd(V::Decorations(b));
+        }
+        if let Some(t) = w.on_top.filter(|t| a.on_top != Some(*t)) {
+            ctx.send_viewport_cmd(V::WindowLevel(if t { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal }));
+        }
+        if let Some(t) = w.click_through.filter(|t| a.click_through != Some(*t)) {
+            ctx.send_viewport_cmd(V::MousePassthrough(t));
+        }
+        if let Some((p, _)) = w.position.filter(|p| a.position != Some(*p)) {
+            let ppp = ctx.pixels_per_point();
+            ctx.send_viewport_cmd(V::OuterPosition(egui::pos2(p[0] / ppp, p[1] / ppp)));
+        }
+        if let Some((m, _)) = w.minimized.filter(|m| a.minimized != Some(*m)) {
+            ctx.send_viewport_cmd(V::Minimized(m));
+        }
+        if let Some(path) = w.icon.as_ref().filter(|p| a.icon.as_ref() != Some(*p)) {
+            match self.vfs.read(path).ok().and_then(|b| image::load_from_memory(&b).ok()) {
+                Some(img) => {
+                    // (Big pictures are made icon-sized: systems only show up to 256 pixels.)
+                    let img = if img.width() > 256 || img.height() > 256 { img.thumbnail(256, 256) } else { img };
+                    let rgba = img.to_rgba8();
+                    let (width, height) = rgba.dimensions();
+                    ctx.send_viewport_cmd(V::Icon(Some(std::sync::Arc::new(egui::IconData { rgba: rgba.into_raw(), width, height }))));
+                }
+                None => eprintln!("WINDOW_ICON: couldn't read the picture {}", path),
+            }
+        }
+        self.applied_window = w;
+    }
+}
+
+fn hex(s: &str) -> Option<egui::Color32> {
+    let h = s.trim().trim_start_matches('#');
+    let v = u32::from_str_radix(h, 16).ok().filter(|_| h.len() == 6)?;
+    Some(egui::Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
 }
 
 /// Sizes the game's window (not full screen): the resolution times window_scale in real
@@ -225,6 +335,7 @@ impl eframe::App for PlayerApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.list.window_title.clone().unwrap()));
             self.applied_title = self.list.window_title.clone();
         }
+        self.apply_window(&ctx);
         // MOUSE_LOCK, let go while the window isn't focused.
         let want = self.list.mouse_locked && ctx.input(|i| i.focused);
         if want != self.cursor_locked {
@@ -233,6 +344,9 @@ impl eframe::App for PlayerApp {
         }
         let (pad_keys, axes) = self.pads.poll();
         keys.extend(pad_keys);
+        if self.show_splash(ui) {
+            return;
+        }
         let Some(rs) = frame.wgpu_render_state() else { return };
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let rect = ui.max_rect();

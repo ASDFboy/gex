@@ -1130,10 +1130,43 @@ pub fn events(ui: &mut egui::Ui, st: &mut EditorState) {
     let mut detach = None;
     for (i, res) in scripts.iter().enumerate() {
         ui.horizontal(|ui| {
-            if ui.link(res.trim_start_matches("res://")).clicked() {
+            let link = ui.link(res.trim_start_matches("res://"));
+            if link.clicked() {
                 st.open_script(res, None);
             }
-            if !playing && ui.small_button("Detach").tip("Remove from this object (the file stays)").clicked() {
+            // Right-click: what the Assets panel offers for the file, and Detach.
+            link.context_menu(|ui| {
+                crate::theme::fade_in(ui);
+                if ui.button("Open").clicked() {
+                    st.open_script(res, None);
+                    ui.close();
+                }
+                if !playing && ui.button("Detach").tip("Remove from this object (the file stays)").clicked() {
+                    detach = Some(i);
+                    ui.close();
+                }
+                copy_path_button(ui, res);
+                ui.separator();
+                if ui.button("Rename…").tip("Gives it a new name. Blueprints that use it are updated.").clicked() {
+                    let name = res.rsplit('/').next().unwrap_or_default().to_string();
+                    set_dialog(ui.ctx(), AssetDialog::Rename(res.clone(), name));
+                    ui.close();
+                }
+                if ui.button("Show in file manager").tip("Opens the folder it's in.").clicked() {
+                    if let Some(p) = st.project.res_to_path(res) {
+                        crate::files::reveal(&p);
+                    }
+                    ui.close();
+                }
+                if !playing {
+                    ui.separator();
+                    if ui.button(RichText::new("Delete").color(theme::bad())).tip("Takes it off every object that has it and moves the file to the project's hidden .trash folder").clicked() {
+                        set_dialog(ui.ctx(), AssetDialog::Delete(res.clone()));
+                        ui.close();
+                    }
+                }
+            });
+            if !playing && ui.small_button("Detach").tip("Remove from this object (the file stays). Right-click the name for more").clicked() {
                 detach = Some(i);
             }
         });
@@ -1835,7 +1868,6 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
         });
     }
     ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));
-    asset_dialogs(ui, st);
     let files = project_files(ui, st);
     let needle = filter.trim().to_lowercase();
     let preview = st.asset_selected.clone().filter(|s| gex_assets::image_load::is_image(s) || gex_assets::model::is_model(s) || is_sound(s));
@@ -2043,7 +2075,8 @@ fn set_dialog(ctx: &egui::Context, d: AssetDialog) {
 }
 
 /// The rename / delete dialog, if one is open.
-fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
+/// (Shown every frame from the workspace, so dialogs opened anywhere appear.)
+pub fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
     // The open dialog, if any.
     let ctx = ui.ctx().clone();
     let Some(mut d) = ctx.data(|m| m.get_temp::<Option<AssetDialog>>(dialog_id())).flatten() else { return };
@@ -2062,8 +2095,15 @@ fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
             if !ext.is_empty() && name.ends_with(&ext) {
                 name.truncate(name.len() - ext.len());
             }
-            let r = ui.text_edit_singleline(name);
-            r.request_focus();
+            let mut out = egui::TextEdit::singleline(name).show(ui);
+            // The whole name is picked when the dialog opens, so typing replaces it.
+            let fresh = egui::Id::new(("rename picked", res.as_str()));
+            if !ui.data(|d| d.get_temp::<bool>(fresh).unwrap_or(false)) {
+                out.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(name.chars().count()))));
+                out.state.store(ui.ctx(), out.response.id);
+                ui.data_mut(|d| d.insert_temp(fresh, true));
+            }
+            out.response.request_focus();
             ui.label(RichText::new("Blueprints and scripts that use it are updated too.").small().color(theme::text_dim()));
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
             if ui.button("Rename").clicked() || enter {
@@ -2106,5 +2146,10 @@ fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
         }
     }});
     let keep = open && !done;
+    if !keep {
+        if let AssetDialog::Rename(res, _) = &d {
+            ctx.data_mut(|m| m.remove::<bool>(egui::Id::new(("rename picked", res.as_str()))));
+        }
+    }
     ctx.data_mut(|m| m.insert_temp(dialog_id(), if keep { Some(d) } else { None }));
 }

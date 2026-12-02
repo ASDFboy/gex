@@ -144,7 +144,7 @@ fn register(info: &SetupInfo, dir: &Path, exe: &Path, size_kb: u64) -> Result<()
             ("InstallLocation", dir.to_string_lossy().into_owned()),
             ("UninstallString", format!("\"{}\" --uninstall", exe_s)),
             ("QuietUninstallString", format!("\"{}\" --uninstall-quiet", exe_s)),
-            ("Publisher", info.name.clone()),
+            ("Publisher", if info.options.publisher.trim().is_empty() { info.name.clone() } else { info.options.publisher.clone() }),
         ];
         for (n, v) in strings {
             let v = wide(&v);
@@ -226,6 +226,8 @@ pub struct InstallerApp {
     info: SetupInfo,
     dir: String,
     desktop: bool,
+    /// The player agreed to the license (when there is one).
+    agreed: bool,
     stage: Stage,
     icon_png: Option<Vec<u8>>,
     icon: Option<egui::TextureHandle>,
@@ -236,12 +238,16 @@ impl InstallerApp {
         let (info, mut z) = gex_export::windows::open_setup(&setup)?;
         let icon_png = gex_export::windows::setup_icon(&mut z);
         let dir = default_dir(&info).to_string_lossy().into_owned();
-        Ok(InstallerApp { setup, info, dir, desktop: false, stage: Stage::Ready, icon_png, icon: None })
+        let desktop = info.options.desktop_shortcut;
+        Ok(InstallerApp { setup, info, dir, desktop, agreed: false, stage: Stage::Ready, icon_png, icon: None })
     }
 
     /// The installer's window: its title and the game's icon.
     pub fn window(&self) -> egui::ViewportBuilder {
-        let mut vp = egui::ViewportBuilder::default().with_title(format!("{} Setup", self.info.name)).with_inner_size([480.0, 300.0]).with_resizable(false);
+        // Taller for a welcome and a license.
+        let o = &self.info.options;
+        let h = 300.0 + if o.welcome.trim().is_empty() { 0.0 } else { 20.0 + 16.0 * (o.welcome.trim().len() as f32 / 70.0).ceil().min(6.0) } + if o.license.trim().is_empty() { 0.0 } else { 150.0 };
+        let mut vp = egui::ViewportBuilder::default().with_title(format!("{} Setup", self.info.name)).with_inner_size([480.0, h]).with_resizable(false);
         if let Some(i) = self.icon_png.as_deref().and_then(crate::png_icon) {
             vp = vp.with_icon(i);
         }
@@ -279,21 +285,37 @@ impl eframe::App for InstallerApp {
                 }
                 ui.vertical(|ui| {
                     ui.heading(&self.info.name);
-                    ui.label(format!("Version {}", self.info.version));
+                    let by = self.info.options.publisher.trim();
+                    ui.label(if by.is_empty() { format!("Version {}", self.info.version) } else { format!("Version {} · {}", self.info.version, by) });
                 });
             });
             ui.add_space(12.0);
             match &self.stage {
                 Stage::Ready | Stage::Failed(_) => {
-                    ui.label("Install in:");
-                    ui.add(egui::TextEdit::singleline(&mut self.dir).desired_width(f32::INFINITY));
+                    let o = self.info.options.clone();
+                    if !o.welcome.trim().is_empty() {
+                        ui.label(o.welcome.trim());
+                        ui.add_space(6.0);
+                    }
+                    if !o.license.trim().is_empty() {
+                        egui::ScrollArea::vertical().max_height(110.0).show(ui, |ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(o.license.trim()).small()).wrap());
+                        });
+                        ui.checkbox(&mut self.agreed, "I agree to these terms");
+                        ui.add_space(4.0);
+                    }
+                    if o.choose_folder {
+                        ui.label("Install in:");
+                        ui.add(egui::TextEdit::singleline(&mut self.dir).desired_width(f32::INFINITY));
+                    }
                     ui.checkbox(&mut self.desktop, "Add a shortcut to the desktop");
                     ui.label(egui::RichText::new("A Start menu shortcut is added. Uninstall it from Settings → Apps.").small().weak());
                     if let Stage::Failed(e) = &self.stage {
                         ui.colored_label(egui::Color32::from_rgb(230, 90, 90), e);
                     }
                     ui.add_space(8.0);
-                    if ui.button("Install").clicked() {
+                    let ok = o.license.trim().is_empty() || self.agreed;
+                    if ui.add_enabled(ok, egui::Button::new("Install")).clicked() {
                         let w = std::sync::Arc::new(std::sync::Mutex::new((0.0f32, None)));
                         let (w2, setup, dir, desktop, ctx2) = (w.clone(), self.setup.clone(), PathBuf::from(&self.dir), self.desktop, ctx.clone());
                         std::thread::spawn(move || {
@@ -317,7 +339,7 @@ impl eframe::App for InstallerApp {
                     ui.label(format!("{} is installed.", self.info.name));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Play").clicked() {
+                        if self.info.options.offer_play && ui.button("Play").clicked() {
                             let _ = std::process::Command::new(exe).current_dir(exe.parent().unwrap_or(Path::new("."))).spawn();
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
@@ -390,7 +412,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("game")).unwrap();
         std::fs::write(dir.join("game/project.jproj"), "p").unwrap();
-        let info = gex_export::windows::SetupInfo { name: "Dash".into(), id: "gex.game.dash".into(), version: "1.0.1".into(), exe: "Dash.exe".into() };
+        let info = gex_export::windows::SetupInfo { name: "Dash".into(), id: "gex.game.dash".into(), version: "1.0.1".into(), exe: "Dash.exe".into(), options: Default::default() };
         let setup = dir.join("Dash Setup.exe");
         gex_export::windows::setup(b"MZthe program", &dir.join("game"), &info, b"png", &setup).unwrap();
         let to = dir.join("Programs/Dash");
