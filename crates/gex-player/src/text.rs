@@ -51,9 +51,27 @@ pub fn family(ctx: &egui::Context, vfs: &gex_assets::Vfs, path: &str) -> FontFam
     FontFamily::Proportional
 }
 
+static BASE: Mutex<Option<egui::FontDefinitions>> = Mutex::new(None);
+
+/// Replaces the fonts everything starts from (the editor's theme sets its own).
+pub fn set_base_fonts(defs: egui::FontDefinitions) {
+    *BASE.lock().unwrap() = Some(defs);
+}
+
+/// The fonts everything starts from before any set_base_fonts.
+pub fn builtin_fonts() -> egui::FontDefinitions {
+    let saved = BASE.lock().unwrap().take();
+    let d = base_fonts();
+    *BASE.lock().unwrap() = saved;
+    d
+}
+
 /// egui's own fonts, with the monospace one behind the others for the symbols they lack (arrows
 /// like →, ▸, ■): text never shows empty boxes.
 pub fn base_fonts() -> egui::FontDefinitions {
+    if let Some(d) = BASE.lock().unwrap().clone() {
+        return d;
+    }
     let mut defs = egui::FontDefinitions::default();
     let mono = defs.families.get(&FontFamily::Monospace).and_then(|m| m.first().cloned());
     if let (Some(m), Some(p)) = (mono, defs.families.get_mut(&FontFamily::Proportional)) {

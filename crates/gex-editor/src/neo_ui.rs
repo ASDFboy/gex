@@ -94,7 +94,7 @@ fn apply(sheet: &mut Sheet, op: Op) {
 /// A one-line field for a piece of JLB (an input, a value): code font, sized to fit.
 fn field(ui: &mut egui::Ui, text: &mut String, hint: &str) -> egui::Response {
     let w = (text.chars().count().max(hint.chars().count()) as f32 * 7.6 + 16.0).clamp(36.0, 320.0);
-    ui.add(egui::TextEdit::singleline(text).font(egui::TextStyle::Monospace).hint_text(RichText::new(hint).color(theme::TEXT_DIM)).desired_width(w))
+    ui.add(egui::TextEdit::singleline(text).font(egui::TextStyle::Monospace).hint_text(RichText::new(hint).color(theme::text_dim())).desired_width(w))
 }
 
 fn pick(ui: &mut egui::Ui, value: &mut String, choices: &[&str], salt: impl std::hash::Hash + std::fmt::Debug) {
@@ -106,7 +106,7 @@ fn pick(ui: &mut egui::Ui, value: &mut String, choices: &[&str], salt: impl std:
 }
 
 fn remove_button(ui: &mut egui::Ui) -> bool {
-    ui.add(egui::Button::new(RichText::new("✖").small().color(theme::TEXT_DIM)).frame(false)).tip("Remove").clicked()
+    ui.add(egui::Button::new(RichText::new("✖").small().color(theme::text_dim())).frame(false)).tip("Remove").clicked()
 }
 
 fn command_args(ui: &mut egui::Ui, command: &str, args: &mut Vec<String>) {
@@ -114,15 +114,15 @@ fn command_args(ui: &mut egui::Ui, command: &str, args: &mut Vec<String>) {
     if args.len() < names.len() {
         args.resize(names.len(), String::new());
     }
-    ui.label(RichText::new(command).monospace().strong().color(theme::ACCENT)).on_hover_text(summary(command));
-    ui.label(RichText::new("(").monospace().color(theme::TEXT_DIM));
+    ui.label(RichText::new(command).monospace().strong().color(theme::accent())).on_hover_text(summary(command));
+    ui.label(RichText::new("(").monospace().color(theme::text_dim()));
     for (i, a) in args.iter_mut().enumerate() {
         if i > 0 {
-            ui.label(RichText::new(",").monospace().color(theme::TEXT_DIM));
+            ui.label(RichText::new(",").monospace().color(theme::text_dim()));
         }
         field(ui, a, names.get(i).map_or("", |s| s.as_str()));
     }
-    ui.label(RichText::new(")").monospace().color(theme::TEXT_DIM));
+    ui.label(RichText::new(")").monospace().color(theme::text_dim()));
 }
 
 /// A condition's line. True: remove it.
@@ -130,7 +130,7 @@ fn cond_ui(ui: &mut egui::Ui, c: &mut Cond, salt: &str) -> bool {
     let mut gone = false;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
-        let not = RichText::new("NOT").small().strong().color(if c.not { theme::BAD } else { theme::TEXT_DIM });
+        let not = RichText::new("NOT").small().strong().color(if c.not { theme::bad() } else { theme::text_dim() });
         if ui.selectable_label(c.not, not).tip("Turned around: true when this isn't").clicked() {
             c.not = !c.not;
         }
@@ -145,7 +145,7 @@ fn cond_ui(ui: &mut egui::Ui, c: &mut Cond, salt: &str) -> bool {
                 command_args(ui, &command, args);
             }
             CondKind::Code(x) => {
-                ui.label(RichText::new("JLB").small().color(theme::TEXT_DIM));
+                ui.label(RichText::new("JLB").small().color(theme::text_dim()));
                 field(ui, x, "an expression, e.g. hp < 10 AND !dead");
             }
         }
@@ -171,7 +171,7 @@ fn act_ui(ui: &mut egui::Ui, a: &mut Act, salt: &str) -> bool {
             }
             Act::Code(x) => {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("JLB").small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new("JLB").small().color(theme::text_dim()));
                     let rows = x.lines().count().max(1);
                     ui.add(egui::TextEdit::multiline(x).font(egui::TextStyle::Monospace).desired_rows(rows).desired_width(f32::INFINITY).hint_text("lines of JLB"));
                 });
@@ -183,7 +183,7 @@ fn act_ui(ui: &mut egui::Ui, a: &mut Act, salt: &str) -> bool {
 }
 
 fn add_condition(ui: &mut egui::Ui, conds: &mut Vec<Cond>) {
-    let r = ui.menu_button(RichText::new("+ condition").color(theme::TEXT_DIM), |ui| {
+    let r = ui.menu_button(RichText::new("+ condition").color(theme::text_dim()), |ui| {
         theme::fade_in(ui);
         let mut add = |k: CondKind| conds.push(Cond { kind: k, not: false });
         if ui.button("Compare two values").tip("Such as hp < 10, or GET(\"Door\", \"open\") == TRUE").clicked() {
@@ -195,7 +195,7 @@ fn add_condition(ui: &mut egui::Ui, conds: &mut Vec<Cond>) {
             ui.close_kind(egui::UiKind::Menu);
         }
         ui.separator();
-        ui.label(RichText::new("Checks").small().color(theme::TEXT_DIM));
+        ui.label(RichText::new("Checks").small().color(theme::text_dim()));
         for c in CHECKS {
             if ui.button(RichText::new(*c).monospace()).on_hover_text(summary(c)).clicked() {
                 add(CondKind::Check { command: c.to_string(), args: vec![String::new(); inputs(c).len()] });
@@ -207,7 +207,7 @@ fn add_condition(ui: &mut egui::Ui, conds: &mut Vec<Cond>) {
 }
 
 fn add_action(ui: &mut egui::Ui, acts: &mut Vec<Act>) {
-    let r = ui.menu_button(RichText::new("+ action").color(theme::TEXT_DIM), |ui| {
+    let r = ui.menu_button(RichText::new("+ action").color(theme::text_dim()), |ui| {
         theme::fade_in(ui);
         if ui.button("Change a value").tip("Such as x += speed * dt, or GLOBAL.score += 1").clicked() {
             acts.push(Act::Set { target: String::new(), op: "=".into(), value: String::new() });
@@ -252,15 +252,22 @@ fn trigger_ui(ui: &mut egui::Ui, trigger: &mut String, salt: &str) {
     r.tip("The event it runs in: any on_... event works, such as on_press_a, on_release_left, or on_hit from SEND or EMIT");
 }
 
-const ROW_FILL: Color32 = Color32::from_rgb(0x1c, 0x1c, 0x1c);
-const SUB_FILL: Color32 = Color32::from_rgb(0x21, 0x21, 0x21);
+fn row_fill() -> Color32 {
+    crate::themes::current().code.row.c()
+}
+fn sub_fill() -> Color32 {
+    crate::themes::current().code.sub_row.c()
+}
+fn row_edge() -> Stroke {
+    Stroke::new(theme::edge_width(), crate::themes::current().code.row_edge.c())
+}
 
 fn event_ui(ui: &mut egui::Ui, e: &mut Event, path: &[usize], ops: &mut Vec<Op>, problems: &[(Vec<usize>, String)]) {
     let salt = format!("{:?}", path);
     let top = path.len() == 1;
     let problem = problems.iter().find(|(p, _)| p.as_slice() == path).map(|(_, m)| m.clone());
-    let stroke = if problem.is_some() { Stroke::new(1.0, theme::BAD) } else { Stroke::new(1.0, Color32::from_rgb(0x34, 0x34, 0x34)) };
-    let frame = egui::Frame::new().fill(if top { ROW_FILL } else { SUB_FILL }).stroke(stroke).inner_margin(6.0);
+    let stroke = if problem.is_some() { Stroke::new(1.0, theme::bad()) } else { row_edge() };
+    let frame = egui::Frame::new().fill(if top { row_fill() } else { sub_fill() }).stroke(stroke).inner_margin(6.0);
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         if e.off {
@@ -270,7 +277,7 @@ fn event_ui(ui: &mut egui::Ui, e: &mut Event, path: &[usize], ops: &mut Vec<Op>,
             if top {
                 trigger_ui(ui, &mut e.trigger, &salt);
             } else {
-                ui.label(RichText::new("sub-event").small().color(theme::TEXT_DIM));
+                ui.label(RichText::new("sub-event").small().color(theme::text_dim()));
             }
             if e.conditions.len() > 1 {
                 let label = if e.any { "any is true" } else { "all are true" };
@@ -279,7 +286,7 @@ fn event_ui(ui: &mut egui::Ui, e: &mut Event, path: &[usize], ops: &mut Vec<Op>,
                 }
             }
             if e.off {
-                ui.label(RichText::new("off").small().color(theme::WARN));
+                ui.label(RichText::new("off").small().color(theme::warn()));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.menu_button("•••", |ui| {
@@ -314,7 +321,7 @@ fn event_ui(ui: &mut egui::Ui, e: &mut Event, path: &[usize], ops: &mut Vec<Op>,
                         close(ui);
                     }
                     ui.separator();
-                    if ui.button(RichText::new("Delete").color(theme::BAD)).clicked() {
+                    if ui.button(RichText::new("Delete").color(theme::bad())).clicked() {
                         ops.push(Op::Delete(path.to_vec()));
                         close(ui);
                     }
@@ -322,13 +329,13 @@ fn event_ui(ui: &mut egui::Ui, e: &mut Event, path: &[usize], ops: &mut Vec<Op>,
             });
         });
         if !e.note.is_empty() {
-            ui.add(egui::TextEdit::singleline(&mut e.note).desired_width(f32::INFINITY).text_color(theme::TEXT_DIM).frame(egui::Frame::NONE));
+            ui.add(egui::TextEdit::singleline(&mut e.note).desired_width(f32::INFINITY).text_color(theme::text_dim()).frame(egui::Frame::NONE));
         }
         if let Some(m) = &problem {
-            ui.label(RichText::new(m).small().color(theme::BAD));
+            ui.label(RichText::new(m).small().color(theme::bad()));
         }
         ui.columns(2, |c| {
-            c[0].label(RichText::new("Conditions").small().color(theme::TEXT_DIM));
+            c[0].label(RichText::new("Conditions").small().color(theme::text_dim()));
             let mut gone = None;
             for (i, cond) in e.conditions.iter_mut().enumerate() {
                 if cond_ui(&mut c[0], cond, &format!("{}c{}", salt, i)) {
@@ -339,10 +346,10 @@ fn event_ui(ui: &mut egui::Ui, e: &mut Event, path: &[usize], ops: &mut Vec<Op>,
                 e.conditions.remove(i);
             }
             if e.conditions.is_empty() {
-                c[0].label(RichText::new("always").italics().color(theme::TEXT_DIM));
+                c[0].label(RichText::new("always").italics().color(theme::text_dim()));
             }
             add_condition(&mut c[0], &mut e.conditions);
-            c[1].label(RichText::new("Actions").small().color(theme::TEXT_DIM));
+            c[1].label(RichText::new("Actions").small().color(theme::text_dim()));
             let mut gone = None;
             for (i, a) in e.actions.iter_mut().enumerate() {
                 if act_ui(&mut c[1], a, &format!("{}a{}", salt, i)) {
@@ -409,8 +416,8 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     let mut sheet = match sheet_of(ui, res, &text) {
         Ok(s) => s,
         Err(e) => {
-            ui.colored_label(theme::BAD, format!("This neoScript can't be read: {}", e));
-            ui.label(RichText::new("Fix it in a text editor, or undo the change that broke it.").color(theme::TEXT_DIM));
+            ui.colored_label(theme::bad(), format!("This neoScript can't be read: {}", e));
+            ui.label(RichText::new("Fix it in a text editor, or undo the change that broke it.").color(theme::text_dim()));
             return;
         }
     };
@@ -436,7 +443,7 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         }
         if let Some((l, m)) = problems.first() {
             ui.separator();
-            ui.add(egui::Label::new(RichText::new(format!("Line {} of its JLB: {}", l, m)).color(theme::BAD)).truncate());
+            ui.add(egui::Label::new(RichText::new(format!("Line {} of its JLB: {}", l, m)).color(theme::bad())).truncate());
         }
     });
     ui.data_mut(|d| d.insert_temp(vars_id, show_vars));
@@ -444,14 +451,14 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     let mut ops = Vec::new();
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("neo scroll", res)).show(ui, |ui| {
         if show_vars {
-            egui::Frame::new().fill(ROW_FILL).stroke(Stroke::new(1.0, Color32::from_rgb(0x34, 0x34, 0x34))).inner_margin(6.0).show(ui, |ui| {
+            egui::Frame::new().fill(row_fill()).stroke(row_edge()).inner_margin(6.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new("Variables (each object with this script has its own)").small().color(theme::TEXT_DIM));
+                ui.label(RichText::new("Variables (each object with this script has its own)").small().color(theme::text_dim()));
                 let mut gone = None;
                 for (i, (name, value)) in sheet.variables.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
                         field(ui, name, "name");
-                        ui.label(RichText::new("=").monospace().color(theme::TEXT_DIM));
+                        ui.label(RichText::new("=").monospace().color(theme::text_dim()));
                         field(ui, value, "starts as");
                         if remove_button(ui) {
                             gone = Some(i);
@@ -461,7 +468,7 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 if let Some(i) = gone {
                     sheet.variables.remove(i);
                 }
-                if ui.button(RichText::new("+ variable").color(theme::TEXT_DIM)).clicked() {
+                if ui.button(RichText::new("+ variable").color(theme::text_dim())).clicked() {
                     sheet.variables.push((String::new(), "0".into()));
                 }
             });
@@ -472,7 +479,7 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             ui.add_space(6.0);
         }
         if sheet.events.is_empty() {
-            ui.label(RichText::new("No rows yet: + Event adds one.").color(theme::TEXT_DIM));
+            ui.label(RichText::new("No rows yet: + Event adds one.").color(theme::text_dim()));
         }
     });
     for op in ops {
@@ -507,7 +514,7 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             ));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button(RichText::new("Convert").color(theme::WARN)).clicked() {
+                if ui.button(RichText::new("Convert").color(theme::warn())).clicked() {
                     go = true;
                     keep = false;
                 }

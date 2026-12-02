@@ -14,7 +14,7 @@
 //! Each window's code calls `show` every frame while it's open, as it used to make its own
 //! egui window; `end_frame` then tidies up and finishes drags.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use std::cell::RefCell;
 
 use crate::theme;
@@ -230,7 +230,7 @@ pub fn show(ctx: &egui::Context, pane: Pane, open: &mut bool, add: impl FnOnce(&
     // Another window's tab is showing in this one: that one draws it.
     let Some((gid, tabs, active, place, front)) = state else { return };
     let win = egui::Id::new(("dock window", gid));
-    let frame = egui::Frame::window(&ctx.global_style()).fill(Color32::from_rgb(0x1a, 0x1a, 0x1a)).stroke(Stroke::new(1.0, theme::GRAY)).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 6 }).corner_radius(0.0);
+    let frame = egui::Frame::window(&ctx.global_style()).fill(crate::themes::palette().window.c()).stroke(Stroke::new(theme::edge_width(), theme::gray())).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 6 }).corner_radius(0.0);
     let mut w = egui::Window::new(pane.title()).id(win).title_bar(false).frame(frame).resizable(true).default_size(pane.size()).min_size([260.0, 120.0]).constrain(true);
     if let Some(p) = place {
         w = w.current_pos(p);
@@ -286,7 +286,7 @@ pub fn show(ctx: &egui::Context, pane: Pane, open: &mut bool, add: impl FnOnce(&
         with(|d| d.strips.push((gid, strip)));
         // A line under the tabs, joining the showing one to the page.
         let y = strip.bottom();
-        ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0, Color32::from_rgb(0x34, 0x34, 0x34)));
+        ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(theme::edge_width(), crate::themes::palette().tab_edge.c()));
         ui.add_space(4.0);
         theme::fade_in(ui);
         add(ui);
@@ -410,7 +410,7 @@ pub fn end_frame(ctx: &egui::Context) {
                 }
                 let hint = target.and_then(|t| d.last_strips.iter().find(|(id, _)| *id == t).map(|(_, r)| *r)).or(if on_main { d.main_strip } else { None });
                 if let Some(r) = hint {
-                    ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("dock hint"))).rect_stroke(r.expand(2.0), 0.0, Stroke::new(2.0, theme::ACCENT), egui::StrokeKind::Outside);
+                    ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("dock hint"))).rect_stroke(r.expand(2.0), 0.0, Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
                 }
             }
             return;

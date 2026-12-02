@@ -14,7 +14,17 @@ fn is_word(c: char) -> bool {
 
 pub fn highlight(text: &str, font: FontId) -> LayoutJob {
     let mut job = LayoutJob::default();
-    let fmt = |c: Color32| TextFormat { font_id: font.clone(), color: c, ..Default::default() };
+    let look = crate::themes::current();
+    let k = &look.code;
+    let fmt = |c: crate::themes::Ink| TextFormat {
+        font_id: font.clone(),
+        color: c.color.c(),
+        italics: c.italic,
+        underline: if c.underline { egui::Stroke::new(1.0, c.color.c()) } else { egui::Stroke::NONE },
+        background: c.back.c(),
+        extra_letter_spacing: k.letter_spacing,
+        ..Default::default()
+    };
     let engine: Vec<&str> = gex_script::commands::COMMANDS.iter().map(|c| c.0).collect();
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let at = |i: usize| chars.get(i).map(|c| c.1).unwrap_or('\0');
@@ -23,7 +33,7 @@ pub fn highlight(text: &str, font: FontId) -> LayoutJob {
     while i < chars.len() {
         let c = at(i);
         let start = i;
-        let color;
+        let color: crate::themes::Ink;
         if c == '>' && at(i + 1) == '>' && at(i + 2) == '>' {
             // Block comment to <<<
             i += 3;
@@ -31,12 +41,12 @@ pub fn highlight(text: &str, font: FontId) -> LayoutJob {
                 i += 1;
             }
             i = (i + 3).min(chars.len());
-            color = theme::C_COMMENT;
+            color = k.comment;
         } else if c == '>' && at(i + 1) == '>' {
             while i < chars.len() && at(i) != '\n' {
                 i += 1;
             }
-            color = theme::C_COMMENT;
+            color = k.comment;
         } else if c == '"' {
             i += 1;
             while i < chars.len() && at(i) != '"' && at(i) != '\n' {
@@ -46,19 +56,19 @@ pub fn highlight(text: &str, font: FontId) -> LayoutJob {
                 i += 1;
             }
             i = (i + 1).min(chars.len());
-            color = theme::C_STRING;
+            color = k.string;
         } else if c.is_ascii_digit() {
             while i < chars.len() && (at(i).is_ascii_alphanumeric() || at(i) == '.' || at(i) == '_') {
                 i += 1;
             }
-            color = theme::C_NUMBER;
+            color = k.number;
         } else if c == '$' {
             // A variable set per instance in Properties.
             i += 1;
             while i < chars.len() && is_word(at(i)) {
                 i += 1;
             }
-            color = theme::C_EVENT;
+            color = k.event;
         } else if is_word(c) {
             while i < chars.len() && is_word(at(i)) {
                 i += 1;
@@ -66,22 +76,22 @@ pub fn highlight(text: &str, font: FontId) -> LayoutJob {
             let w = &text[byte(start)..byte(i)];
             color = if w.chars().all(|c| !c.is_ascii_lowercase()) && w.chars().any(|c| c.is_ascii_uppercase()) {
                 if jlb::lexer::KEYWORDS.contains(&w) || matches!(w, "AND" | "OR" | "NOT" | "XOR" | "NAND" | "NOR" | "XNOR" | "FUNC" | "RTRN" | "TEXT" | "STRING" | "STR") {
-                    theme::C_KEYWORD
+                    k.keyword
                 } else if engine.contains(&w) {
-                    theme::C_ENGINE
+                    k.engine
                 } else {
-                    theme::C_BUILTIN
+                    k.builtin
                 }
             } else if w.starts_with("on_") || w.starts_with("when_") {
-                theme::C_EVENT
+                k.event
             } else if w == "self" {
-                theme::C_KEYWORD
+                k.keyword
             } else {
-                theme::TEXT
+                k.plain
             };
         } else {
             i += 1;
-            color = theme::TEXT_DIM;
+            color = k.punctuation;
         }
         job.append(&text[byte(start)..byte(i)], 0.0, fmt(color));
     }
@@ -242,12 +252,12 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         }
         if vim_on {
             let m = if s.vim.mode == Mode::Insert { "INSERT" } else { "NORMAL" };
-            ui.label(RichText::new(m).small().strong().color(if s.vim.mode == Mode::Insert { theme::GOOD } else { theme::ACCENT }));
+            ui.label(RichText::new(m).small().strong().color(if s.vim.mode == Mode::Insert { theme::good() } else { theme::accent() }));
         }
         // The first problem, if there is one (the file's name is on its tab).
         if let Some((l, m)) = s.problems.first() {
             ui.separator();
-            ui.add(egui::Label::new(RichText::new(format!("Line {}: {}", l, m)).color(theme::BAD)).truncate());
+            ui.add(egui::Label::new(RichText::new(format!("Line {}: {}", l, m)).color(theme::bad())).truncate());
         }
     });
     let id = egui::Id::new(("script", res));
@@ -275,7 +285,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             replace_all = ui.button("All").tip("Replaces every match in this script.").clicked();
             close = ui.small_button("✖").clicked();
             let n = if q.is_empty() { 0 } else { s.text.matches(q.as_str()).count() };
-            ui.label(RichText::new(format!("{} found", n)).small().color(theme::TEXT_DIM));
+            ui.label(RichText::new(format!("{} found", n)).small().color(theme::text_dim()));
         });
         let state = egui::TextEdit::load_state(ui.ctx(), id);
         let cur = state.as_ref().and_then(|st| st.cursor.char_range()).map(|r| r.primary.index.0).unwrap_or(0);
@@ -436,16 +446,16 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 let y = g_rect.top() + (n - 1) as f32 * row_h;
                 let r = egui::Rect::from_min_size(egui::pos2(g_rect.left(), y), egui::vec2(gutter_w, row_h));
                 if paused_here == Some(n) {
-                    painter.rect_filled(r, 0.0, theme::WARN.gamma_multiply(0.35));
+                    painter.rect_filled(r, 0.0, theme::warn().gamma_multiply(0.35));
                 }
                 if bps.contains(&n) {
                     let c = egui::pos2(r.left() + row_h * 0.45, r.center().y);
-                    painter.circle_filled(c, row_h * 0.3, theme::BAD);
+                    painter.circle_filled(c, row_h * 0.3, theme::bad());
                     if conditional.contains(&n) {
                         painter.text(c, egui::Align2::CENTER_CENTER, "?", egui::FontId::monospace(row_h * 0.55), Color32::WHITE);
                     }
                 }
-                let c = if bad_lines.contains(&n) { theme::BAD } else { theme::C_COMMENT };
+                let c = if bad_lines.contains(&n) { theme::bad() } else { theme::c_comment() };
                 painter.text(egui::pos2(r.right() - 6.0, r.center().y), egui::Align2::RIGHT_CENTER, n.to_string(), font.clone(), c);
             }
             if let Some(p) = g_resp.interact_pointer_pos().filter(|_| g_resp.clicked()) {
@@ -502,7 +512,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             }
             if let Some(l) = paused_here {
                 let r = egui::Rect::from_min_size(egui::pos2(out.response.rect.left(), out.response.rect.top() + (l - 1) as f32 * row_h), egui::vec2(out.response.rect.width(), row_h));
-                ui.painter().rect_filled(r, 0.0, theme::WARN.gamma_multiply(0.12));
+                ui.painter().rect_filled(r, 0.0, theme::warn().gamma_multiply(0.12));
             }
             let target = set_cursor.map(|c| (c, c)).or(select).or(goto.map(|l| {
                 // After the line's indent, ready to type.
@@ -586,12 +596,12 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 for (i, (w, kind)) in items.iter().enumerate() {
                     let help = gex_script::commands::COMMANDS.iter().find(|c| c.0 == w.as_str()).map(|c| format!("{}{}  {}", c.0, c.1, c.2));
-                    let r = ui.add(egui::Button::selectable(i == *sel, RichText::new(format!("{}  ", w)).monospace()).right_text(RichText::new(*kind).small().color(theme::TEXT_DIM)));
+                    let r = ui.add(egui::Button::selectable(i == *sel, RichText::new(format!("{}  ", w)).monospace()).right_text(RichText::new(*kind).small().color(theme::text_dim())));
                     if let Some(h) = help {
                         r.tip(h);
                     }
                 }
-                ui.label(RichText::new("Tab to accept, Up/Down to choose").small().color(theme::TEXT_DIM));
+                ui.label(RichText::new("Tab to accept, Up/Down to choose").small().color(theme::text_dim()));
             });
         });
     }

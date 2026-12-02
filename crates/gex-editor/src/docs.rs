@@ -154,21 +154,21 @@ pub fn show(ctx: &egui::Context) {
         ui.set_width(410.0);
         theme::fade_in(ui);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(&title).size(16.0).strong().color(theme::ACCENT));
-            ui.label(RichText::new(kind).small().color(theme::TEXT_DIM));
+            ui.label(RichText::new(&title).size(16.0).strong().color(theme::accent()));
+            ui.label(RichText::new(kind).small().color(theme::text_dim()));
         });
         ui.separator();
         egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
             for line in body.lines() {
                 if let Some(code) = line.strip_prefix("    ") {
-                    ui.label(RichText::new(code).monospace().color(theme::MK_GREEN));
+                    ui.label(RichText::new(code).monospace().color(theme::green()));
                 } else if let Some(h) = line.strip_prefix("# ") {
                     ui.add_space(4.0);
                     theme::title(ui, h);
                 } else if let Some((name, rest)) = line.strip_prefix("- ").and_then(|l| l.split_once(": ")) {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(name).monospace().color(theme::C_EVENT));
-                        ui.label(RichText::new(rest).color(theme::TEXT));
+                        ui.label(RichText::new(name).monospace().color(theme::c_event()));
+                        ui.label(RichText::new(rest).color(theme::text()));
                     });
                 } else if line.is_empty() {
                     ui.add_space(4.0);
@@ -178,7 +178,7 @@ pub fn show(ctx: &egui::Context) {
             }
         });
         ui.add_space(2.0);
-        ui.label(RichText::new("Middle-click or mouse 4 on anything for its documentation. Esc closes.").small().color(theme::TEXT_DIM));
+        ui.label(RichText::new("Middle-click or mouse 4 on anything for its documentation. Esc closes.").small().color(theme::text_dim()));
     });
     let outside = w.is_some_and(|w| ctx.input(|i| i.pointer.primary_clicked()) && !ctx.pointer_latest_pos().is_some_and(|p| w.response.rect.contains(p)));
     if !keep || outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {

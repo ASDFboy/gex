@@ -107,11 +107,11 @@ impl Previews {
         painter.rect_filled(rect, 0.0, Color32::from_rgb(0x0c, 0x0c, 0x0c));
         match &*guard {
             None => {
-                painter.text(rect.center(), egui::Align2::CENTER_CENTER, "loading…", egui::FontId::proportional(12.0), theme::TEXT_DIM);
+                painter.text(rect.center(), egui::Align2::CENTER_CENTER, "loading…", egui::FontId::proportional(12.0), theme::text_dim());
             }
             Some(Err(e)) => {
                 drop(painter);
-                ui.label(RichText::new(e).small().color(theme::BAD));
+                ui.label(RichText::new(e).small().color(theme::bad()));
             }
             Some(Ok(m)) => {
                 if resp.dragged() {
@@ -151,7 +151,7 @@ impl Previews {
                 painter.add(egui::Shape::mesh(mesh));
                 drop(painter);
                 for l in &m.info {
-                    ui.label(RichText::new(l).small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new(l).small().color(theme::text_dim()));
                 }
                 resp.tip("drag to turn it");
             }
@@ -181,7 +181,7 @@ impl Previews {
             }
         });
         if let Some(e) = ui.ctx().data(|d| d.get_temp::<String>(egui::Id::new(("sound preview error", path)))) {
-            ui.label(RichText::new(e).small().color(theme::BAD));
+            ui.label(RichText::new(e).small().color(theme::bad()));
         }
     }
 

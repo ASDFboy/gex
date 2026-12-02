@@ -5,34 +5,21 @@
 use crate::docs::Tip as _;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Shape, Stroke, Visuals};
 
-// Monokai's colors.
-pub const MK_PINK: Color32 = Color32::from_rgb(0xf9, 0x26, 0x72);
-pub const MK_GREEN: Color32 = Color32::from_rgb(0xa6, 0xe2, 0x2e);
-pub const MK_ORANGE: Color32 = Color32::from_rgb(0xfd, 0x97, 0x1f);
-pub const MK_YELLOW: Color32 = Color32::from_rgb(0xe6, 0xdb, 0x74);
-pub const MK_PURPLE: Color32 = Color32::from_rgb(0xae, 0x81, 0xff);
-pub const MK_CYAN: Color32 = Color32::from_rgb(0x66, 0xd9, 0xef);
+// The colors of the theme in use (see themes.rs), as functions so a new theme shows at once.
+macro_rules! colors {
+    ($($name:ident),*) => {
+        $(#[inline] #[allow(dead_code)] pub fn $name() -> Color32 { crate::themes::palette().$name.c() })*
+    };
+}
+colors!(pink, green, orange, yellow, purple, cyan, gray, gray_light, bg_deep, accent, accent_dim, text, text_dim, good, warn, bad);
 
-/// Neutral grays for controls.
-pub const GRAY: Color32 = Color32::from_rgb(0x38, 0x38, 0x38);
-pub const GRAY_LIGHT: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
-pub const BG_DEEP: Color32 = Color32::from_rgb(0x00, 0x00, 0x00);
-pub const ACCENT: Color32 = MK_CYAN;
-pub const ACCENT_DIM: Color32 = Color32::from_rgb(0x2b, 0x8a, 0x9c);
-pub const TEXT: Color32 = Color32::from_rgb(0xf8, 0xf8, 0xf2);
-pub const TEXT_DIM: Color32 = Color32::from_rgb(0x8c, 0x8c, 0x8c);
-pub const GOOD: Color32 = MK_GREEN;
-pub const WARN: Color32 = MK_ORANGE;
-pub const BAD: Color32 = MK_PINK;
-
-// Code colors (as Monokai uses them).
-pub const C_KEYWORD: Color32 = MK_PINK;
-pub const C_BUILTIN: Color32 = MK_CYAN;
-pub const C_ENGINE: Color32 = MK_GREEN;
-pub const C_EVENT: Color32 = MK_ORANGE;
-pub const C_STRING: Color32 = MK_YELLOW;
-pub const C_NUMBER: Color32 = MK_PURPLE;
-pub const C_COMMENT: Color32 = Color32::from_rgb(0x75, 0x71, 0x5e);
+/// The code colors of the theme in use.
+macro_rules! code_colors {
+    ($($f:ident => $name:ident),*) => {
+        $(#[inline] #[allow(dead_code)] pub fn $f() -> Color32 { crate::themes::current().code.$name.color.c() })*
+    };
+}
+code_colors!(c_keyword => keyword, c_builtin => builtin, c_engine => engine, c_event => event, c_string => string, c_number => number, c_comment => comment);
 
 /// A color with a new alpha (0-255).
 pub fn alpha(c: Color32, a: u8) -> Color32 {
@@ -47,12 +34,12 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 
 /// The see-through fill of panels.
 pub fn glass_fill() -> Color32 {
-    alpha(Color32::from_rgb(0x11, 0x11, 0x11), 215)
+    crate::themes::palette().panel.c()
 }
 
 /// The faint light edge glass has.
 pub fn glass_edge() -> Stroke {
-    Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 14))
+    Stroke::new(edge_width(), crate::themes::palette().edge.c())
 }
 
 /// A top-to-bottom gradient filling a rectangle.
@@ -70,15 +57,16 @@ pub fn vgradient(rect: Rect, top: Color32, bottom: Color32) -> Shape {
 /// The backdrop behind the whole window: neutral dark gray at the top fading to black.
 pub fn backdrop(ctx: &egui::Context) {
     let r = ctx.content_rect();
-    ctx.layer_painter(egui::LayerId::background()).add(vgradient(r, Color32::from_rgb(0x1e, 0x1e, 0x1e), Color32::from_rgb(0x04, 0x04, 0x04)));
+    ctx.layer_painter(egui::LayerId::background()).add({ let p = crate::themes::palette(); vgradient(r, p.backdrop_top.c(), p.backdrop_bottom.c()) });
 }
 
 /// A header strip (menu bar, status bar, window titles): a slight shade and a hairline.
 pub fn header(rect: Rect, top_edge: bool) -> Shape {
     let y = if top_edge { rect.top() + 0.5 } else { rect.bottom() - 0.5 };
+    let p = crate::themes::palette();
     Shape::Vec(vec![
-        vgradient(rect, Color32::from_rgb(0x26, 0x26, 0x26), Color32::from_rgb(0x17, 0x17, 0x17)),
-        Shape::line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 14))),
+        vgradient(rect, p.header_top.c(), p.header_bottom.c()),
+        Shape::line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(edge_width(), p.header_line.c())),
     ])
 }
 
@@ -104,57 +92,98 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Re
 
 /// A panel or section title: small dim capitals, the same everywhere.
 pub fn title(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    ui.label(egui::RichText::new(text.to_uppercase()).small().strong().color(TEXT_DIM))
+    ui.label(egui::RichText::new(text.to_uppercase()).small().strong().color(text_dim()))
 }
 
 /// A menu entry with its keyboard shortcut shown at the right.
 pub fn menu_item(ui: &mut egui::Ui, text: &str, shortcut: &str) -> egui::Response {
-    ui.add(egui::Button::new(text).shortcut_text(egui::RichText::new(shortcut).color(TEXT_DIM)))
+    ui.add(egui::Button::new(text).shortcut_text(egui::RichText::new(shortcut).color(text_dim())))
 }
 
 pub fn apply(ctx: &egui::Context) {
     // Always dark, whatever the system's light/dark setting (Windows in light mode would
     // otherwise switch to egui's light look under ours).
     ctx.set_theme(egui::Theme::Dark);
-    ctx.set_fonts(crate::text::base_fonts());
+    apply_fonts(ctx);
+    apply_visuals(ctx);
+}
+
+/// The theme's edge (outline) width.
+pub fn edge_width() -> f32 {
+    crate::themes::current().form.edge_width
+}
+
+/// The theme's fonts (and text sizes).
+pub fn apply_fonts(ctx: &egui::Context) {
+    let t = crate::themes::current();
+    let defs = crate::themes::font_definitions(&t);
+    crate::text::set_base_fonts(defs.clone());
+    ctx.set_fonts(defs);
+    let scale = t.fonts.scale;
+    ctx.global_style_mut(|s| {
+        let base = egui::Style::default().text_styles;
+        for (k, f) in s.text_styles.iter_mut() {
+            if let Some(b) = base.get(k) {
+                f.size = b.size * scale;
+                if *k == egui::TextStyle::Heading && !t.fonts.heading.is_empty() {
+                    f.family = egui::FontFamily::Name("gex heading".into());
+                }
+            }
+        }
+    });
+}
+
+/// The theme's colors and shapes on egui's own widgets.
+pub fn apply_visuals(ctx: &egui::Context) {
+    let t = crate::themes::current();
+    let (p, f) = (&t.colors, &t.form);
+    let ew = f.edge_width;
     let mut v = Visuals::dark();
     // See-through panels over the gradient backdrop.
     v.panel_fill = Color32::TRANSPARENT;
-    v.window_fill = Color32::from_rgb(0x1a, 0x1a, 0x1a);
-    v.extreme_bg_color = alpha(Color32::from_rgb(0x00, 0x00, 0x00), 200);
-    v.faint_bg_color = Color32::from_rgba_unmultiplied(255, 255, 255, 6);
-    v.code_bg_color = alpha(BG_DEEP, 200);
-    v.hyperlink_color = ACCENT;
-    v.selection.bg_fill = alpha(GRAY_LIGHT, 230);
-    v.selection.stroke = Stroke::new(1.0, ACCENT);
-    v.override_text_color = Some(TEXT);
-    v.window_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 22));
-    v.window_corner_radius = CornerRadius::ZERO;
-    v.window_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(100) };
-    v.popup_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(100) };
-    v.menu_corner_radius = CornerRadius::ZERO;
+    v.window_fill = p.window.c();
+    v.extreme_bg_color = p.field.c();
+    v.faint_bg_color = p.faint.c();
+    v.code_bg_color = p.code_bg.c();
+    v.hyperlink_color = p.link.c();
+    v.selection.bg_fill = p.selection.c();
+    v.selection.stroke = Stroke::new(1.0, p.selection_edge.c());
+    v.override_text_color = Some(p.text.c());
+    v.window_stroke = Stroke::new(ew, p.window_edge.c());
+    let r = |x: f32| CornerRadius::same(x.round().clamp(0.0, 255.0) as u8);
+    v.window_corner_radius = r(f.window_radius);
+    let shadow = egui::epaint::Shadow {
+        offset: [f.shadow_offset[0].round() as i8, f.shadow_offset[1].round() as i8],
+        blur: f.shadow_blur.round().clamp(0.0, 255.0) as u8,
+        spread: f.shadow_spread.round().clamp(0.0, 255.0) as u8,
+        color: p.shadow.c(),
+    };
+    v.window_shadow = shadow;
+    v.popup_shadow = shadow;
+    v.menu_corner_radius = r(f.menu_radius);
     v.widgets.noninteractive.corner_radius = CornerRadius::ZERO;
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = Color32::TRANSPARENT;
     w.noninteractive.weak_bg_fill = Color32::TRANSPARENT;
-    w.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 14));
+    w.noninteractive.bg_stroke = Stroke::new(ew, p.edge.c());
     // Buttons and fields: neutral gray, lighter when hovered, with a cyan edge.
-    w.inactive.bg_fill = alpha(GRAY, 170);
-    w.inactive.weak_bg_fill = alpha(GRAY, 130);
-    w.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 12));
-    w.hovered.bg_fill = alpha(GRAY_LIGHT, 220);
-    w.hovered.weak_bg_fill = alpha(GRAY_LIGHT, 190);
-    w.hovered.bg_stroke = Stroke::new(1.0, alpha(MK_CYAN, 110));
-    w.active.bg_fill = ACCENT_DIM;
-    w.active.weak_bg_fill = ACCENT_DIM;
-    w.open.weak_bg_fill = alpha(GRAY_LIGHT, 190);
+    w.inactive.bg_fill = p.button.c();
+    w.inactive.weak_bg_fill = p.button_weak.c();
+    w.inactive.bg_stroke = Stroke::new(ew, p.button_edge.c());
+    w.hovered.bg_fill = p.button_hover.c();
+    w.hovered.weak_bg_fill = p.button_hover_weak.c();
+    w.hovered.bg_stroke = Stroke::new(ew, p.button_hover_edge.c());
+    w.active.bg_fill = p.button_down.c();
+    w.active.weak_bg_fill = p.button_down.c();
+    w.open.weak_bg_fill = p.button_open.c();
     for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
-        s.corner_radius = CornerRadius::ZERO;
+        s.corner_radius = r(f.button_radius);
     }
     ctx.set_visuals(v);
     ctx.global_style_mut(|s| {
-        s.spacing.item_spacing = egui::vec2(6.0, 4.0);
-        s.spacing.button_padding = egui::vec2(6.0, 3.0);
+        s.spacing.item_spacing = egui::vec2(f.item_spacing[0], f.item_spacing[1]);
+        s.spacing.button_padding = egui::vec2(f.button_padding[0], f.button_padding[1]);
+        s.spacing.scroll.bar_width = f.scroll_width;
     });
 }
 
@@ -169,9 +198,9 @@ pub fn window_buttons(ui: &mut egui::Ui) {
         let hot = resp.hovered();
         let p = ui.painter();
         if hot {
-            p.rect_filled(rect, 0.0, if i == 0 { Color32::from_rgb(0xc8, 0x1e, 0x3c) } else { GRAY_LIGHT });
+            p.rect_filled(rect, 0.0, if i == 0 { crate::themes::palette().close_hover.c() } else { gray_light() });
         }
-        let st = Stroke::new(1.0, if hot { Color32::WHITE } else { TEXT_DIM });
+        let st = Stroke::new(1.0, if hot { Color32::WHITE } else { text_dim() });
         let c = rect.center();
         match i {
             0 => {
@@ -244,7 +273,8 @@ pub fn fade_in(ui: &mut egui::Ui) -> f32 {
     let (start, last) = ui.data(|d| d.get_temp::<(f64, u64)>(id)).unwrap_or((now, 0));
     let start = if frame > last + 1 { now } else { start };
     ui.data_mut(|d| d.insert_temp(id, (start, frame)));
-    let t = (((now - start) / 0.11) as f32).clamp(0.0, 1.0);
+    let fade = crate::themes::current().form.fade as f64;
+    let t = if fade <= 0.0 { 1.0 } else { (((now - start) / fade) as f32).clamp(0.0, 1.0) };
     if t < 1.0 {
         ui.set_opacity(0.15 + 0.85 * t);
         ui.ctx().request_repaint();
@@ -262,8 +292,10 @@ pub struct TabOut {
 /// One tab, the same everywhere: a trapezoid, lit when it's the open one; optionally a cross
 /// to close it and a dot for unsaved changes.
 pub fn tab(ui: &mut egui::Ui, label: &str, active: bool, closeable: bool, dirty: bool) -> TabOut {
-    let h = 24.0;
-    let galley = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(13.0), TEXT);
+    let th = crate::themes::current();
+    let (pal, form) = (&th.colors, &th.form);
+    let h = form.tab_height;
+    let galley = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(13.0 * th.fonts.scale), text());
     let w = (galley.size().x + 28.0 + if closeable || dirty { 18.0 } else { 0.0 }).max(78.0);
     let (rect, r) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click_and_drag());
     let lit = ui.ctx().animate_bool_with_time(r.id, active, 0.12);
@@ -273,26 +305,55 @@ pub fn tab(ui: &mut egui::Ui, label: &str, active: bool, closeable: bool, dirty:
     let mut shapes: Vec<Shape> = Vec::new();
     // The tab showing is the darker one (it joins the dark page under it); the others are
     // lighter, and lighter still when pointed at.
-    let base = mix(Color32::from_rgb(0x2c, 0x2c, 0x2c), Color32::from_rgb(0x36, 0x36, 0x36), hover);
-    // Wider at the bottom, where it joins the page.
-    let slant = 9.0;
+    let base = mix(pal.tab.c(), pal.tab_hover.c(), hover);
+    let fill = mix(base, pal.tab_active.c(), lit);
+    let edge = Stroke::new(form.edge_width, pal.tab_edge.c());
     let (top, bottom) = (rect.top() + if active { 0.0 } else { 2.0 }, rect.bottom());
-    let shape = vec![Pos2::new(rect.left() - slant / 2.0, bottom), Pos2::new(rect.left() + slant / 2.0, top), Pos2::new(rect.right() - slant / 2.0, top), Pos2::new(rect.right() + slant / 2.0, bottom)];
-    shapes.push(Shape::convex_polygon(shape.clone(), mix(base, Color32::from_rgb(0x12, 0x12, 0x12), lit), Stroke::NONE));
-    shapes.push(Shape::line(shape, Stroke::new(1.0, Color32::from_rgb(0x34, 0x34, 0x34))));
-    shapes.push(Shape::galley(Pos2::new(rect.left() + 12.0, (top + bottom) / 2.0 - galley.size().y / 2.0), galley, if active { TEXT } else { TEXT_DIM }));
+    match form.tab_style {
+        crate::themes::TabStyle::Slanted => {
+            // Wider at the bottom, where it joins the page.
+            let slant = form.tab_slant;
+            let shape = vec![Pos2::new(rect.left() - slant / 2.0, bottom), Pos2::new(rect.left() + slant / 2.0, top), Pos2::new(rect.right() - slant / 2.0, top), Pos2::new(rect.right() + slant / 2.0, bottom)];
+            shapes.push(Shape::convex_polygon(shape.clone(), fill, Stroke::NONE));
+            shapes.push(Shape::line(shape, edge));
+        }
+        crate::themes::TabStyle::Square | crate::themes::TabStyle::Rounded | crate::themes::TabStyle::Pill => {
+            let rr = Rect::from_min_max(Pos2::new(rect.left(), top), Pos2::new(rect.right(), bottom));
+            let cr = match form.tab_style {
+                crate::themes::TabStyle::Square => CornerRadius::ZERO,
+                crate::themes::TabStyle::Rounded => {
+                    let k = form.tab_radius.round().clamp(0.0, 255.0) as u8;
+                    CornerRadius { nw: k, ne: k, sw: 0, se: 0 }
+                }
+                _ => CornerRadius::same((rr.height() / 2.0).round().clamp(0.0, 255.0) as u8),
+            };
+            let rr = if form.tab_style == crate::themes::TabStyle::Pill { rr.shrink2(egui::vec2(0.0, 2.0)) } else { rr };
+            shapes.push(Shape::rect_filled(rr, cr, fill));
+            shapes.push(Shape::Rect(egui::epaint::RectShape::stroke(rr, cr, edge, egui::StrokeKind::Inside)));
+        }
+        crate::themes::TabStyle::Underline => {
+            if lit > 0.0 {
+                let y = bottom - 1.5;
+                shapes.push(Shape::line_segment([Pos2::new(rect.left() + 4.0, y), Pos2::new(rect.right() - 4.0, y)], Stroke::new(2.0, alpha(accent(), (lit * 255.0) as u8))));
+            }
+            if hover > 0.0 {
+                shapes.push(Shape::rect_filled(rect, 0.0, alpha(pal.tab_hover.c(), (hover * 120.0) as u8)));
+            }
+        }
+    }
+    shapes.push(Shape::galley(Pos2::new(rect.left() + 12.0, (top + bottom) / 2.0 - galley.size().y / 2.0), galley, if active { text() } else { text_dim() }));
     let x = Rect::from_center_size(Pos2::new(rect.right() - 16.0, rect.center().y + 1.0), egui::vec2(16.0, 16.0));
     let over_x = closeable && ui.rect_contains_pointer(x);
     if closeable && (r.hovered() || !dirty) && (r.hovered() || active) {
-        let c = if over_x { TEXT } else { TEXT_DIM };
+        let c = if over_x { text() } else { text_dim() };
         if over_x {
-            shapes.push(Shape::rect_filled(x, 0.0, GRAY_LIGHT));
+            shapes.push(Shape::rect_filled(x, 0.0, gray_light()));
         }
         let (c0, d) = (x.center(), 3.5);
         shapes.push(Shape::line_segment([c0 + egui::vec2(-d, -d), c0 + egui::vec2(d, d)], Stroke::new(1.2, c)));
         shapes.push(Shape::line_segment([c0 + egui::vec2(-d, d), c0 + egui::vec2(d, -d)], Stroke::new(1.2, c)));
     } else if dirty {
-        shapes.push(Shape::circle_filled(x.center(), 3.5, WARN));
+        shapes.push(Shape::circle_filled(x.center(), 3.5, warn()));
     }
     if active {
         ui.data_mut(|d| d.insert_temp(active_tab_id(ui), shapes));
@@ -314,11 +375,13 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, off_label: &str, on_label: &str,
     let t = ui.ctx().animate_bool_with_time(r.id, *on, 0.12);
     let dim = if enabled { 1.0 } else { 0.45 };
     let p = ui.painter();
-    let track = if r.hovered() && enabled { Color32::from_rgb(0x30, 0x30, 0x30) } else { Color32::from_rgb(0x22, 0x22, 0x22) };
-    p.rect(rect, 0.0, track.gamma_multiply(dim), Stroke::new(1.0, Color32::from_rgb(0x44, 0x44, 0x44)), egui::StrokeKind::Inside);
+    let pal = crate::themes::palette();
+    let rad = crate::themes::current().form.switch_radius;
+    let track = if r.hovered() && enabled { pal.switch_track_hover.c() } else { pal.switch_track.c() };
+    p.rect(rect, rad, track.gamma_multiply(dim), Stroke::new(edge_width(), pal.switch_edge.c()), egui::StrokeKind::Inside);
     let knob = Rect::from_min_size(Pos2::new(rect.left() + 2.0 + t * (rect.width() - 16.0), rect.top() + 2.0), egui::vec2(12.0, 12.0));
-    p.rect_filled(knob, 0.0, mix(TEXT_DIM, ACCENT, t).gamma_multiply(dim));
-    let label = ui.add(egui::Label::new(egui::RichText::new(if *on { on_label } else { off_label }).strong().color(if enabled { TEXT } else { TEXT_DIM })).sense(if enabled { egui::Sense::click() } else { egui::Sense::hover() }));
+    p.rect_filled(knob, (rad - 2.0).max(0.0), mix(text_dim(), accent(), t).gamma_multiply(dim));
+    let label = ui.add(egui::Label::new(egui::RichText::new(if *on { on_label } else { off_label }).strong().color(if enabled { text() } else { text_dim() })).sense(if enabled { egui::Sense::click() } else { egui::Sense::hover() }));
     if label.clicked() {
         *on = !*on;
         r.mark_changed();
@@ -352,7 +415,7 @@ pub fn tab_row(ui: &mut egui::Ui, labels: &[&str], current: &mut usize) {
     });
     // The line the tabs sit on.
     let y = row.response.rect.bottom();
-    ui.painter().line_segment([Pos2::new(ui.max_rect().left(), y), Pos2::new(ui.max_rect().right(), y)], Stroke::new(1.0, Color32::from_rgb(0x34, 0x34, 0x34)));
+    ui.painter().line_segment([Pos2::new(ui.max_rect().left(), y), Pos2::new(ui.max_rect().right(), y)], Stroke::new(edge_width(), crate::themes::palette().tab_edge.c()));
     ui.add_space(4.0);
 }
 

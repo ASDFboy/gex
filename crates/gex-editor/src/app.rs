@@ -284,15 +284,15 @@ impl EditorApp {
         if self.updater.dismissed {
             return;
         }
-        egui::Panel::top("update bar").frame(egui::Frame::NONE.fill(theme::GRAY).inner_margin(egui::Margin::symmetric(8, 4))).show(ui, |ui| {
+        egui::Panel::top("update bar").frame(egui::Frame::NONE.fill(theme::gray()).inner_margin(egui::Margin::symmetric(8, 4))).show(ui, |ui| {
             ui.horizontal(|ui| {
                 if let Some(f) = progress {
-                    ui.label(RichText::new(format!("Downloading GEX {}…", rel.version)).color(theme::TEXT));
+                    ui.label(RichText::new(format!("Downloading GEX {}…", rel.version)).color(theme::text()));
                     ui.add(egui::ProgressBar::new(f).desired_width(200.0).show_percentage());
                     return;
                 }
                 let what = if ready { format!("GEX {} is installed (this is {}). Restart to use it.", rel.version, crate::update::VERSION) } else { format!("GEX {} is out (this is {}).", rel.version, crate::update::VERSION) };
-                ui.label(RichText::new(what).color(theme::TEXT));
+                ui.label(RichText::new(what).color(theme::text()));
                 if !rel.notes.trim().is_empty() && ui.button("What's new").clicked() {
                     self.updater.window = true;
                     self.updater.notes = true;
@@ -346,7 +346,7 @@ impl EditorApp {
             }
             let u = &mut self.updater;
             theme::title(ui, "Updates");
-            ui.label(RichText::new(format!("GEX {}", crate::update::VERSION)).strong().color(theme::TEXT));
+            ui.label(RichText::new(format!("GEX {}", crate::update::VERSION)).strong().color(theme::text()));
             let status = match &u.state {
                 State::Off => "Not checked.".to_string(),
                 State::Checking => "Checking for a new version…".to_string(),
@@ -356,7 +356,7 @@ impl EditorApp {
                 State::UpToDate => "Up to date.".to_string(),
                 State::Failed(e) => format!("Couldn't update: {}", e),
             };
-            ui.label(RichText::new(status).color(theme::TEXT_DIM));
+            ui.label(RichText::new(status).color(theme::text_dim()));
             ui.separator();
             let before = u.settings.mode;
             ui.radio_value(&mut u.settings.mode, Mode::Auto, "Install new versions by itself (then offer a restart)");
@@ -365,7 +365,7 @@ impl EditorApp {
             if u.settings.mode != before {
                 u.settings.save();
             }
-            ui.label(RichText::new("GEX checks GitHub (ASDFboy/gex) when it starts and every 6 hours. Downloads are checked against the release's SHA-256 list before they're used. The old version is removed once the new one runs.").small().color(theme::TEXT_DIM));
+            ui.label(RichText::new("GEX checks GitHub (ASDFboy/gex) when it starts and every 6 hours. Downloads are checked against the release's SHA-256 list before they're used. The old version is removed once the new one runs.").small().color(theme::text_dim()));
             ui.horizontal(|ui| {
                 if ui.add_enabled(!matches!(u.state, State::Checking | State::Downloading(_) | State::Ready(_)), egui::Button::new("Check now")).clicked() {
                     u.settings.skip = None;
@@ -445,7 +445,7 @@ impl EditorApp {
                         }
                     }
                     if recent.is_empty() {
-                        ui.label(RichText::new("No other projects yet").color(theme::TEXT_DIM));
+                        ui.label(RichText::new("No other projects yet").color(theme::text_dim()));
                     }
                     ui.separator();
                     #[cfg(windows)]
@@ -578,10 +578,10 @@ impl EditorApp {
             ui.add_space(24.0);
             let playing = st.playing.is_some();
             if !playing {
-                if theme::primary_button(ui, "▶  Play", egui::Color32::from_rgb(0x86, 0xb8, 0x22)).tip("Run this blueprint (F6). F5 runs the game from its main blueprint.").clicked() {
+                if theme::primary_button(ui, "▶  Play", crate::themes::palette().play.c()).tip("Run this blueprint (F6). F5 runs the game from its main blueprint.").clicked() {
                     st.play();
                 }
-            } else if theme::primary_button(ui, "■  Stop", egui::Color32::from_rgb(0xc8, 0x1e, 0x5c)).tip("Stop the game (F5 or F6)").clicked() {
+            } else if theme::primary_button(ui, "■  Stop", crate::themes::palette().stop.c()).tip("Stop the game (F5 or F6)").clicked() {
                 st.stop();
             }
             crate::docs::mark(ui, egui::Rect::from_min_max(egui::pos2(ui.min_rect().right() - 80.0, ui.min_rect().top()), ui.min_rect().max), "ui:play");
@@ -590,7 +590,7 @@ impl EditorApp {
             if building {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
             }
-            let b = theme::primary_button(ui, if building { "■  Build" } else { "▶  Build" }, egui::Color32::from_rgb(0xe6, 0xc2, 0x1e));
+            let b = theme::primary_button(ui, if building { "■  Build" } else { "▶  Build" }, crate::themes::palette().build.c());
             crate::docs::mark(ui, b.rect, "ui:build");
             if b.on_hover_text(if building { "Close the built game" } else { "Build the game and run it in its own window, with the project's window and graphics settings. Nothing is kept when it closes." }).clicked() {
                 if building {
@@ -602,7 +602,7 @@ impl EditorApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 theme::window_buttons(ui);
                 ui.spacing_mut().item_spacing.x = 8.0;
-                ui.label(RichText::new(&st.project.config.name).strong().color(theme::ACCENT));
+                ui.label(RichText::new(&st.project.config.name).strong().color(theme::accent()));
                 if let Some(s) = &self.syncer {
                     let (word, color) = s.status();
                     let tip = match (&s.problem, s.syncing()) {
@@ -796,7 +796,7 @@ impl EditorApp {
             let bg = ui.painter().add(egui::Shape::Noop);
             let bar = egui::Panel::bottom("command line").show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(":").monospace().color(theme::ACCENT));
+                    ui.label(RichText::new(":").monospace().color(theme::accent()));
                     let r = ui.add(egui::TextEdit::singleline(cmd).font(egui::TextStyle::Monospace).frame(egui::Frame::NONE).desired_width(f32::INFINITY));
                     r.request_focus();
                 });
@@ -834,10 +834,10 @@ impl EditorApp {
             };
             egui::Area::new(id).anchor(egui::Align2::LEFT_BOTTOM, [left, -10.0]).order(egui::Order::Foreground).interactable(false).show(&ctx, |ui| {
                 ui.set_opacity(fade);
-                egui::Frame::new().fill(egui::Color32::from_rgb(0x26, 0x26, 0x26)).stroke(theme::glass_edge()).inner_margin(egui::Margin::symmetric(10, 5)).show(ui, |ui| {
+                egui::Frame::new().fill(crate::themes::palette().header_top.c()).stroke(theme::glass_edge()).inner_margin(egui::Margin::symmetric(10, 5)).show(ui, |ui| {
                     // (Minus the frame's margins.)
                     ui.set_width(width - 20.0);
-                    ui.add(egui::Label::new(RichText::new(msg).color(theme::TEXT)).wrap());
+                    ui.add(egui::Label::new(RichText::new(msg).color(theme::text())).wrap());
                 });
             });
             ctx.request_repaint_after(std::time::Duration::from_millis(if age > 3.3 { 16 } else { 300 }));
@@ -893,11 +893,11 @@ impl EditorApp {
                         "How physics works. Save keeps changes. Scripts change them while playing with SET_PHYSICS(\"name\", value)."
                     })
                     .small()
-                    .color(theme::TEXT_DIM),
+                    .color(theme::text_dim()),
                 );
                 if display {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Resolution").small().color(theme::TEXT_DIM));
+                        ui.label(RichText::new("Resolution").small().color(theme::text_dim()));
                         let d = &mut st.project.config.display;
                         for (w, h) in [(1920, 1080), (1280, 720), (640, 360), (320, 180), (1024, 768)] {
                             if ui.selectable_label(d.width == w && d.height == h, format!("{}×{}", w, h)).clicked() {
@@ -940,7 +940,7 @@ impl EditorApp {
                         }
                     }
                     if !f.message.is_empty() {
-                        ui.colored_label(theme::GOOD, &f.message);
+                        ui.colored_label(theme::good(), &f.message);
                     }
                 });
                 return;
@@ -971,7 +971,7 @@ impl EditorApp {
             ui.label(
                 RichText::new("Name an action once and give it any keys: then KEY_DOWN(\"jump\") and on_press_jump() work with all of them. Keys: a–z, 0–9, space, enter, escape, shift, left, right, up, down, mouse_left, mouse_right, pad_a, pad_b, pad_x, pad_y, pad_left, pad_start… Scripts rebind keys while playing with SET_ACTION(\"jump\", [\"space\", \"w\"]).")
                     .small()
-                    .color(theme::TEXT_DIM),
+                    .color(theme::text_dim()),
             );
             let mut remove = None;
             for (i, (name, keys)) in f.actions.iter_mut().enumerate() {
@@ -995,7 +995,7 @@ impl EditorApp {
             ui.label(
                 RichText::new("Reads textures, materials and other files straight from your own Steam install (hl2://…). Mounting it here mounts it for every project on this computer (and unmounting unmounts it everywhere). Nothing is copied into the project, and exported games never include these files.")
                     .small()
-                    .color(theme::TEXT_DIM),
+                    .color(theme::text_dim()),
             );
             ui.checkbox(&mut f.hl2_on, "Mount Half-Life 2 at hl2://");
             ui.add_enabled_ui(f.hl2_on, |ui| {
@@ -1019,11 +1019,11 @@ impl EditorApp {
             });
             }
             if !f.message.is_empty() {
-                ui.colored_label(theme::WARN, &f.message);
+                ui.colored_label(theme::warn(), &f.message);
             }
             ui.separator();
             ui.horizontal(|ui| {
-                save = theme::primary_button(ui, "Save", theme::ACCENT_DIM).tip("Keeps the changes on every page").clicked();
+                save = theme::primary_button(ui, "Save", theme::accent_dim()).tip("Keeps the changes on every page").clicked();
                 if ui.button("Cancel").tip("Puts every setting back as it was when this window opened").clicked() {
                     if let Some(b) = f.before.clone() {
                         st.project.config = b;
@@ -1096,14 +1096,14 @@ fn editor_settings_page(ui: &mut egui::Ui) {
     theme::title(ui, "New scripts");
     ui.radio_value(&mut p.neo_scripts, false, "JLB scripts (typed code)");
     ui.radio_value(&mut p.neo_scripts, true, "neoScripts (rows of conditions and actions)");
-    ui.label(RichText::new("Both kinds are always offered; this one comes first. A neoScript can be turned into JLB later.").small().color(theme::TEXT_DIM));
+    ui.label(RichText::new("Both kinds are always offered; this one comes first. A neoScript can be turned into JLB later.").small().color(theme::text_dim()));
     ui.add_space(8.0);
     theme::title(ui, "Blueprint view tools");
-    ui.label(RichText::new("Snap steps, Grid and Colliders above the blueprint view are kept as you leave them (with the project, on this computer):").small().color(theme::TEXT_DIM));
+    ui.label(RichText::new("Snap steps, Grid and Colliders above the blueprint view are kept as you leave them (with the project, on this computer):").small().color(theme::text_dim()));
     ui.radio_value(&mut p.scope, Scope::Blueprint, "For each blueprint: every tab keeps its own");
     ui.radio_value(&mut p.scope, Scope::Project, "For the whole project: one set for every blueprint");
     ui.add_space(6.0);
-    ui.label(RichText::new("What a blueprint (or project) starts with:").small().color(theme::TEXT_DIM));
+    ui.label(RichText::new("What a blueprint (or project) starts with:").small().color(theme::text_dim()));
     egui::Grid::new("view tool defaults").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         let d = &mut p.defaults;
         ui.label("Move snap in 2D");
@@ -1194,34 +1194,34 @@ impl EditorApp {
                 ui.end_row();
                 ui.label("Icon");
                 if st.project.config.icon.is_empty() {
-                    ui.label(RichText::new("the GEX game icon (set your own in File → Project settings)").color(theme::TEXT_DIM));
+                    ui.label(RichText::new("the GEX game icon (set your own in File → Project settings)").color(theme::text_dim()));
                 } else {
                     ui.label(&st.project.config.icon);
                 }
                 ui.end_row();
             });
-            ui.label(RichText::new(kind.note(pick)).color(theme::TEXT_DIM));
+            ui.label(RichText::new(kind.note(pick)).color(theme::text_dim()));
             match pick {
                 Platform::Web => {
-                    ui.label(RichText::new("Browsers only run it from a web server (itch.io, GitHub Pages...), not from files on your disk.").small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new("Browsers only run it from a web server (itch.io, GitHub Pages...), not from files on your disk.").small().color(theme::text_dim()));
                 }
                 Platform::Android => {
-                    ui.label(RichText::new(format!("Signed with a key made on this computer ({}). Keep it: phones only take an update to the app signed with the same key. To install, allow \"unknown apps\" on the phone, or use adb install.", crate::state::android_key_file().display())).small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new(format!("Signed with a key made on this computer ({}). Keep it: phones only take an update to the app signed with the same key. To install, allow \"unknown apps\" on the phone, or use adb install.", crate::state::android_key_file().display())).small().color(theme::text_dim()));
                 }
                 Platform::Ios => {
-                    ui.label(RichText::new("iPhones only run signed apps. Sign the .ipa with your Apple ID using a free tool like Sideloadly or AltStore (free signing lasts 7 days, then sign it again), or with a paid Apple Developer account for TestFlight and the App Store.").small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new("iPhones only run signed apps. Sign the .ipa with your Apple ID using a free tool like Sideloadly or AltStore (free signing lasts 7 days, then sign it again), or with a paid Apple Developer account for TestFlight and the App Store.").small().color(theme::text_dim()));
                 }
                 Platform::MacOs => {
-                    ui.label(RichText::new("It isn't signed by Apple, so the first time, Mac users right-click it and choose Open.").small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new("It isn't signed by Apple, so the first time, Mac users right-click it and choose Open.").small().color(theme::text_dim()));
                 }
                 Platform::Windows => {
-                    ui.label(RichText::new("It isn't code-signed, so Windows may say it \"protected your PC\" the first time: More info → Run anyway.").small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new("It isn't code-signed, so Windows may say it \"protected your PC\" the first time: More info → Run anyway.").small().color(theme::text_dim()));
                 }
                 _ => {}
             }
             let local = crate::export::local_player(pick);
             if local.is_none() && fetch.is_none() {
-                ui.label(RichText::new(format!("The {} player is downloaded the first time (once for this version of GEX).", pick.label())).small().color(theme::TEXT_DIM));
+                ui.label(RichText::new(format!("The {} player is downloaded the first time (once for this version of GEX).", pick.label())).small().color(theme::text_dim()));
             }
             ui.add_enabled_ui(fetch.is_none(), |ui| {
                 if ui.button("Export").clicked() {
@@ -1259,17 +1259,17 @@ impl EditorApp {
             match &result {
                 Some(Ok((made, w))) => {
                     ui.horizontal(|ui| {
-                        ui.colored_label(theme::GOOD, format!("Made {}", made.file_name().unwrap_or_default().to_string_lossy()));
+                        ui.colored_label(theme::good(), format!("Made {}", made.file_name().unwrap_or_default().to_string_lossy()));
                         if ui.small_button("Show").clicked() {
                             crate::files::reveal(made);
                         }
                     });
                     for x in w {
-                        ui.colored_label(theme::WARN, x);
+                        ui.colored_label(theme::warn(), x);
                     }
                 }
                 Some(Err(e)) => {
-                    ui.colored_label(theme::BAD, e);
+                    ui.colored_label(theme::bad(), e);
                 }
                 None => {}
             }

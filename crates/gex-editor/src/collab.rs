@@ -1048,8 +1048,8 @@ pub fn default_folder() -> PathBuf {
 }
 
 pub fn color(id: u32) -> Color32 {
-    const C: [Color32; 6] = [theme::MK_PINK, theme::MK_GREEN, theme::MK_ORANGE, theme::MK_PURPLE, theme::MK_YELLOW, theme::MK_CYAN];
-    C[(id as usize).wrapping_sub(1) % C.len()]
+    let c: [Color32; 6] = [theme::pink(), theme::green(), theme::orange(), theme::purple(), theme::yellow(), theme::cyan()];
+    c[(id as usize).wrapping_sub(1) % c.len()]
 }
 
 fn sanitize(name: &str) -> String {
@@ -3121,7 +3121,7 @@ pub fn people_bar(ui: &mut egui::Ui, st: &EditorState) -> bool {
     let Some(s) = &st.collab else { return false };
     let mut clicked = false;
     if s.reconnecting() {
-        ui.label(RichText::new("reconnecting…").small().color(theme::WARN));
+        ui.label(RichText::new("reconnecting…").small().color(theme::warn()));
     }
     if s.unread > 0 {
         clicked |= ui.add(egui::Button::new(RichText::new(format!("{} new", s.unread)).small()).corner_radius(0.0)).tip("Chat in Work together").clicked();
@@ -3216,7 +3216,7 @@ pub fn window(ctx: &egui::Context, panel: &mut Panel, mut st: Option<&mut Editor
                 });
             }
             None => {
-                ui.label(RichText::new("Open a project to share it.").small().color(theme::TEXT_DIM));
+                ui.label(RichText::new("Open a project to share it.").small().color(theme::text_dim()));
             }
         }
         firewall_ui(ui, panel);
@@ -3249,14 +3249,14 @@ pub fn window(ctx: &egui::Context, panel: &mut Panel, mut st: Option<&mut Editor
             });
             ui.end_row();
         });
-        ui.label(RichText::new("Only join people you trust: their scripts run on your computer when you play.").small().color(theme::TEXT_DIM));
+        ui.label(RichText::new("Only join people you trust: their scripts run on your computer when you play.").small().color(theme::text_dim()));
         let ok = !panel.address.trim().is_empty() && normal_code(&panel.code).len() == 16;
         if ui.add_enabled(ok, egui::Button::new("Join")).clicked() {
             out = Some(Session::join(ctx, &panel.name, &panel.address, &panel.code, Path::new(panel.folder.trim())));
             panel.message.clear();
         }
         if !panel.message.is_empty() {
-            ui.label(RichText::new(&panel.message).color(theme::WARN));
+            ui.label(RichText::new(&panel.message).color(theme::warn()));
         }
     });
     if !open {
@@ -3292,11 +3292,11 @@ fn firewall_ui(ui: &mut egui::Ui, panel: &mut Panel) {
     }
     let state = *panel.firewall.get_or_insert_with(crate::firewall::allowed);
     if state == Some(true) {
-        ui.label(RichText::new("Windows Firewall lets others in on every network (ZeroTier too).").small().color(theme::MK_GREEN));
+        ui.label(RichText::new("Windows Firewall lets others in on every network (ZeroTier too).").small().color(theme::green()));
         return;
     }
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Windows Firewall may block friends on ZeroTier.").small().color(theme::WARN));
+        ui.label(RichText::new("Windows Firewall may block friends on ZeroTier.").small().color(theme::warn()));
         if ui.small_button("Allow GEX through the firewall").tip("Windows treats ZeroTier, Tailscale and Hamachi networks as Public and blocks GEX on them unless it's allowed there. This lets GEX in on every network type, after a Windows admin prompt (once per computer, and again if GEX moves).").clicked() {
             panel.firewall_job = Some(crate::firewall::allow());
         }
@@ -3307,18 +3307,18 @@ fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorState) {
     let (mut stop, mut play) = (false, false);
     let s = st.collab.as_mut().unwrap();
     s.unread = 0;
-    ui.label(RichText::new(&s.status).color(theme::TEXT));
+    ui.label(RichText::new(&s.status).color(theme::text()));
     if s.host {
         ui.horizontal(|ui| {
             ui.label("Invite code");
-            ui.label(RichText::new(&s.code).color(theme::ACCENT).monospace());
+            ui.label(RichText::new(&s.code).color(theme::accent()).monospace());
         });
         // Every address, by network: friends on ZeroTier use the ZeroTier one, and so on.
         egui::Grid::new("invite").num_columns(3).show(ui, |ui| {
             for (ip, label) in &s.addrs {
-                ui.label(RichText::new(*label).color(if *label == "ZeroTier" { theme::MK_ORANGE } else { theme::TEXT_DIM }));
+                ui.label(RichText::new(*label).color(if *label == "ZeroTier" { theme::orange() } else { theme::text_dim() }));
                 let a = format!("{}:{}", ip, s.port);
-                ui.label(RichText::new(&a).color(theme::ACCENT).monospace());
+                ui.label(RichText::new(&a).color(theme::accent()).monospace());
                 if ui.small_button("Copy invite").tip(format!("{} and the invite code together, for someone on your {} network: they paste it into Address", a, label)).clicked() {
                     ui.ctx().copy_text(format!("{}  {}", a, s.code));
                 }
@@ -3326,20 +3326,20 @@ fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorState) {
             }
         });
         if s.addrs.is_empty() {
-            ui.label(RichText::new("This computer isn't on a network.").color(theme::WARN));
+            ui.label(RichText::new("This computer isn't on a network.").color(theme::warn()));
         }
         if ui.small_button("Look again").tip("Joined ZeroTier or another network just now? This finds its address").clicked() {
             s.addrs = gex_script::wire::addresses();
         }
-        ui.label(RichText::new("Give these only to people you trust. Friends on your ZeroTier (or Tailscale, Hamachi) network use that address; on the same Wi-Fi, the LAN one; otherwise forward this TCP port on your router.").small().color(theme::TEXT_DIM));
+        ui.label(RichText::new("Give these only to people you trust. Friends on your ZeroTier (or Tailscale, Hamachi) network use that address; on the same Wi-Fi, the LAN one; otherwise forward this TCP port on your router.").small().color(theme::text_dim()));
         firewall_ui(ui, panel);
     } else if !s.editor {
-        ui.label(RichText::new("View only: the host decides who can make changes.").color(theme::WARN));
+        ui.label(RichText::new("View only: the host decides who can make changes.").color(theme::warn()));
     }
     if !s.fetching.is_empty() {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(RichText::new(format!("Getting {} file{} from others' Half-Life 2 or asset folders…", s.fetching.len(), if s.fetching.len() == 1 { "" } else { "s" })).small().color(theme::TEXT_DIM));
+            ui.label(RichText::new(format!("Getting {} file{} from others' Half-Life 2 or asset folders…", s.fetching.len(), if s.fetching.len() == 1 { "" } else { "s" })).small().color(theme::text_dim()));
         });
     }
     ui.separator();
@@ -3352,7 +3352,7 @@ fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorState) {
         ui.horizontal(|ui| {
             swatch(ui, color(p.id));
             ui.label(&p.name);
-            ui.label(RichText::new(Session::doing(&p.p)).small().color(theme::TEXT_DIM));
+            ui.label(RichText::new(Session::doing(&p.p)).small().color(theme::text_dim()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if s.host {
                     if ui.small_button("Remove").tip("Takes them out of the session; their computer can't come back in this time").clicked() {
@@ -3373,7 +3373,7 @@ fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorState) {
         });
     }
     if s.people.is_empty() {
-        ui.label(RichText::new(if s.host { "No one has joined yet." } else { "The host is the only other one here." }).small().color(theme::TEXT_DIM));
+        ui.label(RichText::new(if s.host { "No one has joined yet." } else { "The host is the only other one here." }).small().color(theme::text_dim()));
     }
     if let Some(f) = follow {
         s.following = f;
@@ -3388,7 +3388,7 @@ fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorState) {
     egui::ScrollArea::vertical().max_height(140.0).stick_to_bottom(true).show(ui, |ui| {
         for l in &s.chat {
             if l.from == 0 {
-                ui.label(RichText::new(&l.text).small().italics().color(theme::TEXT_DIM));
+                ui.label(RichText::new(&l.text).small().italics().color(theme::text_dim()));
             } else {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(format!("{}:", l.name)).color(color(l.from)).strong());
@@ -3409,7 +3409,7 @@ fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorState) {
             play = true;
         }
         if panel.confirm_stop && s.host && !s.people.is_empty() {
-            ui.label(RichText::new("End it for everyone?").color(theme::WARN));
+            ui.label(RichText::new("End it for everyone?").color(theme::warn()));
             if ui.button("Stop sharing").clicked() {
                 stop = true;
             }

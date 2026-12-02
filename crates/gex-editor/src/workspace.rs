@@ -267,7 +267,7 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
                     theme::title(ui, "Console");
                     let errors = st.logs.iter().filter(|x| x.kind == gex_script::LogKind::Error).count();
                     if errors > 0 {
-                        ui.label(egui::RichText::new(format!("{} error(s)", errors)).small().color(theme::BAD));
+                        ui.label(egui::RichText::new(format!("{} error(s)", errors)).small().color(theme::bad()));
                     }
                 });
                 if r.clicked() {
@@ -566,14 +566,14 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
 /// No blueprint is open: says how to get one. Gives the area back (windows float over it).
 fn nothing_open(ui: &mut egui::Ui, st: &mut EditorState) -> egui::Rect {
     let rect = ui.available_rect_before_wrap();
-    ui.painter().add(theme::vgradient(rect, Color32::from_rgb(0x1e, 0x1e, 0x1e), Color32::from_rgb(0x06, 0x06, 0x06)));
+    ui.painter().add(theme::vgradient(rect, crate::themes::palette().start_top.c(), crate::themes::palette().start_bottom.c()));
     let has_any = st.project.res_to_path(&st.project.config.main_blueprint).is_some_and(|p| p.is_file());
     let r = egui::Rect::from_center_size(rect.center(), Vec2::new(380.0, 80.0));
     let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::top_down(egui::Align::Center)));
     if has_any {
-        c.label(RichText::new("Double-click a blueprint in Assets to open it.").color(theme::TEXT_DIM));
+        c.label(RichText::new("Double-click a blueprint in Assets to open it.").color(theme::text_dim()));
     } else if st.playing.is_none() {
-        c.label(RichText::new("This project is empty. Start with a blueprint:").color(theme::TEXT_DIM));
+        c.label(RichText::new("This project is empty. Start with a blueprint:").color(theme::text_dim()));
         c.add_space(6.0);
         c.horizontal(|ui| {
             ui.add_space(96.0);
@@ -698,7 +698,7 @@ fn script_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, tab: 
         if let Some(f) = wanted {
             showing = f.clone();
         }
-        let frame = egui::Frame::new().fill(Color32::from_rgb(0x1a, 0x1a, 0x1a)).stroke(Stroke::new(1.0, theme::GRAY)).inner_margin(6.0);
+        let frame = egui::Frame::new().fill(crate::themes::palette().window.c()).stroke(Stroke::new(theme::edge_width(), theme::gray())).inner_margin(6.0);
         // A new window is as big as its script needs (within the view), and opens beside
         // its object.
         let text = st.scripts.get(&showing).map(|s| s.text.as_str()).unwrap_or("");
@@ -855,7 +855,7 @@ fn script_drags(ctx: &egui::Context, l: &mut Layout, tab: &str, strips: &[(Strin
                 });
             }
             if let Some(r) = target.as_ref().map(|t| t.1).or(on_top) {
-                ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("script hint"))).rect_stroke(r.expand(2.0), 0.0, Stroke::new(2.0, theme::ACCENT), egui::StrokeKind::Outside);
+                ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("script hint"))).rect_stroke(r.expand(2.0), 0.0, Stroke::new(2.0, theme::accent()), egui::StrokeKind::Outside);
             }
             ctx.request_repaint();
         }

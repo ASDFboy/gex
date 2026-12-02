@@ -12,7 +12,7 @@ pub fn profiler(ui: &mut egui::Ui, st: &mut EditorState) {
         p.profiled = Some(std::time::Instant::now());
     }
     let Some(p) = &st.playing else {
-        ui.label(RichText::new("Press Play: frame times, script and physics costs, and the slowest event handlers show here.").color(theme::TEXT_DIM));
+        ui.label(RichText::new("Press Play: frame times, script and physics costs, and the slowest event handlers show here.").color(theme::text_dim()));
         return;
     };
     if p.stats.is_empty() {
@@ -59,7 +59,7 @@ pub fn profiler(ui: &mut egui::Ui, st: &mut EditorState) {
     }
     let y60 = rect.bottom() - 16.7 / max_ms * rect.height();
     painter.hline(rect.x_range(), y60, egui::Stroke::new(1.0, Color32::from_gray(90)));
-    ui.label(RichText::new("bars: time between frames (line = 60 fps); blue: the game's own step").small().color(theme::TEXT_DIM));
+    ui.label(RichText::new("bars: time between frames (line = 60 fps); blue: the game's own step").small().color(theme::text_dim()));
     // Where the time goes: every event, by script, over the last second.
     let recent: Vec<&(f32, gex_script::world::FrameStats)> = p.stats.iter().rev().take(60).collect();
     let mut by: std::collections::HashMap<(String, String), (f32, u32)> = std::collections::HashMap::new();
@@ -78,14 +78,14 @@ pub fn profiler(ui: &mut egui::Ui, st: &mut EditorState) {
     ui.separator();
     ui.label(RichText::new("Events by script (last second, per frame)").strong()).tip("Each event's time per frame, added up over every object that has it: what to look at first when the game is slow.");
     if counted == 0 {
-        ui.label(RichText::new("measuring…").color(theme::TEXT_DIM));
+        ui.label(RichText::new("measuring…").color(theme::text_dim()));
     } else {
         let mut rows: Vec<_> = by.into_iter().collect();
         rows.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0));
         egui::Grid::new("prof handlers").num_columns(3).striped(true).show(ui, |ui| {
             for ((res, h), (ms, n)) in rows.into_iter().take(12) {
                 ui.label(RichText::new(format!("{:.3} ms", ms / counted as f32)).monospace());
-                ui.label(RichText::new(format!("{:.0}×", n as f32 / counted as f32)).monospace().color(theme::TEXT_DIM)).tip("calls per frame (objects that have it)");
+                ui.label(RichText::new(format!("{:.0}×", n as f32 / counted as f32)).monospace().color(theme::text_dim())).tip("calls per frame (objects that have it)");
                 if ui.link(format!("{}  {}()", res.trim_start_matches("res://"), h)).clicked() {
                     open_script = Some(res.clone());
                 }
@@ -111,7 +111,7 @@ pub fn profiler(ui: &mut egui::Ui, st: &mut EditorState) {
     ui.separator();
     ui.label(RichText::new("Slowest events last frame").strong());
     if last.slowest.is_empty() {
-        ui.label(RichText::new("nothing over 0.05 ms").color(theme::TEXT_DIM));
+        ui.label(RichText::new("nothing over 0.05 ms").color(theme::text_dim()));
     }
     for (res, h, ms) in last.slowest.clone() {
         ui.horizontal(|ui| {
@@ -177,7 +177,7 @@ pub fn search(ui: &mut egui::Ui, st: &mut EditorState) {
     }
     ui.separator();
     if !st.search.searched.is_empty() {
-        ui.label(RichText::new(format!("{} match(es) for {:?}", st.search.results.len(), st.search.searched)).color(theme::TEXT_DIM).small());
+        ui.label(RichText::new(format!("{} match(es) for {:?}", st.search.results.len(), st.search.searched)).color(theme::text_dim()).small());
     }
     let mut open = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -186,7 +186,7 @@ pub fn search(ui: &mut egui::Ui, st: &mut EditorState) {
                 if ui.link(RichText::new(format!("{}:{}", file.trim_start_matches("res://"), line)).monospace()).clicked() {
                     open = Some((file.clone(), *line, text.clone()));
                 }
-                ui.label(RichText::new(text.trim()).monospace().color(theme::TEXT_DIM));
+                ui.label(RichText::new(text.trim()).monospace().color(theme::text_dim()));
             });
         }
     });
@@ -297,7 +297,7 @@ pub fn command_page(ui: &mut egui::Ui, st: &mut EditorState) {
                     continue;
                 }
                 ui.add_space(6.0);
-                ui.label(RichText::new(group.to_uppercase()).small().color(crate::theme::TEXT_DIM));
+                ui.label(RichText::new(group.to_uppercase()).small().color(crate::theme::text_dim()));
                 for g in cmds {
                     if ui.selectable_label(pick == g.0, RichText::new(g.0).monospace()).clicked() {
                         pick = g.0.to_string();
@@ -320,11 +320,11 @@ pub fn command_page(ui: &mut egui::Ui, st: &mut EditorState) {
                 }
                 "Events" => {
                     ui.heading("Events");
-                    ui.label(RichText::new("Functions with these names in a script are called by the engine. Add them with Events → Add event.").color(crate::theme::TEXT_DIM));
+                    ui.label(RichText::new("Functions with these names in a script are called by the engine. Add them with Events → Add event.").color(crate::theme::text_dim()));
                     ui.add_space(8.0);
                     egui::Grid::new("events").num_columns(2).spacing([16.0, 6.0]).striped(true).show(ui, |ui| {
                         for (name, when) in EVENTS {
-                            ui.label(RichText::new(*name).monospace().color(crate::theme::ACCENT));
+                            ui.label(RichText::new(*name).monospace().color(crate::theme::accent()));
                             ui.add(egui::Label::new(*when).wrap());
                             ui.end_row();
                         }
@@ -333,8 +333,8 @@ pub fn command_page(ui: &mut egui::Ui, st: &mut EditorState) {
                 name => {
                     let Some(g) = GUIDE.iter().find(|g| g.0 == name) else { return };
                     let (inputs, summary) = gex_script::commands::COMMANDS.iter().find(|c| c.0 == name).map_or(("", ""), |c| (c.1, c.2));
-                    ui.label(RichText::new(format!("{}{}", g.0, inputs)).monospace().size(18.0).color(crate::theme::ACCENT));
-                    ui.label(RichText::new(summary).color(crate::theme::TEXT_DIM));
+                    ui.label(RichText::new(format!("{}{}", g.0, inputs)).monospace().size(18.0).color(crate::theme::accent()));
+                    ui.label(RichText::new(summary).color(crate::theme::text_dim()));
                     ui.add_space(10.0);
                     for para in g.2.split("\n\n") {
                         ui.label(para);
@@ -342,7 +342,7 @@ pub fn command_page(ui: &mut egui::Ui, st: &mut EditorState) {
                     }
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("EXAMPLE").small().color(crate::theme::TEXT_DIM));
+                        ui.label(RichText::new("EXAMPLE").small().color(crate::theme::text_dim()));
                         if ui.small_button("Copy").on_hover_text("Copies the example, to paste into a script").clicked() {
                             ui.ctx().copy_text(g.3.to_string());
                             st.status = format!("copied the {} example", g.0);
@@ -355,7 +355,7 @@ pub fn command_page(ui: &mut egui::Ui, st: &mut EditorState) {
                     });
                     // The others in its group, to wander on to.
                     ui.add_space(12.0);
-                    ui.label(RichText::new(format!("MORE IN {}", g.1.to_uppercase())).small().color(crate::theme::TEXT_DIM));
+                    ui.label(RichText::new(format!("MORE IN {}", g.1.to_uppercase())).small().color(crate::theme::text_dim()));
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 14.0;
                         for o in GUIDE.iter().filter(|o| o.1 == g.1 && o.0 != g.0) {

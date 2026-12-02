@@ -31,7 +31,7 @@ pub fn add_object_menu(ui: &mut egui::Ui, st: &mut EditorState) {
                 ui.separator();
             }
             ui.vertical(|ui| {
-                ui.label(RichText::new(*title).color(theme::TEXT_DIM));
+                ui.label(RichText::new(*title).color(theme::text_dim()));
                 for k in ALL_KINDS.iter().filter(|k| f(**k)) {
                     if object_button(ui, st, *k).clicked() {
                         st.add_object(*k);
@@ -81,7 +81,7 @@ fn tile_palette(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId) {
         }
     });
     if path.is_empty() {
-        ui.label(RichText::new("Set a tileset image to pick tiles from.").color(theme::TEXT_DIM));
+        ui.label(RichText::new("Set a tileset image to pick tiles from.").color(theme::text_dim()));
         return;
     }
     let tex = st.ui_texture(ui.ctx(), &path);
@@ -102,7 +102,7 @@ fn tile_palette(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId) {
     if let Some(b) = st.tile_brush.filter(|b| *b >= 0) {
         let (c, r) = ((b % cols) as f32, (b / cols) as f32);
         let r0 = egui::Rect::from_min_size(rect.min + egui::vec2(c * tw * scale, r * th * scale), egui::vec2(tw * scale, th * scale));
-        ui.painter().rect_stroke(r0, 0.0, egui::Stroke::new(2.0, theme::ACCENT), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(r0, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Inside);
     }
     if let Some(p) = resp.interact_pointer_pos().filter(|_| resp.clicked()) {
         let local = (p - rect.min) / scale;
@@ -111,7 +111,7 @@ fn tile_palette(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId) {
             st.tile_brush = Some(r * cols + c);
         }
     }
-    ui.label(RichText::new(format!("tile {}", st.tile_brush.unwrap_or(-1))).small().color(theme::TEXT_DIM));
+    ui.label(RichText::new(format!("tile {}", st.tile_brush.unwrap_or(-1))).small().color(theme::text_dim()));
 }
 
 // ---------------------------------------------------------------- hierarchy
@@ -128,7 +128,7 @@ pub fn hierarchy(ui: &mut egui::Ui, st: &mut EditorState) {
             });
         });
         if playing {
-            ui.label(RichText::new("live").color(theme::GOOD));
+            ui.label(RichText::new("live").color(theme::good()));
         }
     });
     ui.separator();
@@ -267,7 +267,7 @@ fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::BlueprintTre
     let selected = st.is_selected(id);
     let label = n.name.clone();
     let icon = crate::icons::object(tree, id);
-    let color = if n.from_instance { theme::TEXT_DIM } else if !n.visible { Color32::from_gray(110) } else { theme::TEXT };
+    let color = if n.from_instance { theme::text_dim() } else if !n.visible { Color32::from_gray(110) } else { theme::text() };
     let draw_label = |ui: &mut egui::Ui, action: &mut Option<Action>| {
         // Being renamed (F2, double-click): a box to type the name in. Enter keeps it, Esc
         // (or clicking elsewhere without changing it) doesn't.
@@ -330,7 +330,7 @@ fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::BlueprintTre
                 }
             }
             if r.dnd_hover_payload::<ObjectId>().is_some() {
-                ui.painter().rect_stroke(r.rect, 0.0, egui::Stroke::new(1.5, theme::ACCENT), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(r.rect, 0.0, egui::Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
             }
         }
         let tip = match &n.instance_of {
@@ -398,7 +398,7 @@ fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::BlueprintTre
                 ui.close();
             }
             ui.separator();
-            if ui.add(egui::Button::new(RichText::new("Delete").color(theme::BAD)).shortcut_text(RichText::new("Del").color(theme::TEXT_DIM))).clicked() {
+            if ui.add(egui::Button::new(RichText::new("Delete").color(theme::bad())).shortcut_text(RichText::new("Del").color(theme::text_dim()))).clicked() {
                 *action = Some(Action::Delete(id));
                 ui.close();
             }
@@ -537,7 +537,7 @@ fn prop_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str, info: &gex_core::props
             }
             for r in [&combo.response, &field] {
                 if r.dnd_hover_payload::<AssetPath>().is_some_and(|p| gex_assets::model::is_model(&p.0)) {
-                    ui.painter().rect_stroke(r.rect, 0.0, egui::Stroke::new(1.5, theme::ACCENT), egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(r.rect, 0.0, egui::Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
                 }
                 if let Some(p) = r.dnd_release_payload::<AssetPath>().filter(|p| gex_assets::model::is_model(&p.0)) {
                     *cur = p.0.clone();
@@ -570,7 +570,7 @@ fn prop_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str, info: &gex_core::props
 fn variant_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str) -> bool {
     match v {
         Variant::Null => {
-            ui.label(RichText::new("NULL").color(theme::TEXT_DIM));
+            ui.label(RichText::new("NULL").color(theme::text_dim()));
             false
         }
         Variant::Bool(b) => ui.checkbox(b, "").changed(),
@@ -596,7 +596,7 @@ fn variant_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str) -> bool {
                 ui.painter().rect_stroke(r.rect, 0.0, egui::Stroke::new(1.0, Color32::from_gray(110)), egui::StrokeKind::Outside);
                 let [rr, g, b, a] = c32.to_srgba_unmultiplied();
                 let alpha = if a < 255 { format!(" {}%", (a as f32 / 2.55).round()) } else { String::new() };
-                ui.label(RichText::new(format!("#{:02x}{:02x}{:02x}{}", rr, g, b, alpha)).small().color(theme::TEXT_DIM));
+                ui.label(RichText::new(format!("#{:02x}{:02x}{:02x}{}", rr, g, b, alpha)).small().color(theme::text_dim()));
                 r
             }).inner;
             if r.changed() {
@@ -661,7 +661,7 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
             return;
         };
         ui.label(RichText::new(&n.name).strong());
-        ui.label(RichText::new("Live values from the running game").small().color(theme::GOOD));
+        ui.label(RichText::new("Live values from the running game").small().color(theme::good()));
         ui.separator();
         let t = n.transform;
         egui::Grid::new("live").num_columns(2).show(ui, |ui| {
@@ -691,7 +691,7 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
         let icon = crate::icons::object(&st.tree, id);
         let (rect, r) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
         if r.hovered() {
-            ui.painter().rect_filled(rect, 0.0, theme::GRAY_LIGHT);
+            ui.painter().rect_filled(rect, 0.0, theme::gray_light());
         }
         crate::icons::paint(ui, st, &icon, rect.shrink(3.0));
         let r = crate::docs::on(r.tip("Icon: click to change"), ui, "ui:icon");
@@ -721,7 +721,7 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
         }
     });
     ui.horizontal(|ui| {
-        ui.label(RichText::new(kind.name()).color(theme::TEXT_DIM));
+        ui.label(RichText::new(kind.name()).color(theme::text_dim()));
         ui.add_space(8.0);
         let mut keep = st.tree.objects[id].prop("persistent").is_some_and(|v| v.as_bool());
         if ui.checkbox(&mut keep, "Persistent").tip("Comes along when the game moves to another blueprint (CHANGE_BLUEPRINT), with everything inside it, like GameMaker's persistent: its scripts keep their variables and on_create doesn't run again. Scripts: self.persistent.").changed() {
@@ -735,18 +735,18 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
     });
     if let Some(p) = st.tree.objects[id].instance_of.clone() {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Instance of {}", p.trim_start_matches("res://"))).color(theme::ACCENT));
+            ui.label(RichText::new(format!("Instance of {}", p.trim_start_matches("res://"))).color(theme::accent()));
             if ui.small_button("Open").clicked() {
                 st.open_blueprint(&p);
             }
         });
     }
     if st.tree.objects[id].from_instance {
-        ui.label(RichText::new("Inside an instanced blueprint: changes here are saved as overrides for this instance only.").small().color(theme::WARN));
+        ui.label(RichText::new("Inside an instanced blueprint: changes here are saved as overrides for this instance only.").small().color(theme::warn()));
     }
     let n_sel = st.selected_roots().len();
     if n_sel > 1 {
-        ui.label(RichText::new(format!("{} objects selected (editing this one; drag in the view moves them all)", n_sel)).small().color(theme::ACCENT));
+        ui.label(RichText::new(format!("{} objects selected (editing this one; drag in the view moves them all)", n_sel)).small().color(theme::accent()));
     }
     ui.separator();
     if kind == ObjectKind::Sprite2D && ui.button("Sprite sheet & animations…").tip("Cut the picture into frames and make named animations by clicking them, with a preview").clicked() {
@@ -804,7 +804,7 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
         let h = egui::CollapsingHeader::new("Script variables").default_open(true).show(ui, |ui| {
             egui::Grid::new("script vars").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
                 for k in &vars {
-                    ui.label(RichText::new(format!("${}", k)).color(theme::C_EVENT)).tip("Declared in this object's script; the value here is this instance's");
+                    ui.label(RichText::new(format!("${}", k)).color(theme::c_event())).tip("Declared in this object's script; the value here is this instance's");
                     let mut v = st.tree.objects[id].props.get(k).cloned().unwrap_or(Variant::Num(0.0));
                     let mut changed = variant_ui(ui, &mut v, k);
                     let kind = match &v {
@@ -836,7 +836,7 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
         let mut remove = None;
         egui::Grid::new("custom props").num_columns(3).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
             for k in keys {
-                ui.label(RichText::new(&k).color(theme::C_EVENT));
+                ui.label(RichText::new(&k).color(theme::c_event()));
                 let mut v = st.tree.objects[id].props[&k].clone();
                 if variant_ui(ui, &mut v, &k) {
                     st.will_change(&format!("prop {:?} {}", id, k));
@@ -1057,7 +1057,7 @@ fn add_event_menu(ui: &mut egui::Ui, st: &EditorState) -> Option<String> {
     });
     ui.separator();
     crate::docs::menu(ui, "Custom", |ui| { crate::theme::fade_in(ui);
-        ui.label(RichText::new("Runs when any script calls BROADCAST(\"name\"),\nor SEND(object, \"name\") for one object.").small().color(theme::TEXT_DIM));
+        ui.label(RichText::new("Runs when any script calls BROADCAST(\"name\"),\nor SEND(object, \"name\") for one object.").small().color(theme::text_dim()));
         let known = broadcast_names(st);
         if !known.is_empty() {
             ui.separator();
@@ -1089,7 +1089,7 @@ fn add_event_menu(ui: &mut egui::Ui, st: &EditorState) -> Option<String> {
 pub fn events(ui: &mut egui::Ui, st: &mut EditorState) {
     crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:events");
     let Some(id) = st.selected.filter(|i| st.tree.contains(*i)) else {
-        ui.label(RichText::new("Select an object to see its events.").color(theme::TEXT_DIM));
+        ui.label(RichText::new("Select an object to see its events.").color(theme::text_dim()));
         return;
     };
     let playing = st.playing.is_some();
@@ -1122,7 +1122,7 @@ pub fn events(ui: &mut egui::Ui, st: &mut EditorState) {
         }
     }
     if !any {
-        ui.label(RichText::new("None yet.").color(theme::TEXT_DIM));
+        ui.label(RichText::new("None yet.").color(theme::text_dim()));
     }
     ui.add_space(6.0);
     ui.separator();
@@ -1158,7 +1158,7 @@ pub fn events(ui: &mut egui::Ui, st: &mut EditorState) {
         crate::docs::menu(ui, "Attach", |ui| { crate::theme::fade_in(ui);
             let all: Vec<String> = script_files(st).into_iter().filter(|s| !scripts.contains(s)).collect();
             if all.is_empty() {
-                ui.label(RichText::new("No other scripts in the project.").color(theme::TEXT_DIM));
+                ui.label(RichText::new("No other scripts in the project.").color(theme::text_dim()));
             }
             for s in all {
                 if ui.button(s.trim_start_matches("res://")).clicked() {
@@ -1217,7 +1217,7 @@ fn instance_menu(ui: &mut egui::Ui, st: &mut EditorState) {
     let open = st.blueprint_res.clone();
     let blueprints: Vec<&str> = files.iter().filter(|(p, d)| !d && p.ends_with(".jblueprint") && Some(p) != open.as_ref()).map(|(p, _)| p.as_str()).collect();
     if blueprints.is_empty() {
-        ui.label(RichText::new("No other blueprints yet").color(theme::TEXT_DIM));
+        ui.label(RichText::new("No other blueprints yet").color(theme::text_dim()));
         return;
     }
     // Folders with a blueprint somewhere in them.
@@ -1260,7 +1260,7 @@ pub fn blueprint_drop(ui: &egui::Ui, rect: egui::Rect) -> Option<String> {
     if !over {
         return None;
     }
-    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.5, theme::ACCENT), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
     if ui.input(|i| i.pointer.any_released()) {
         egui::DragAndDrop::clear_payload(ui.ctx());
         return Some(p.0.clone());
@@ -1317,7 +1317,7 @@ fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &gex_assets::
                 ui.close();
             }
             ui.separator();
-            if ui.button(RichText::new("Delete").color(theme::BAD)).tip("moves it to the project's hidden .trash folder").clicked() {
+            if ui.button(RichText::new("Delete").color(theme::bad())).tip("moves it to the project's hidden .trash folder").clicked() {
                 set_dialog(ui.ctx(), AssetDialog::Delete(e.path.clone()));
                 ui.close();
             }
@@ -1489,9 +1489,9 @@ fn asset_row(ui: &mut egui::Ui, st: &mut EditorState, path: &str) {
         let b = ui.interact(at, ui.id().with(("play sound", path)), egui::Sense::click());
         if b.hovered() || playing || r.hovered() {
             if b.hovered() {
-                ui.painter().rect_filled(at, 0.0, theme::GRAY_LIGHT);
+                ui.painter().rect_filled(at, 0.0, theme::gray_light());
             }
-            ui.painter().text(at.center(), egui::Align2::CENTER_CENTER, if playing { "■" } else { "▶" }, egui::FontId::proportional(11.0), if playing { theme::ACCENT } else { theme::TEXT_DIM });
+            ui.painter().text(at.center(), egui::Align2::CENTER_CENTER, if playing { "■" } else { "▶" }, egui::FontId::proportional(11.0), if playing { theme::accent() } else { theme::text_dim() });
         }
         if b.tip(if playing { "Stop" } else { "Play it" }).clicked() {
             st.previews.toggle_sound(&st.vfs, path);
@@ -1536,18 +1536,18 @@ fn asset_tiles(ui: &mut egui::Ui, st: &mut EditorState, paths: &[&str]) {
             let rect = egui::Rect::from_min_size(egui::pos2(cell.center().x - SIZE / 2.0, cell.top()), egui::vec2(SIZE, SIZE));
             if ui.is_rect_visible(cell) {
                 let sel = st.asset_selected.as_deref() == Some(*path);
-                ui.painter().rect_filled(rect, 0.0, if sel { theme::GRAY_LIGHT } else if r.hovered() { theme::GRAY } else { Color32::from_rgb(0x16, 0x16, 0x16) });
+                ui.painter().rect_filled(rect, 0.0, if sel { theme::gray_light() } else if r.hovered() { theme::gray() } else { Color32::from_rgb(0x16, 0x16, 0x16) });
                 if let Some(c) = st.asset_color(path).and_then(theme::hex) {
                     ui.painter().rect_filled(rect, 0.0, c.gamma_multiply(0.20));
                 }
                 crate::icons::paint(ui, st, &crate::icons::Icon::Image(path.to_string()), rect.shrink(3.0));
                 if sel {
-                    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::ACCENT), egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::accent()), egui::StrokeKind::Inside);
                 }
                 // The name, shortened to fit (the whole name shows when pointed at).
                 let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
                 let short: String = if stem.chars().count() > 9 { format!("{}…", stem.chars().take(8).collect::<String>()) } else { stem.to_string() };
-                ui.painter().with_clip_rect(cell).text(egui::pos2(cell.center().x, rect.bottom() + 1.0), egui::Align2::CENTER_TOP, short, egui::FontId::proportional(10.5), if sel { theme::TEXT } else { theme::TEXT_DIM });
+                ui.painter().with_clip_rect(cell).text(egui::pos2(cell.center().x, rect.bottom() + 1.0), egui::Align2::CENTER_TOP, short, egui::FontId::proportional(10.5), if sel { theme::text() } else { theme::text_dim() });
             }
             let r = r.tip(name);
             asset_interact(ui, st, &r, path);
@@ -1599,7 +1599,7 @@ fn asset_dir_row(ui: &mut egui::Ui, st: &mut EditorState, path: &str, name: &str
 fn take_asset_drop(ui: &egui::Ui, st: &mut EditorState, r: &egui::Response, dir: &str) {
     let ok = |p: &AssetPath| p.0.starts_with("res://") && p.0 != dir && parent_dir(&p.0) != dir && !dir.starts_with(&format!("{}/", p.0));
     if r.dnd_hover_payload::<AssetPath>().is_some_and(|p| ok(&p)) {
-        ui.painter().rect_stroke(r.rect, 0.0, egui::Stroke::new(1.5, theme::ACCENT), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(r.rect, 0.0, egui::Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
     }
     if let Some(p) = r.dnd_release_payload::<AssetPath>().filter(|p| ok(p)) {
         match st.move_asset(&p.0, dir) {
@@ -1691,15 +1691,15 @@ fn sprite_settings_window(ui: &mut egui::Ui, st: &mut EditorState) {
             let fh = rect.height() / p.vframes.max(1) as f32;
             for i in 1..p.hframes.max(1) {
                 let x = rect.left() + fw * i as f32;
-                painter.line_segment([egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())], egui::Stroke::new(1.0, theme::ACCENT));
+                painter.line_segment([egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())], egui::Stroke::new(1.0, theme::accent()));
             }
             for i in 1..p.vframes.max(1) {
                 let y = rect.top() + fh * i as f32;
-                painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], egui::Stroke::new(1.0, theme::ACCENT));
+                painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], egui::Stroke::new(1.0, theme::accent()));
             }
             let o = rect.min + egui::vec2(p.origin[0], p.origin[1]) * scale;
-            painter.line_segment([o - egui::vec2(6.0, 0.0), o + egui::vec2(6.0, 0.0)], egui::Stroke::new(2.0, theme::WARN));
-            painter.line_segment([o - egui::vec2(0.0, 6.0), o + egui::vec2(0.0, 6.0)], egui::Stroke::new(2.0, theme::WARN));
+            painter.line_segment([o - egui::vec2(6.0, 0.0), o + egui::vec2(6.0, 0.0)], egui::Stroke::new(2.0, theme::warn()));
+            painter.line_segment([o - egui::vec2(0.0, 6.0), o + egui::vec2(0.0, 6.0)], egui::Stroke::new(2.0, theme::warn()));
             if let Some(at) = r.interact_pointer_pos().filter(|_| r.clicked() || r.dragged()) {
                 let local = (at - rect.min) / scale;
                 let fs = p.frame_size([size[0] as u32, size[1] as u32]);
@@ -1845,7 +1845,7 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
             // Searching: the matching files, flat.
             let found: Vec<&(String, bool)> = files.iter().filter(|(p, d)| !d && p.rsplit('/').next().unwrap_or(p).to_lowercase().contains(&needle)).collect();
             if found.is_empty() {
-                ui.label(RichText::new("Nothing matches.").color(theme::TEXT_DIM));
+                ui.label(RichText::new("Nothing matches.").color(theme::text_dim()));
             }
             for (p, _) in found {
                 asset_row(ui, st, p);
@@ -1853,7 +1853,7 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
             return;
         }
         if files.is_empty() {
-            ui.label(RichText::new("Nothing here yet. The buttons above make blueprints, scripts and folders; files dropped on the window are imported.").color(theme::TEXT_DIM));
+            ui.label(RichText::new("Nothing here yet. The buttons above make blueprints, scripts and folders; files dropped on the window are imported.").color(theme::text_dim()));
         }
         asset_level(ui, st, &files, "res://");
         ui.add_space(6.0);
@@ -1877,7 +1877,7 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
     let Some(sel) = preview else { return };
     ui.separator();
     let w = ui.available_width().min(150.0);
-    ui.label(RichText::new(sel.rsplit('/').next().unwrap_or("")).small().color(theme::TEXT_DIM));
+    ui.label(RichText::new(sel.rsplit('/').next().unwrap_or("")).small().color(theme::text_dim()));
     let editing = st.playing.is_none();
     if gex_assets::image_load::is_image(&sel) {
         let t = thumb(ui, st, &sel);
@@ -1885,7 +1885,7 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
         let scale = (w / size.x).min(120.0 / size.y).min(4.0);
         ui.image((t.id(), size * scale));
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{}×{}", size.x, size.y)).small().color(theme::TEXT_DIM));
+            ui.label(RichText::new(format!("{}×{}", size.x, size.y)).small().color(theme::text_dim()));
             if let Some(id) = st.selected.filter(|i| editing && st.tree.objects.get(*i).is_some_and(|n| n.props.contains_key("texture"))) {
                 if ui.small_button("Use on selected").tip("Set the selected object's texture to this").clicked() {
                     st.will_change("texture");
@@ -1913,7 +1913,7 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
         st.previews.sound(ui, &st.vfs, &sel);
     }
     if !st.vfs.redistributable(&sel) {
-        ui.label(RichText::new("From a mounted game: read in place, never copied or exported.").small().color(theme::WARN));
+        ui.label(RichText::new("From a mounted game: read in place, never copied or exported.").small().color(theme::warn()));
     }
 }
 
@@ -1923,9 +1923,9 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
 fn debugger(ui: &mut egui::Ui, st: &mut EditorState) {
     let Some(p) = st.playing.as_mut() else { return };
     let Some(at) = p.handle.paused.clone() else { return };
-    egui::Frame::group(ui.style()).fill(theme::WARN.gamma_multiply(0.08)).show(ui, |ui| {
+    egui::Frame::group(ui.style()).fill(theme::warn().gamma_multiply(0.08)).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("⏸ paused at {} line {}", at.file.rsplit(['/', '\\']).next().unwrap_or(""), at.line)).strong().color(theme::WARN));
+            ui.label(RichText::new(format!("⏸ paused at {} line {}", at.file.rsplit(['/', '\\']).next().unwrap_or(""), at.line)).strong().color(theme::warn()));
             if ui.button("Continue (F8)").tip("Runs the game on from the breakpoint.").clicked() {
                 p.handle.resume();
             }
@@ -1934,15 +1934,15 @@ fn debugger(ui: &mut egui::Ui, st: &mut EditorState) {
             }
         });
         ui.columns(3, |c| {
-            c[0].label(RichText::new("Calls").small().color(theme::TEXT_DIM));
+            c[0].label(RichText::new("Calls").small().color(theme::text_dim()));
             for (f, l) in &at.stack {
                 c[0].label(RichText::new(format!("{}  line {}", f, l)).monospace());
             }
-            c[1].label(RichText::new("Local variables").small().color(theme::TEXT_DIM));
+            c[1].label(RichText::new("Local variables").small().color(theme::text_dim()));
             for (k, v) in &at.locals {
                 c[1].label(RichText::new(format!("{} = {}", k, v)).monospace());
             }
-            c[2].label(RichText::new("Script variables").small().color(theme::TEXT_DIM));
+            c[2].label(RichText::new("Script variables").small().color(theme::text_dim()));
             for (k, v) in &at.outside {
                 c[2].label(RichText::new(format!("{} = {}", k, v)).monospace());
             }
@@ -1954,18 +1954,18 @@ fn debugger(ui: &mut egui::Ui, st: &mut EditorState) {
 /// Watch expressions: worked out each time the game stops.
 fn watches(ui: &mut egui::Ui, st: &mut EditorState, at: &gex_script::thread::Paused) {
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Watch").small().color(theme::TEXT_DIM));
+        ui.label(RichText::new("Watch").small().color(theme::text_dim()));
         let mut remove = None;
         for (i, w) in st.watches.iter().enumerate() {
             let shown = at.watches.iter().find(|(k, _)| k == w).map(|(_, v)| v.clone()).unwrap_or_else(|| "(at the next stop)".into());
-            let color = if shown.starts_with('⚠') { theme::BAD } else { theme::TEXT };
+            let color = if shown.starts_with('⚠') { theme::bad() } else { theme::text() };
             ui.label(RichText::new(format!("{} = {}", w, shown)).monospace().color(color));
             if ui.small_button("✖").clicked() {
                 remove = Some(i);
             }
         }
         if let Some((_, e)) = at.watches.iter().find(|(k, _)| k == "⚠") {
-            ui.label(RichText::new(e).color(theme::BAD));
+            ui.label(RichText::new(e).color(theme::bad()));
         }
         let r = ui.add(egui::TextEdit::singleline(&mut st.watch_input).hint_text("+ watch: hp * 2").desired_width(140.0).font(egui::TextStyle::Monospace));
         let mut changed = false;
@@ -1993,7 +1993,7 @@ pub fn console(ui: &mut egui::Ui, st: &mut EditorState) {
         }
         let errors = st.logs.iter().filter(|l| l.kind == LogKind::Error).count();
         if errors > 0 {
-            ui.label(RichText::new(format!("{} error(s)", errors)).color(theme::BAD));
+            ui.label(RichText::new(format!("{} error(s)", errors)).color(theme::bad()));
         }
     });
     ui.separator();
@@ -2002,9 +2002,9 @@ pub fn console(ui: &mut egui::Ui, st: &mut EditorState) {
         let start = st.logs.len().saturating_sub(2000);
         for l in &st.logs[start..] {
             let (c, prefix) = match l.kind {
-                LogKind::Print => (theme::TEXT, ""),
-                LogKind::Info => (theme::TEXT_DIM, "· "),
-                LogKind::Error => (theme::BAD, "✖ "),
+                LogKind::Print => (theme::text(), ""),
+                LogKind::Info => (theme::text_dim(), "· "),
+                LogKind::Error => (theme::bad(), "✖ "),
             };
             let text = RichText::new(format!("{}{}", prefix, l.text)).monospace().color(c);
             if let Some(f) = &l.file {
@@ -2064,7 +2064,7 @@ fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
             }
             let r = ui.text_edit_singleline(name);
             r.request_focus();
-            ui.label(RichText::new("Blueprints and scripts that use it are updated too.").small().color(theme::TEXT_DIM));
+            ui.label(RichText::new("Blueprints and scripts that use it are updated too.").small().color(theme::text_dim()));
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
             if ui.button("Rename").clicked() || enter {
                 let full = format!("{}{}", name.trim(), ext);
@@ -2089,11 +2089,11 @@ fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
                 u
             });
             if !users.is_empty() {
-                ui.label(RichText::new(format!("Used in {} file(s): its instances and attached scripts are taken out of those blueprints.", users.len())).color(theme::WARN));
+                ui.label(RichText::new(format!("Used in {} file(s): its instances and attached scripts are taken out of those blueprints.", users.len())).color(theme::warn()));
             }
-            ui.label(RichText::new("It goes to the project's hidden .trash folder, so you can get it back.").small().color(theme::TEXT_DIM));
+            ui.label(RichText::new("It goes to the project's hidden .trash folder, so you can get it back.").small().color(theme::text_dim()));
             ui.horizontal(|ui| {
-                if ui.button(RichText::new("Delete").color(theme::BAD)).clicked() {
+                if ui.button(RichText::new("Delete").color(theme::bad())).clicked() {
                     match st.delete_asset(res) {
                         Ok(()) => done = true,
                         Err(e) => st.status = e,

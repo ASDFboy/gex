@@ -99,7 +99,7 @@ fn load() -> Vec<Entry> {
 /// A square with the project's first letter, colored by its name.
 fn tile(ui: &mut egui::Ui, name: &str, size: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
-    let colors = [theme::MK_CYAN, theme::MK_GREEN, theme::MK_ORANGE, theme::MK_PINK, theme::MK_PURPLE, theme::MK_YELLOW];
+    let colors = [theme::cyan(), theme::green(), theme::orange(), theme::pink(), theme::purple(), theme::yellow()];
     let c = colors[name.bytes().fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize)) % colors.len()];
     ui.painter().rect_filled(rect, 0.0, theme::mix(c, Color32::BLACK, 0.55));
     ui.painter().rect_filled(egui::Rect::from_min_size(rect.min, egui::vec2(3.0, size)), 0.0, c);
@@ -172,19 +172,19 @@ impl Launcher {
                 });
                 ui.add(egui::Image::new(&logo).fit_to_exact_size(egui::vec2(64.0, 64.0)));
                 ui.add_space(4.0);
-                ui.label(RichText::new("GEX").size(34.0).strong().color(theme::ACCENT));
+                ui.label(RichText::new("GEX").size(34.0).strong().color(theme::accent()));
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
                     ui.add_space(8.0);
-                    ui.label(RichText::new("2D and 3D game engine, scripted in JLB").color(theme::TEXT_DIM));
-                    ui.label(RichText::new(format!("version {}", env!("CARGO_PKG_VERSION"))).small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new("2D and 3D game engine, scripted in JLB").color(theme::text_dim()));
+                    ui.label(RichText::new(format!("version {}", env!("CARGO_PKG_VERSION"))).small().color(theme::text_dim()));
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Settings").tip("GEX's own settings, for every project: your GitHub sign-in, and updates").clicked() {
                         self.settings = true;
                     }
                     if let Some(a) = &gh.account {
-                        ui.label(RichText::new(format!("GitHub: {}", a.login)).small().color(theme::TEXT_DIM));
+                        ui.label(RichText::new(format!("GitHub: {}", a.login)).small().color(theme::text_dim()));
                     }
                 });
             });
@@ -216,7 +216,7 @@ impl Launcher {
                         egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(18.0).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label("No projects yet.");
-                            ui.label(RichText::new(if gh.account.is_some() { "Make one on the right. Projects you keep on GitHub show up here on every computer." } else { "Make one on the right. Signed in to GitHub (Settings), projects you keep there show up here on every computer." }).color(theme::TEXT_DIM));
+                            ui.label(RichText::new(if gh.account.is_some() { "Make one on the right. Projects you keep on GitHub show up here on every computer." } else { "Make one on the right. Signed in to GitHub (Settings), projects you keep there show up here on every computer." }).color(theme::text_dim()));
                         });
                     }
                     let needle = self.filter.trim().to_lowercase();
@@ -228,7 +228,7 @@ impl Launcher {
                             }
                             let (rect, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 56.0), egui::Sense::click());
                             let hot = ui.ctx().animate_bool_with_time(row.id, row.hovered(), 0.08);
-                            ui.painter().rect(rect, 0.0, theme::mix(theme::glass_fill(), Color32::from_rgb(0x2c, 0x2c, 0x2c), hot), theme::glass_edge(), egui::StrokeKind::Inside);
+                            ui.painter().rect(rect, 0.0, theme::mix(theme::glass_fill(), crate::themes::palette().tab.c(), hot), theme::glass_edge(), egui::StrokeKind::Inside);
                             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(10.0, 10.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
                             tile(&mut inner, &name, 36.0);
                             inner.add_space(6.0);
@@ -236,17 +236,17 @@ impl Launcher {
                                 ui.spacing_mut().item_spacing.y = 2.0;
                                 match &e.name {
                                     Ok(_) => ui.label(RichText::new(&name).size(15.0).strong()),
-                                    Err(why) => ui.label(RichText::new(format!("{} (can't be read)", name)).size(15.0).color(theme::WARN)).tip(why),
+                                    Err(why) => ui.label(RichText::new(format!("{} (can't be read)", name)).size(15.0).color(theme::warn())).tip(why),
                                 };
-                                ui.add(egui::Label::new(RichText::new(e.dir.to_string_lossy()).small().color(theme::TEXT_DIM)).truncate());
+                                ui.add(egui::Label::new(RichText::new(e.dir.to_string_lossy()).small().color(theme::text_dim())).truncate());
                             });
                             inner.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let (mr, more) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
                                 if more.hovered() {
-                                    ui.painter().rect_filled(mr, 0.0, theme::GRAY_LIGHT);
+                                    ui.painter().rect_filled(mr, 0.0, theme::gray_light());
                                 }
                                 for dx in [-5.0, 0.0, 5.0] {
-                                    ui.painter().circle_filled(mr.center() + egui::vec2(dx, 0.0), 1.5, if more.hovered() { theme::TEXT } else { theme::TEXT_DIM });
+                                    ui.painter().circle_filled(mr.center() + egui::vec2(dx, 0.0), 1.5, if more.hovered() { theme::text() } else { theme::text_dim() });
                                 }
                                 let more = more.tip("Rename, delete, more");
                                 let menu = |ui: &mut egui::Ui| {
@@ -258,7 +258,7 @@ impl Launcher {
                                         }
                                     }
                                     ui.separator();
-                                    if ui.button(RichText::new("Delete…").color(theme::BAD)).clicked() {
+                                    if ui.button(RichText::new("Delete…").color(theme::bad())).clicked() {
                                         act.set(Some((i, "delete")));
                                         ui.close();
                                     }
@@ -266,10 +266,10 @@ impl Launcher {
                                 egui::Popup::menu(&more).show(menu);
                                 row.context_menu(menu);
                                 if let Some(t) = e.used {
-                                    ui.label(RichText::new(ago(t)).small().color(theme::TEXT_DIM));
+                                    ui.label(RichText::new(ago(t)).small().color(theme::text_dim()));
                                 }
                                 if let Some(r) = &e.repo {
-                                    ui.label(RichText::new("GitHub").small().color(theme::ACCENT)).tip(format!("Kept on GitHub (github.com/{}): saves to and loads from there by itself", r));
+                                    ui.label(RichText::new("GitHub").small().color(theme::accent())).tip(format!("Kept on GitHub (github.com/{}): saves to and loads from there by itself", r));
                                 }
                                 if row.clicked() && !more.contains_pointer() {
                                     act.set(Some((i, "open")));
@@ -286,23 +286,23 @@ impl Launcher {
                             let busy = gh.getting.as_deref() == Some(key.as_str());
                             let (rect, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 56.0), egui::Sense::click());
                             let hot = ui.ctx().animate_bool_with_time(row.id, row.hovered(), 0.08);
-                            ui.painter().rect(rect, 0.0, theme::mix(theme::glass_fill(), Color32::from_rgb(0x2c, 0x2c, 0x2c), hot), egui::Stroke::new(1.0, theme::alpha(theme::ACCENT_DIM, 120)), egui::StrokeKind::Inside);
+                            ui.painter().rect(rect, 0.0, theme::mix(theme::glass_fill(), crate::themes::palette().tab.c(), hot), egui::Stroke::new(1.0, theme::alpha(theme::accent_dim(), 120)), egui::StrokeKind::Inside);
                             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(10.0, 10.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
                             tile(&mut inner, &r.name, 36.0);
                             inner.add_space(6.0);
                             inner.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 2.0;
                                 ui.label(RichText::new(&r.name).size(15.0).strong());
-                                ui.add(egui::Label::new(RichText::new(format!("On GitHub ({}), not on this computer yet: click to get it", key)).small().color(theme::TEXT_DIM)).truncate());
+                                ui.add(egui::Label::new(RichText::new(format!("On GitHub ({}), not on this computer yet: click to get it", key)).small().color(theme::text_dim())).truncate());
                             });
                             inner.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if busy {
                                     ui.spinner();
-                                    ui.label(RichText::new("Getting…").small().color(theme::TEXT_DIM));
+                                    ui.label(RichText::new("Getting…").small().color(theme::text_dim()));
                                 } else {
-                                    ui.label(RichText::new("GitHub").small().color(theme::ACCENT));
+                                    ui.label(RichText::new("GitHub").small().color(theme::accent()));
                                     if !r.pushed.is_empty() {
-                                        ui.label(RichText::new(format!("changed {}", r.pushed)).small().color(theme::TEXT_DIM));
+                                        ui.label(RichText::new(format!("changed {}", r.pushed)).small().color(theme::text_dim()));
                                     }
                                 }
                             });
@@ -314,7 +314,7 @@ impl Launcher {
                         }
                     });
                     if !gh.remote_error.is_empty() && gh.account.is_some() {
-                        ui.label(RichText::new(format!("Couldn't look for your projects on GitHub: {}", gh.remote_error)).small().color(theme::WARN));
+                        ui.label(RichText::new(format!("Couldn't look for your projects on GitHub: {}", gh.remote_error)).small().color(theme::warn()));
                     }
                 });
                 ui.add_space(28.0);
@@ -325,14 +325,14 @@ impl Launcher {
                     ui.add_space(6.0);
                     egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(14.0).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(RichText::new("Name").small().color(theme::TEXT_DIM));
+                        ui.label(RichText::new("Name").small().color(theme::text_dim()));
                         let r = ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(f32::INFINITY));
                         if std::mem::take(&mut self.focus_name) {
                             r.request_focus();
                         }
                         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         ui.add_space(6.0);
-                        ui.label(RichText::new("Made in").small().color(theme::TEXT_DIM));
+                        ui.label(RichText::new("Made in").small().color(theme::text_dim()));
                         ui.horizontal(|ui| {
                             let browse = cfg!(windows);
                             ui.add(egui::TextEdit::singleline(&mut self.location).desired_width(ui.available_width() - if browse { 74.0 } else { 0.0 }));
@@ -344,7 +344,7 @@ impl Launcher {
                             }
                         });
                         let dir = self.new_dir();
-                        ui.add(egui::Label::new(RichText::new(format!("Folder: {}", dir.display())).small().color(theme::TEXT_DIM)).truncate()).tip(dir.to_string_lossy());
+                        ui.add(egui::Label::new(RichText::new(format!("Folder: {}", dir.display())).small().color(theme::text_dim())).truncate()).tip(dir.to_string_lossy());
                         ui.add_space(8.0);
                         let mut keep = false;
                         if let Some(a) = &gh.account {
@@ -352,11 +352,11 @@ impl Launcher {
                             ui.checkbox(on, "Keep it on GitHub").tip(format!("In a private repository on {}'s GitHub: it saves to and loads from there by itself, and shows up on the start screen of your other computers", a.login));
                             keep = *on;
                         } else {
-                            ui.label(RichText::new("Sign in to GitHub in Settings to keep projects there (the same on all your computers).").small().color(theme::TEXT_DIM));
+                            ui.label(RichText::new("Sign in to GitHub in Settings to keep projects there (the same on all your computers).").small().color(theme::text_dim()));
                         }
                         ui.add_space(10.0);
                         let ok = !self.name.trim().is_empty() && !self.location.trim().is_empty();
-                        let go = ui.add_enabled_ui(ok, |ui| theme::primary_button(ui, "Create project", theme::ACCENT_DIM)).inner.clicked();
+                        let go = ui.add_enabled_ui(ok, |ui| theme::primary_button(ui, "Create project", theme::accent_dim())).inner.clicked();
                         if ok && (go || enter) {
                             open = self.create(keep);
                         }
@@ -377,7 +377,7 @@ impl Launcher {
                             open = Some(PathBuf::from(self.open_path.trim()));
                         }
                     });
-                    ui.label(RichText::new("Or drop a project folder on this window.").small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new("Or drop a project folder on this window.").small().color(theme::text_dim()));
                     ui.add_space(18.0);
                     theme::title(ui, "Work on someone's project");
                     ui.add_space(6.0);
@@ -387,7 +387,7 @@ impl Launcher {
                     for e in [&self.error, &gh.error] {
                         if !e.is_empty() {
                             ui.add_space(10.0);
-                            ui.label(RichText::new(e.as_str()).color(theme::BAD));
+                            ui.label(RichText::new(e.as_str()).color(theme::bad()));
                         }
                     }
                 });
@@ -442,12 +442,12 @@ impl Launcher {
                     r.request_focus();
                     ui.checkbox(folder_too, "Rename its folder to match");
                     if *folder_too {
-                        ui.label(RichText::new(format!("{} → {}", dir.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), slug(name))).small().color(theme::TEXT_DIM));
+                        ui.label(RichText::new(format!("{} → {}", dir.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), slug(name))).small().color(theme::text_dim()));
                     }
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         let ok = !name.trim().is_empty();
-                        let go = ui.add_enabled_ui(ok, |ui| theme::primary_button(ui, "Rename", theme::ACCENT_DIM)).inner.clicked();
+                        let go = ui.add_enabled_ui(ok, |ui| theme::primary_button(ui, "Rename", theme::accent_dim())).inner.clicked();
                         if ok && (go || ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                             match rename(dir, name.trim(), *folder_too) {
                                 Ok(()) => done = true,
@@ -461,12 +461,12 @@ impl Launcher {
                 }
                 Dialog::Delete { dir, name } => {
                     ui.label(RichText::new(if name.is_empty() { "This project".to_string() } else { name.clone() }).strong());
-                    ui.label(RichText::new(dir.to_string_lossy()).small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new(dir.to_string_lossy()).small().color(theme::text_dim()));
                     ui.add_space(4.0);
                     ui.label("The whole folder goes to the Recycle Bin: every blueprint, script and asset in it. You can restore it from there.");
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if theme::primary_button(ui, "Move to Recycle Bin", Color32::from_rgb(0xc8, 0x1e, 0x5c)).clicked() {
+                        if theme::primary_button(ui, "Move to Recycle Bin", crate::themes::palette().stop.c()).clicked() {
                             match trash::delete(&*dir) {
                                 Ok(()) => {
                                     state::forget_project(dir);

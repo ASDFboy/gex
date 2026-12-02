@@ -280,20 +280,20 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
             // The game may have moved on to another blueprint (CHANGE_BLUEPRINT).
             if !p.blueprint.is_empty() && st.blueprint_res.as_deref() != Some(p.blueprint.as_str()) {
                 let name = p.blueprint.rsplit('/').next().unwrap_or(&p.blueprint).trim_end_matches(".jblueprint");
-                ui.label(egui::RichText::new(format!("Now in: {}", name)).color(theme::GOOD)).tip(format!("The game changed to {} (the tab is the blueprint it started in)", p.blueprint));
+                ui.label(egui::RichText::new(format!("Now in: {}", name)).color(theme::good())).tip(format!("The game changed to {} (the tab is the blueprint it started in)", p.blueprint));
             }
             let r = ui.checkbox(&mut p.game_camera, "Game camera").tip("Off: look around with the editor camera while the game runs");
             crate::docs::mark(ui, r.rect, "ui:game_camera");
             let view: Option<egui::Id> = ui.ctx().data(|d| d.get_temp(egui::Id::new("gex viewport id")));
             if ui.ctx().memory(|m| m.focused()) != view || view.is_none() {
-                ui.label(egui::RichText::new("Click the view to give the game the keyboard").small().color(theme::WARN));
+                ui.label(egui::RichText::new("Click the view to give the game the keyboard").small().color(theme::warn()));
             }
         }
     });
     let size = ui.available_size().max(egui::vec2(16.0, 16.0));
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let Some(rs) = rs else {
-        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "No GPU renderer (wgpu) available", egui::FontId::proportional(16.0), theme::BAD);
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "No GPU renderer (wgpu) available", egui::FontId::proportional(16.0), theme::bad());
         return;
     };
     let ppp = ui.ctx().pixels_per_point();
@@ -636,7 +636,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         // While editing, what's behind the blueprint is a plain gradient: the view is drawn see-through over it.
         list.clear = [0.0; 4];
         let painter = ui.painter_at(rect);
-        painter.add(theme::vgradient(rect, Color32::from_rgb(0x36, 0x36, 0x36), Color32::from_rgb(0x1c, 0x1c, 0x1c)));
+        painter.add(theme::vgradient(rect, crate::themes::palette().view_top.c(), crate::themes::palette().view_bottom.c()));
     } else if view_rect != rect {
         ui.painter_at(rect).rect_filled(rect, 0.0, bar_color(&list.display));
     }
@@ -719,7 +719,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         g.paint(&ui.painter_at(rect), &cams, rect.min, ppp, lit);
     }
     if resp.has_focus() && playing {
-        ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::GOOD), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::good()), egui::StrokeKind::Inside);
     }
 }
 

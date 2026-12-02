@@ -52,7 +52,7 @@ fn sprite(st: &EditorState) -> Option<ObjectId> {
 
 pub fn panel(ui: &mut egui::Ui, st: &mut EditorState) {
     let Some(id) = sprite(st) else {
-        ui.label(RichText::new("Select a Sprite2D to cut its picture into frames and make its animations.").color(theme::TEXT_DIM));
+        ui.label(RichText::new("Select a Sprite2D to cut its picture into frames and make its animations.").color(theme::text_dim()));
         return;
     };
     let playing = st.playing.is_some();
@@ -75,12 +75,12 @@ pub fn panel(ui: &mut egui::Ui, st: &mut EditorState) {
 
     ui.horizontal(|ui| {
         ui.label(RichText::new(&name).strong());
-        ui.label(RichText::new(if texture.is_empty() { "no picture".to_string() } else { texture.trim_start_matches("res://").to_string() }).small().color(theme::TEXT_DIM));
+        ui.label(RichText::new(if texture.is_empty() { "no picture".to_string() } else { texture.trim_start_matches("res://").to_string() }).small().color(theme::text_dim()));
     });
     if texture.is_empty() {
         let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 80.0), Sense::hover());
-        ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, theme::GRAY), egui::StrokeKind::Inside);
-        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "Drop a picture from Assets here", egui::FontId::proportional(14.0), theme::TEXT_DIM);
+        ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, theme::gray()), egui::StrokeKind::Inside);
+        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "Drop a picture from Assets here", egui::FontId::proportional(14.0), theme::text_dim());
         if let Some(p) = resp.dnd_release_payload::<crate::panels::AssetPath>() {
             if !playing {
                 st.will_change("sprite picture");
@@ -105,7 +105,7 @@ pub fn panel(ui: &mut egui::Ui, st: &mut EditorState) {
             (cols, rows) = if w >= h { ((w / h.max(1)).max(1), 1) } else { (1, (h / w.max(1)).max(1)) };
             changed = true;
         }
-        ui.label(RichText::new(format!("{}×{} px each", (size.x / cols as f32).floor(), (size.y / rows as f32).floor())).small().color(theme::TEXT_DIM));
+        ui.label(RichText::new(format!("{}×{} px each", (size.x / cols as f32).floor(), (size.y / rows as f32).floor())).small().color(theme::text_dim()));
     });
     let count = cols * rows;
     let cell = Vec2::new(size.x / cols as f32, size.y / rows as f32);
@@ -130,15 +130,15 @@ pub fn panel(ui: &mut egui::Ui, st: &mut EditorState) {
             let r = Rect::from_min_size(rect.min + Vec2::new((f % cols) as f32, (f / cols) as f32) * cell * scale, cell * scale);
             let used: Vec<usize> = frames_of_pick.iter().enumerate().filter(|(_, x)| **x == f).map(|(i, _)| i + 1).collect();
             if !used.is_empty() {
-                p.rect_filled(r, 0.0, theme::alpha(theme::ACCENT, 50));
-                p.rect_stroke(r, 0.0, Stroke::new(2.0, theme::ACCENT), egui::StrokeKind::Inside);
+                p.rect_filled(r, 0.0, theme::alpha(theme::accent(), 50));
+                p.rect_stroke(r, 0.0, Stroke::new(2.0, theme::accent()), egui::StrokeKind::Inside);
                 let order: Vec<String> = used.iter().map(|u| u.to_string()).collect();
                 p.text(r.right_top() + Vec2::new(-3.0, 2.0), egui::Align2::RIGHT_TOP, order.join(","), egui::FontId::proportional(11.0), Color32::WHITE);
             } else {
                 p.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::from_black_alpha(140)), egui::StrokeKind::Inside);
             }
             if f == current && pick.is_none() {
-                p.rect_stroke(r, 0.0, Stroke::new(2.0, theme::GOOD), egui::StrokeKind::Inside);
+                p.rect_stroke(r, 0.0, Stroke::new(2.0, theme::good()), egui::StrokeKind::Inside);
             }
             p.text(r.left_top() + Vec2::new(3.0, 2.0), egui::Align2::LEFT_TOP, f.to_string(), egui::FontId::proportional(10.0), Color32::from_white_alpha(170));
         }
@@ -233,7 +233,7 @@ pub fn panel(ui: &mut egui::Ui, st: &mut EditorState) {
             changed = true;
         }
         if anims.is_empty() {
-            ui.label(RichText::new("None yet: + Animation, then click frames on the left.").small().color(theme::TEXT_DIM));
+            ui.label(RichText::new("None yet: + Animation, then click frames on the left.").small().color(theme::text_dim()));
         }
         ui.horizontal(|ui| {
             ui.label("Speed");
@@ -252,7 +252,7 @@ pub fn panel(ui: &mut egui::Ui, st: &mut EditorState) {
         let (r, _) = ui.allocate_exact_size(cell * s, Sense::hover());
         checker(ui.painter(), r);
         ui.painter().image(tex.id(), r, uv_of(f), Color32::WHITE);
-        ui.label(RichText::new(format!("frame {}", f)).small().color(theme::TEXT_DIM));
+        ui.label(RichText::new(format!("frame {}", f)).small().color(theme::text_dim()));
         if frames.len() > 1 {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(1.0 / fps.max(0.1)));
         }

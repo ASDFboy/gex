@@ -732,17 +732,17 @@ impl Syncer {
             } else {
                 "Sync problem"
             };
-            return (w.into(), theme::WARN);
+            return (w.into(), theme::warn());
         }
         if self.busy_full {
-            return ("Syncing…".into(), theme::TEXT_DIM);
+            return ("Syncing…".into(), theme::text_dim());
         }
         if self.waiting {
-            return ("Save to sync".into(), theme::WARN);
+            return ("Save to sync".into(), theme::warn());
         }
         match self.last_ok {
-            Some(_) => ("Synced".into(), theme::TEXT_DIM),
-            None => ("Syncing…".into(), theme::TEXT_DIM),
+            Some(_) => ("Synced".into(), theme::text_dim()),
+            None => ("Syncing…".into(), theme::text_dim()),
         }
     }
 }
@@ -1019,7 +1019,7 @@ impl Panel {
     }
 
     fn git_missing(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("This uses Git (free), which isn't installed on this computer.").color(theme::WARN));
+        ui.label(RichText::new("This uses Git (free), which isn't installed on this computer.").color(theme::warn()));
         ui.horizontal(|ui| {
             #[cfg(windows)]
             if ui.add_enabled(!self.installing, egui::Button::new("Install Git")).tip("Installs Git for Windows with winget (Windows' own installer); it signs in to GitHub for you, in the browser").clicked() {
@@ -1051,14 +1051,14 @@ impl Panel {
             });
         }
         if !self.error.is_empty() {
-            ui.label(RichText::new(&self.error).color(theme::BAD));
+            ui.label(RichText::new(&self.error).color(theme::bad()));
         }
     }
 
     /// GEX settings → GitHub: signing in and out, for every project on this computer.
     pub fn account_page(&mut self, ui: &mut egui::Ui) {
         theme::title(ui, "GitHub");
-        ui.label(RichText::new("Signed in, GEX can keep projects in private repositories on your GitHub account, so each one is the same on all your computers: what you save goes up on its own, and what you did on another computer comes in when the project opens and every couple of minutes. Projects on your GitHub that aren't on this computer yet are listed on the start screen.").small().color(theme::TEXT_DIM));
+        ui.label(RichText::new("Signed in, GEX can keep projects in private repositories on your GitHub account, so each one is the same on all your computers: what you save goes up on its own, and what you did on another computer comes in when the project opens and every couple of minutes. Projects on your GitHub that aren't on this computer yet are listed on the start screen.").small().color(theme::text_dim()));
         ui.add_space(6.0);
         if git_exe().is_none() {
             self.git_missing(ui);
@@ -1118,15 +1118,15 @@ impl Panel {
                     _ => word,
                 }).color(color));
                 if s.waiting {
-                    ui.label(RichText::new("Changes from your other computer are waiting: save what's open here and they come in.").small().color(theme::TEXT_DIM));
+                    ui.label(RichText::new("Changes from your other computer are waiting: save what's open here and they come in.").small().color(theme::text_dim()));
                 }
                 if !s.too_big.is_empty() {
-                    ui.label(RichText::new(format!("Too big for GitHub (over 95 MB), kept on this computer only: {}", s.too_big.join(", "))).small().color(theme::WARN));
+                    ui.label(RichText::new(format!("Too big for GitHub (over 95 MB), kept on this computer only: {}", s.too_big.join(", "))).small().color(theme::warn()));
                 }
                 if !s.conflicts.is_empty() {
-                    ui.label(RichText::new(format!("Changed on both computers (the other versions are in \"(sync conflicts)\" beside the project): {}", s.conflicts.join(", "))).small().color(theme::WARN));
+                    ui.label(RichText::new(format!("Changed on both computers (the other versions are in \"(sync conflicts)\" beside the project): {}", s.conflicts.join(", "))).small().color(theme::warn()));
                 }
-                ui.label(RichText::new("It saves to and loads from GitHub by itself whenever it's open, on every computer signed in to your GitHub account (the start screen lists it there). These changes take effect at once.").small().color(theme::TEXT_DIM));
+                ui.label(RichText::new("It saves to and loads from GitHub by itself whenever it's open, on every computer signed in to your GitHub account (the start screen lists it there). These changes take effect at once.").small().color(theme::text_dim()));
                 ui.horizontal(|ui| {
                     if s.problem.as_deref().is_some_and(|p| p.starts_with(SIGN_IN)) || self.account.is_none() {
                         if ui.add_enabled(self.job.is_none(), egui::Button::new("Sign in to GitHub")).tip("Git opens GitHub's sign-in in your browser").clicked() {
@@ -1150,7 +1150,7 @@ impl Panel {
                         if ui.add_enabled(self.job.is_none(), egui::Button::new("Sign in to GitHub")).tip("Git opens GitHub's sign-in in your browser (also in GEX settings)").clicked() {
                             self.start_sign_in(&ctx);
                         }
-                        ui.label(RichText::new("first (for every project).").small().color(theme::TEXT_DIM));
+                        ui.label(RichText::new("first (for every project).").small().color(theme::text_dim()));
                     });
                 } else {
                     if self.name.is_empty() {
@@ -1159,7 +1159,7 @@ impl Panel {
                     ui.horizontal(|ui| {
                         ui.label("Repository");
                         ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(220.0));
-                        ui.label(RichText::new("(private)").small().color(theme::TEXT_DIM));
+                        ui.label(RichText::new("(private)").small().color(theme::text_dim()));
                     });
                     if ui.add_enabled(self.job.is_none() && !self.name.trim().is_empty(), egui::Button::new("Keep it on GitHub")).clicked() {
                         st.save_all();

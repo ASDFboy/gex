@@ -67,11 +67,11 @@ fn props_of(st: &EditorState, id: ObjectId) -> Vec<String> {
 
 pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
     if st.playing.is_some() {
-        ui.label(RichText::new("Stop the game to edit clips.").color(theme::TEXT_DIM));
+        ui.label(RichText::new("Stop the game to edit clips.").color(theme::text_dim()));
         return;
     }
     let Some(anim_id) = animator(st) else {
-        ui.label(RichText::new("Select an Animator object (or its parent) to make clips. Add one with + Object → General → Animator, as a child of what it animates.").color(theme::TEXT_DIM));
+        ui.label(RichText::new("Select an Animator object (or its parent) to make clips. Add one with + Object → General → Animator, as a child of what it animates.").color(theme::text_dim()));
         return;
     };
     let mut file = load(st, anim_id);
@@ -124,7 +124,7 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
             st.will_change("autoplay");
             st.tree.objects[anim_id].props.insert("autoplay".into(), Variant::Text(if ap { clip.name.clone() } else { String::new() }));
         }
-        if ui.small_button(RichText::new("Delete clip").color(theme::BAD)).clicked() {
+        if ui.small_button(RichText::new("Delete clip").color(theme::bad())).clicked() {
             file.clips.remove(ci);
             changed = true;
         }
@@ -181,7 +181,7 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - 34.0).show(ui, |ui| {
         let tracks_len = file.clips[ci].tracks.len();
         if tracks_len == 0 {
-            ui.label(RichText::new("No tracks yet: add one below, then press +key to record values.").color(theme::TEXT_DIM));
+            ui.label(RichText::new("No tracks yet: add one below, then press +key to record values.").color(theme::text_dim()));
         }
         for ti in 0..tracks_len {
             ui.horizontal(|ui| {
@@ -215,14 +215,14 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
                     let sel = tl.selected == Some((ti, ki));
                     let s = 6.0;
                     let pts = vec![c + egui::vec2(0.0, -s), c + egui::vec2(s, 0.0), c + egui::vec2(0.0, s), c + egui::vec2(-s, 0.0)];
-                    painter.add(egui::Shape::convex_polygon(pts, if sel { theme::ACCENT } else { Color32::from_rgb(220, 190, 90) }, egui::Stroke::NONE));
+                    painter.add(egui::Shape::convex_polygon(pts, if sel { theme::accent() } else { Color32::from_rgb(220, 190, 90) }, egui::Stroke::NONE));
                     if let Some(p) = resp.interact_pointer_pos() {
                         if (p.x - c.x).abs() < 7.0 {
                             hit = Some(ki);
                         }
                     }
                 }
-                painter.vline(to_x(tl.time), rect.y_range(), egui::Stroke::new(1.5, theme::ACCENT));
+                painter.vline(to_x(tl.time), rect.y_range(), egui::Stroke::new(1.5, theme::accent()));
                 if resp.drag_started() || resp.clicked() {
                     tl.selected = hit.map(|k| (ti, k));
                     if hit.is_none() {
@@ -259,7 +259,7 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
                                 ui.close();
                             }
                         }
-                        if ui.button(RichText::new("Delete key").color(theme::BAD)).clicked() {
+                        if ui.button(RichText::new("Delete key").color(theme::bad())).clicked() {
                             file.clips[ci].tracks[ti].keys.remove(k);
                             tl.selected = None;
                             changed = true;

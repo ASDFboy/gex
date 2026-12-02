@@ -18,6 +18,7 @@ mod startup;
 mod state;
 mod templates;
 mod theme;
+mod themes;
 mod timeline;
 mod tools;
 mod vim;

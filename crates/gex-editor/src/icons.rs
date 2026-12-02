@@ -285,7 +285,7 @@ pub fn picker(ui: &mut egui::Ui, st: &EditorState, current: &str) -> Option<Stri
                     continue;
                 }
                 if r.hovered() || current == name {
-                    ui.painter().rect_filled(rect, 0.0, crate::theme::GRAY_LIGHT);
+                    ui.painter().rect_filled(rect, 0.0, crate::theme::gray_light());
                 }
                 paint(ui, st, &Icon::Silk(name.to_string()), rect.shrink(2.0));
                 if r.tip(name.replace('_', " ")).clicked() {
