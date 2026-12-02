@@ -147,18 +147,10 @@ pub fn search_window(ctx: &egui::Context, st: &mut EditorState) {
         return;
     }
     let mut open = true;
-    egui::Window::new("Find in files")
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .default_size([680.0, 380.0])
-        .anchor(egui::Align2::CENTER_TOP, [0.0, 54.0])
-        .order(egui::Order::Foreground)
-        .show(ctx, |ui| {
-            crate::theme::fade_in(ui);
-            crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:find");
-            search(ui, st)
-        });
+    crate::docks::show(ctx, crate::docks::Pane::Find, &mut open, |ui| {
+        crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:find");
+        search(ui, st)
+    });
     if !open {
         st.search.open = false;
     }

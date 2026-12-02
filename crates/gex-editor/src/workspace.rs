@@ -34,6 +34,9 @@ pub struct Layout {
     /// What the view tools were last put back for.
     #[serde(skip)]
     view_showing: Option<(String, crate::view_tools::Scope)>,
+    /// The tab at the top being dragged.
+    #[serde(skip)]
+    held_tab: Option<String>,
     /// A script just asked for: its window comes to the front showing it.
     #[serde(skip)]
     script_focus: Option<String>,
@@ -63,6 +66,7 @@ impl Default for Layout {
             tools: Vec::new(),
             view: Default::default(),
             view_showing: None,
+            held_tab: None,
             script_focus: None,
             last_blueprint: None,
             tab_before_play: None,
@@ -116,6 +120,9 @@ impl Layout {
     pub fn open_tool(&mut self, name: &str) {
         if !self.tools.iter().any(|t| t == name) {
             self.tools.push(name.to_string());
+        }
+        if let Some(p) = crate::docks::Pane::tool(name) {
+            crate::docks::focus(p);
         }
     }
 }
@@ -237,14 +244,18 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
         // Again: the Assets and Console panels above may have just opened a blueprint.
         follow_blueprint(l, st);
-        // The Command reference asked for (View → Commands, F1): its tab.
+        // The Command reference asked for (View → Commands, F1): its tab (or its window).
         if std::mem::take(&mut st.commands_open) {
-            l.open_blueprint_tab(COMMANDS_TAB);
+            if st.commands_floating {
+                crate::docks::focus(crate::docks::Pane::Commands);
+            } else {
+                l.open_blueprint_tab(COMMANDS_TAB);
+            }
         }
         // Scripts asked for open in the tab that's showing (from the Commands tab: in the
         // blueprint being edited, which comes back).
         let mut tab = l.tabs.get(l.active).cloned().unwrap_or_default();
-        if tab == COMMANDS_TAB && !st.open_requests.is_empty() {
+        if crate::docks::is_pane_tab(&tab) && !st.open_requests.is_empty() {
             if let Some(b) = st.blueprint_res.clone() {
                 l.open_blueprint_tab(&b);
                 tab = b;
@@ -266,30 +277,61 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
                 ui.allocate_rect(r, Sense::hover());
                 r
             }
+            // Another window kept as a tab up here: it fills the area (drawn with the windows).
+            Some(t) if crate::docks::is_pane_tab(&t) => {
+                let r = ui.available_rect_before_wrap();
+                ui.painter().rect_filled(r, 0.0, theme::glass_fill());
+                crate::docks::set_main_area(crate::docks::Pane::from_key(&t).unwrap(), r.shrink(8.0));
+                ui.allocate_rect(r, Sense::hover());
+                r
+            }
             Some(res) => blueprint_tab(ui, l, st, &res, rs, viewport_tex),
             None => nothing_open(ui, st),
         };
-        if st.playing.is_none() && tab != COMMANDS_TAB {
+        if st.playing.is_none() && !crate::docks::is_pane_tab(&tab) {
             script_windows(ui, l, st, &tab, view);
         }
-        // (The Timeline and Profiler belong with a blueprint, not over the Commands page.)
-        if tab != COMMANDS_TAB {
-            tool_windows(ui, l, st, view);
+        tool_windows(ui, l, st);
+        // The Command reference in a window of its own.
+        if st.commands_floating {
+            let mut open = true;
+            crate::docks::show(ui.ctx(), crate::docks::Pane::Commands, &mut open, |ui| crate::tools::command_page(ui, st));
+            st.commands_floating = open;
         }
     });
 }
 
 /// The tabs (one per open blueprint), drawn in the top bar. Drag one sideways to move it.
 pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
+    // Windows dropped on these tabs (docks.rs) become tabs here.
+    for p in crate::docks::take_to_main() {
+        if p == crate::docks::Pane::Commands {
+            st.commands_floating = false;
+        }
+        if p.tool_name().is_some_and(|n| !l.tools.iter().any(|t| t == n)) {
+            l.tools.push(p.tool_name().unwrap().to_string());
+        }
+        l.open_blueprint_tab(&p.key());
+    }
     let mut activate = None;
+    // A window kept up here asked for again (from a menu): its tab shows.
+    for p in crate::docks::take_wanted() {
+        if let Some(i) = l.tabs.iter().position(|t| *t == p.key()) {
+            activate = Some(i);
+        }
+    }
     let mut close = None;
     let mut started = None;
     ui.spacing_mut().item_spacing.x = 3.0;
     ui.add_space(8.0);
     let mut rects = Vec::new();
     for (i, r) in l.tabs.iter().enumerate() {
-        let label = if r == COMMANDS_TAB { "Commands" } else { r.rsplit('/').next().unwrap_or(r).trim_end_matches(".jblueprint") };
-        let out = theme::tab(ui, label, i == l.active, true, r != COMMANDS_TAB && st.is_dirty(r));
+        let pane = crate::docks::Pane::from_key(r);
+        let label = match pane {
+            Some(p) => p.title(),
+            None => r.rsplit('/').next().unwrap_or(r).trim_end_matches(".jblueprint"),
+        };
+        let out = theme::tab(ui, label, i == l.active, true, pane.is_none() && st.is_dirty(r));
         crate::docs::mark(ui, out.resp.rect, "ui:tabs");
         rects.push(out.resp.rect);
         if out.close || out.resp.middle_clicked() {
@@ -299,9 +341,40 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
         }
         if out.resp.drag_started() {
             started = Some(i);
+            l.held_tab = Some(r.clone());
         }
     }
     let moved = theme::tab_reorder(ui, "top", &rects, started);
+    let row = rects.iter().fold(egui::Rect::NOTHING, |a, r| a.union(*r));
+    let free = ui.available_rect_before_wrap();
+    let strip_rect = row.union(egui::Rect::from_min_max(egui::pos2(row.right(), row.top()), egui::pos2(free.right(), row.bottom())));
+    // A window's tab dragged down out of the row is a window again.
+    let (down, pos) = ui.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos()));
+    if !down {
+        l.held_tab = None;
+    }
+    if let (Some(held), Some(pos)) = (l.held_tab.clone(), pos) {
+        if let Some(p) = crate::docks::Pane::from_key(&held).filter(|_| pos.y > strip_rect.bottom() + 24.0) {
+            l.held_tab = None;
+            if let Some(i) = l.tabs.iter().position(|t| *t == held) {
+                l.tabs.remove(i);
+                if l.active >= i && l.active > 0 {
+                    l.active -= 1;
+                }
+                l.active = l.active.min(l.tabs.len().saturating_sub(1));
+            }
+            if p == crate::docks::Pane::Commands {
+                st.commands_floating = true;
+            }
+            crate::docks::float_from_main(ui.ctx(), p);
+            if let Some(r) = l.tabs.get(l.active).cloned().filter(|r| !crate::docks::is_pane_tab(r) && st.playing.is_none()) {
+                st.open_blueprint(&r);
+                l.last_blueprint = st.blueprint_res.clone();
+            }
+            return;
+        }
+    }
+    crate::docks::set_main(l.tabs.iter().filter_map(|t| crate::docks::Pane::from_key(t)).collect(), strip_rect);
     // A blueprint dragged here from Assets opens in a tab of its own.
     // (The strip scrolls sideways: the part of it that shows.)
     let strip = ui.max_rect().union(ui.min_rect()).intersect(ui.clip_rect());
@@ -328,7 +401,7 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
     }
     // While playing, the game stays in its own tab (other blueprints open once it stops).
     if let (Some(i), true) = (activate, st.playing.is_some()) {
-        if l.tabs.get(i) != st.blueprint_res.as_ref() && l.tabs[i] != COMMANDS_TAB {
+        if l.tabs.get(i) != st.blueprint_res.as_ref() && !crate::docks::is_pane_tab(&l.tabs[i]) {
             st.status = "stop the game to switch blueprints".into();
             activate = None;
         }
@@ -336,19 +409,25 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
     if let Some(i) = activate {
         l.active = i;
         let r = l.tabs[i].clone();
-        if r != COMMANDS_TAB {
+        if !crate::docks::is_pane_tab(&r) {
             st.open_blueprint(&r);
             l.last_blueprint = st.blueprint_res.clone();
         }
     }
-    // The Commands tab just closes (also while playing).
-    if let Some(i) = close.filter(|i| l.tabs[*i] == COMMANDS_TAB) {
-        l.tabs.remove(i);
+    // A window's tab just closes (also while playing).
+    if let Some(i) = close.filter(|i| crate::docks::is_pane_tab(&l.tabs[*i])) {
+        let key = l.tabs.remove(i);
+        if let Some(p) = crate::docks::Pane::from_key(&key) {
+            crate::docks::close(p);
+            if let Some(n) = p.tool_name() {
+                l.tools.retain(|t| t != n);
+            }
+        }
         if l.active > i {
             l.active -= 1;
         }
         l.active = l.active.min(l.tabs.len().saturating_sub(1));
-        if let Some(r) = l.tabs.get(l.active).cloned().filter(|r| r != COMMANDS_TAB && st.playing.is_none()) {
+        if let Some(r) = l.tabs.get(l.active).cloned().filter(|r| !crate::docks::is_pane_tab(r) && st.playing.is_none()) {
             st.open_blueprint(&r);
             l.last_blueprint = st.blueprint_res.clone();
         }
@@ -370,7 +449,7 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
         }
         l.active = l.active.min(l.tabs.len().saturating_sub(1));
         // (Landing on the Commands tab, the blueprint being edited is another open one.)
-        let next = l.tabs.get(l.active).filter(|t| *t != COMMANDS_TAB).or_else(|| l.tabs.iter().find(|t| *t != COMMANDS_TAB)).cloned();
+        let next = l.tabs.get(l.active).filter(|t| !crate::docks::is_pane_tab(t)).or_else(|| l.tabs.iter().find(|t| !crate::docks::is_pane_tab(t))).cloned();
         if let Some(r) = next {
             st.open_blueprint(&r);
         }
@@ -435,57 +514,31 @@ fn blueprint_tab(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, res: &
     egui::CentralPanel::default().frame(glass).show(ui, |ui| viewport::viewport(ui, st, rs, viewport_tex)).response.rect
 }
 
-/// The Timeline and the Profiler, as windows over the view.
-fn tool_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, view: egui::Rect) {
+/// The Timeline, the Profiler and the Sprite panel: windows (see docks.rs).
+fn tool_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
     let ctx = ui.ctx().clone();
-    let frame = egui::Frame::new().fill(Color32::from_rgb(0x1a, 0x1a, 0x1a)).stroke(Stroke::new(1.0, theme::GRAY)).inner_margin(6.0);
-    let mut close = None;
-    for (i, name) in l.tools.clone().iter().enumerate() {
+    let mut close = Vec::new();
+    for name in l.tools.clone() {
+        let Some(pane) = crate::docks::Pane::tool(&name) else { continue };
         // The Sprite panel steps aside while the game runs (it edits the blueprint).
-        if name == "Sprite" && st.playing.is_some() {
+        if pane == crate::docks::Pane::Sprite && st.playing.is_some() {
             continue;
         }
-        egui::Window::new(name.as_str())
-            .id(egui::Id::new(("tool window", name.as_str())))
-            .title_bar(false)
-            .frame(frame)
-            .resizable(true)
-            // Each tool starts in its own place, so two opened together don't sit on each other.
-            .default_pos(match name.as_str() {
-                "Sprite" => Pos2::new(view.right() - 740.0, view.top() + 60.0),
-                "Timeline" => Pos2::new(view.left() + 20.0, view.bottom() - 300.0),
-                _ => Pos2::new(view.right() - 440.0, view.bottom() - 300.0),
-            })
-            .default_size(match name.as_str() {
-                "Sprite" => [720.0, 420.0],
-                "Timeline" => [640.0, 260.0],
-                _ => [420.0, 260.0],
-            })
-            .constrain_to(view)
-            .show(&ctx, |ui| {
-                ui.horizontal(|ui| {
-                    theme::title(ui, name);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("✖").small()).frame(false)).clicked() {
-                            close = Some(i);
-                        }
-                    });
-                });
-                ui.separator();
-                match name.as_str() {
-                    "Timeline" => crate::timeline::timeline(ui, st),
-                    "Sprite" => {
-                        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| crate::sprites::panel(ui, st));
-                    }
-                    _ => {
-                        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| crate::tools::profiler(ui, st));
-                    }
-                }
-            });
+        let mut open = true;
+        crate::docks::show(&ctx, pane, &mut open, |ui| match pane {
+            crate::docks::Pane::Timeline => crate::timeline::timeline(ui, st),
+            crate::docks::Pane::Sprite => {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| crate::sprites::panel(ui, st));
+            }
+            _ => {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| crate::tools::profiler(ui, st));
+            }
+        });
+        if !open {
+            close.push(name);
+        }
     }
-    if let Some(i) = close {
-        l.tools.remove(i);
-    }
+    l.tools.retain(|t| !close.contains(t));
 }
 
 fn short(res: &str) -> String {

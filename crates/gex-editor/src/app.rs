@@ -123,7 +123,7 @@ impl EditorApp {
         }
         let Some(st) = &mut self.st else { return };
         if std::mem::take(&mut self.github.link_failed) {
-            st.show_settings = true;
+            { st.show_settings = true; crate::docks::focus(crate::docks::Pane::ProjectSettings); }
             self.settings.tab = GITHUB_TAB;
         }
         if self.sync_looked.as_deref() != Some(st.project.dir.as_path()) {
@@ -156,11 +156,10 @@ impl EditorApp {
                 // The blueprint opened at start doesn't take over the tab that was showing.
                 // The tabs (and the one showing) are as they were left; a project opened for
                 // the first time shows its first blueprint.
-                use crate::workspace::COMMANDS_TAB;
-                self.ws.tabs.retain(|t| t == COMMANDS_TAB || st.project.res_to_path(t).is_some_and(|p| p.is_file()));
+                self.ws.tabs.retain(|t| crate::docks::is_pane_tab(t) || st.project.res_to_path(t).is_some_and(|p| p.is_file()));
                 self.ws.active = self.ws.active.min(self.ws.tabs.len().saturating_sub(1));
                 // The blueprint to edit: the tab showing, or (on the Commands tab) another one.
-                let showing = self.ws.tabs.get(self.ws.active).filter(|t| *t != COMMANDS_TAB).or_else(|| self.ws.tabs.iter().find(|t| *t != COMMANDS_TAB)).cloned();
+                let showing = self.ws.tabs.get(self.ws.active).filter(|t| !crate::docks::is_pane_tab(t)).or_else(|| self.ws.tabs.iter().find(|t| !crate::docks::is_pane_tab(t))).cloned();
                 match showing {
                     Some(t) => st.open_blueprint(&t),
                     None => self.ws.tabs.extend(st.blueprint_res.clone()),
@@ -188,7 +187,7 @@ impl EditorApp {
             self.collab_panel.open = true;
         }
         if std::mem::take(&mut self.launcher.settings) {
-            self.gex_settings = Some(0);
+            { self.gex_settings = Some(0); crate::docks::focus(crate::docks::Pane::GexSettings); }
         }
     }
 
@@ -227,9 +226,43 @@ impl EditorApp {
                 self.collab_panel.open = true;
             }
         }
+    }
+
+    /// The windows (see docks.rs), drawn after everything else: Project settings, Export
+    /// game, Find in files, Work together, GEX settings. Windows kept as tabs at the top of GEX
+    /// are open while their tab is there.
+    fn windows(&mut self, ctx: &egui::Context) {
+        use crate::docks::Pane;
+        for p in crate::docks::main_panes() {
+            match p {
+                Pane::GexSettings => {
+                    self.gex_settings.get_or_insert(0);
+                }
+                Pane::WorkTogether => self.collab_panel.open = true,
+                Pane::ProjectSettings | Pane::Export | Pane::Find => {
+                    if let Some(st) = &mut self.st {
+                        match p {
+                            Pane::ProjectSettings => st.show_settings = true,
+                            Pane::Export => st.show_export = true,
+                            _ => st.search.open = true,
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.st.is_some() {
+            self.settings_window(ctx);
+            self.export_window(ctx);
+            if let Some(st) = &mut self.st {
+                crate::tools::search_window(ctx, st);
+            }
+        }
         if let Some(j) = crate::collab::window(ctx, &mut self.collab_panel, self.st.as_mut(), &mut self.joining) {
             self.joining = Some(j);
         }
+        self.gex_settings_window(ctx);
+        crate::docks::end_frame(ctx);
     }
 
     /// Updates: a bar when there's a new version (to install, or installed), and the Updates
@@ -242,7 +275,6 @@ impl EditorApp {
             State::Downloading(_) => ui.ctx().request_repaint_after(std::time::Duration::from_millis(250)),
             _ => {}
         }
-        self.gex_settings_window(ui.ctx());
         let (rel, ready) = match self.updater.state.clone() {
             State::Available(r) => (r, false),
             State::Downloading(r) => (r, false),
@@ -295,16 +327,14 @@ impl EditorApp {
     fn gex_settings_window(&mut self, ctx: &egui::Context) {
         use crate::update::{Mode, State};
         if std::mem::take(&mut self.updater.window) {
-            self.gex_settings = Some(1);
+            { self.gex_settings = Some(1); crate::docks::focus(crate::docks::Pane::GexSettings); }
         }
         let Some(mut tab) = self.gex_settings else {
             self.updater.notes = false;
             return;
         };
         let mut open = true;
-        egui::Window::new("GEX settings").open(&mut open).resizable(false).collapsible(false).default_width(460.0).show(ctx, |ui| {
-            theme::fade_in(ui);
-            ui.set_width(460.0);
+        crate::docks::show(ctx, crate::docks::Pane::GexSettings, &mut open, |ui| {
             theme::tab_row(ui, &["GitHub", "Updates", "Editor"], &mut tab);
             if tab == 0 {
                 self.github.account_page(ui);
@@ -441,23 +471,24 @@ impl EditorApp {
                 ui.separator();
                 if ui.button(if st.collab.is_some() { "Working together…" } else { "Work together…" }).tip("Share this project so others can work on it with you, live, or join someone else's").clicked() {
                     self.collab_panel.open = true;
+                    crate::docks::focus(crate::docks::Pane::WorkTogether);
                     ui.close();
                 }
                 if ui.button(if self.syncer.is_some() { "Kept on GitHub…" } else { "Keep on GitHub…" }).tip("Keep this project the same on all your computers, through a private repository on your GitHub account (Project settings → GitHub)").clicked() {
-                    st.show_settings = true;
+                    { st.show_settings = true; crate::docks::focus(crate::docks::Pane::ProjectSettings); }
                     self.settings.tab = GITHUB_TAB;
                     ui.close();
                 }
                 if ui.button("Export game…").tip("A folder with the game, ready to run or share").clicked() {
-                    st.show_export = true;
+                    { st.show_export = true; crate::docks::focus(crate::docks::Pane::Export); }
                     ui.close();
                 }
                 if ui.button("Project settings…").tip("The game's name, window, start blueprint, input actions, graphics and physics.").clicked() {
-                    st.show_settings = true;
+                    { st.show_settings = true; crate::docks::focus(crate::docks::Pane::ProjectSettings); }
                     ui.close();
                 }
                 if ui.button("GEX settings…").tip("For every project on this computer: your GitHub sign-in, updates, and the editor").clicked() {
-                    self.gex_settings = Some(0);
+                    { self.gex_settings = Some(0); crate::docks::focus(crate::docks::Pane::GexSettings); }
                     ui.close();
                 }
                 ui.separator();
@@ -580,12 +611,13 @@ impl EditorApp {
                         _ => format!("Kept in sync through github.com/{}/{}. Click for more.", s.link.owner, s.link.repo),
                     };
                     if ui.add(egui::Label::new(RichText::new(word).small().color(color)).sense(egui::Sense::click())).tip(tip).clicked() {
-                        st.show_settings = true;
+                        { st.show_settings = true; crate::docks::focus(crate::docks::Pane::ProjectSettings); }
                         self.settings.tab = GITHUB_TAB;
                     }
                 }
                 if crate::collab::people_bar(ui, st) {
                     self.collab_panel.open = true;
+                    crate::docks::focus(crate::docks::Pane::WorkTogether);
                 }
                 ui.add_space(8.0);
                 // The tabs take what's left between Play and the project's name.
@@ -695,12 +727,12 @@ impl EditorApp {
         if find_in_files {
             st.search.open = true;
             st.search.focus = true;
+            crate::docks::focus(crate::docks::Pane::Find);
         }
         // F1 anywhere (outside a script, where F1 on a command opens its page): the Command reference.
         if !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
             st.commands_open = true;
         }
-        crate::tools::search_window(ctx, st);
         if std::mem::take(&mut st.open_timeline) {
             self.ws.open_tool("Timeline");
         }
@@ -844,8 +876,7 @@ impl EditorApp {
         let mut open = true;
         let mut cancel = false;
         let mut save = false;
-        egui::Window::new("Project settings").collapsible(false).open(&mut open).default_width(560.0).default_height(560.0).show(ctx, |ui| {
-            theme::fade_in(ui);
+        crate::docks::show(ctx, crate::docks::Pane::ProjectSettings, &mut open, |ui| {
             theme::tab_row(ui, &["General", "Display", "Graphics", "Physics", "Input", "Half-Life 2", "GitHub"], &mut f.tab);
             if f.tab == GITHUB_TAB {
                 gh.project_page(ui, st, syncer);
@@ -1124,8 +1155,7 @@ impl EditorApp {
                 None => ctx.request_repaint_after(std::time::Duration::from_millis(200)),
             }
         }
-        egui::Window::new("Export game").collapsible(false).open(&mut open).default_width(560.0).show(ctx, |ui| {
-            theme::fade_in(ui);
+        crate::docks::show(ctx, crate::docks::Pane::Export, &mut open, |ui| {
             ui.label("Makes a copy of your game that runs without GEX, for the system you pick.");
             egui::Grid::new("export grid").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
                 ui.label("For");
@@ -1406,6 +1436,7 @@ impl eframe::App for EditorApp {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), theme::window_buttons);
             });
             self.launcher(ui);
+            self.windows(&ctx);
             return;
         }
         self.shortcuts(&ctx);
@@ -1448,13 +1479,13 @@ impl eframe::App for EditorApp {
             return;
         }
         self.command_line(ui);
-        self.settings_window(&ctx);
-        self.export_window(&ctx);
         let rs = frame.wgpu_render_state();
         let st = self.st.as_mut().unwrap();
         egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(4.0)).show(ui, |ui| {
             crate::workspace::show(ui, &mut self.ws, st, rs, &mut self.viewport_tex);
         });
+        self.windows(&ctx);
+        let Some(st) = self.st.as_mut() else { return };
         if self.ws_saved_at.elapsed().as_secs_f32() > 2.0 {
             self.ws.save(&st.project.dir);
             self.ws_saved_at = std::time::Instant::now();

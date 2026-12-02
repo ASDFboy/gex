@@ -94,7 +94,8 @@ and start it again.
   `:` command line, optional Vim keys in the script editor, completion, go to definition,
   find/replace, find in files, breakpoints (with conditions and watches) and a debugger, a
   profiler, an animation Timeline, Play/Stop with live values in the inspector, and scripts that
-  reload while the game runs.
+  reload while the game runs. Its windows are tabs: keep several together in one window, or drag
+  one into the tabs at the top to fill the whole area.
 - **Project files:** the Assets panel makes folders, blueprints and scripts, imports files dropped on
   the window, and renames (fixing every blueprint and script that uses the file) or deletes (into a
   hidden `.trash` folder) with a right-click; every one of those can be undone. It previews

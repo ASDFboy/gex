@@ -34,6 +34,7 @@ mod collab;
 mod firewall;
 mod install;
 mod view_tools;
+mod docks;
 
 use std::path::PathBuf;
 

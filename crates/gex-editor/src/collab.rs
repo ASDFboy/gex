@@ -3175,8 +3175,7 @@ pub fn window(ctx: &egui::Context, panel: &mut Panel, mut st: Option<&mut Editor
     }
     let mut out = None;
     let mut open = true;
-    egui::Window::new("Work together").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
-        ui.set_width(440.0);
+    crate::docks::show(ctx, crate::docks::Pane::WorkTogether, &mut open, |ui| {
         if let Some(j) = joining {
             ui.label(&j.status);
             if j.total > 0 {
