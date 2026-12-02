@@ -1966,9 +1966,12 @@ impl EditorState {
             while let Some(d) = stack.pop() {
                 let out = dir.join(d.strip_prefix(&self.project.dir).unwrap());
                 std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+                let top = d == self.project.dir;
                 for e in std::fs::read_dir(&d).map_err(|e| e.to_string())?.flatten() {
                     let name = e.file_name();
-                    if name.to_string_lossy().starts_with('.') {
+                    let n = name.to_string_lossy();
+                    // Not the game's: hidden folders, and exports and builds (kept off GitHub too).
+                    if n.starts_with('.') || (top && (n == "export" || n == "target")) {
                         continue;
                     }
                     if e.path().is_dir() {

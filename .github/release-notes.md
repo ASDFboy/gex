@@ -10,6 +10,8 @@ New in 0.7.6:
 - Escape closes Find in files only from its search box (typing Escape in a script with Vim keys closed it).
 - Opening a script that's kept as a tab at the top shows that tab (instead of opening it a second time over the blueprint).
 - Multiplayer hosts let go of connections that don't say hello within 20 seconds.
+- Windows installers of exported games: installing into a folder that already has other things in it (Documents, the desktop) puts the game in a folder of its own there, and uninstalling takes away only what the installer put there (it used to delete the whole folder it was installed in, with everything else in it). Re-export games to get this.
+- Build no longer copies the project's export folder (exported games) every time.
 
 New in 0.7.5:
 - Android games no longer freeze ("isn't responding") when Android restarts their screen: a change to the phone's settings (font size, language, the carrier's code loading after a restart...) made Android restart the game's activity and wait for it, which it never answered. Games now handle every such change themselves (re-export them to get this), and if Android does close the activity, the game ends cleanly.

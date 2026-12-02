@@ -33,10 +33,25 @@ struct Installed {
     shortcuts: Vec<PathBuf>,
 }
 
-/// Installs from `setup` into `dir`; the installed program's path.
+/// Where a game installed into `dir` really goes: `dir` itself when it's empty, new or an
+/// earlier install of a game; otherwise (a folder with other things in it, such as Documents)
+/// a folder named after the game inside it, so the game's files never mix with others (and
+/// uninstalling can't take anything else with it).
+pub fn install_dir(dir: &Path, info: &SetupInfo) -> PathBuf {
+    let ours = dir.join(INSTALLED).is_file();
+    let empty = std::fs::read_dir(dir).map(|mut r| r.next().is_none()).unwrap_or(true);
+    if ours || empty {
+        dir.to_path_buf()
+    } else {
+        dir.join(crate::export::program_name(&info.name))
+    }
+}
+
+/// Installs from `setup` into `dir` (see install_dir); the installed program's path.
 pub fn install(setup: &Path, dir: &Path, desktop: bool, progress: &mut dyn FnMut(f32)) -> Result<PathBuf, String> {
     let (program_len, _, _) = gex_export::windows::find_setup(setup).ok_or("this isn't an installer")?;
     let (info, mut zip) = gex_export::windows::open_setup(setup)?;
+    let dir = &install_dir(dir, &info);
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
     // An update: the old game goes first (files it no longer has would linger).
     let _ = std::fs::remove_dir_all(dir.join("game"));
@@ -75,7 +90,10 @@ pub fn uninstall(dir: &Path) -> Result<(), String> {
         let _ = std::fs::remove_file(s);
     }
     unregister(&rec.info);
-    remove_later(dir);
+    // Only what the installer put there (the program, the game and this record), then the
+    // folder if nothing else is left in it.
+    let ours: Vec<PathBuf> = [rec.info.exe.as_str(), "game", INSTALLED].iter().map(|f| dir.join(f)).collect();
+    remove_later(dir, &ours);
     Ok(())
 }
 
@@ -162,18 +180,30 @@ fn uninstall_key(info: &SetupInfo) -> String {
     format!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}", info.id)
 }
 
-/// Deletes the install folder once this program (inside it) has closed.
+/// Deletes the installed files once this program (one of them) has closed, then the folder if
+/// it's empty (rmdir without /s leaves a folder that isn't).
 #[cfg(windows)]
-fn remove_later(dir: &Path) {
+fn remove_later(dir: &Path, files: &[PathBuf]) {
     use std::os::windows::process::CommandExt;
-    let cmd = format!("ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{}\"", dir.display());
+    let mut cmd = String::from("ping 127.0.0.1 -n 3 > nul");
+    for f in files {
+        if f.is_dir() {
+            cmd.push_str(&format!(" & rmdir /s /q \"{}\"", f.display()));
+        } else {
+            cmd.push_str(&format!(" & del /f /q \"{}\"", f.display()));
+        }
+    }
+    cmd.push_str(&format!(" & rmdir \"{}\"", dir.display()));
     // No console window; out of this program's folder so it isn't held.
     let _ = std::process::Command::new("cmd").arg("/C").raw_arg(cmd).current_dir(std::env::temp_dir()).creation_flags(0x0800_0000).spawn();
 }
 
 #[cfg(not(windows))]
-fn remove_later(dir: &Path) {
-    let _ = std::fs::remove_dir_all(dir);
+fn remove_later(dir: &Path, files: &[PathBuf]) {
+    for f in files {
+        let _ = if f.is_dir() { std::fs::remove_dir_all(f) } else { std::fs::remove_file(f) };
+    }
+    let _ = std::fs::remove_dir(dir);
 }
 
 /// The installed program's folder, when this program was installed by an installer.
@@ -378,6 +408,37 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         assert!(!to.exists());
+        // Into a folder that has other things in it (Documents, say): the game gets a folder of
+        // its own there, and uninstalling takes only that.
+        let docs = dir.join("Documents");
+        std::fs::create_dir_all(docs.join("game")).unwrap();
+        std::fs::write(docs.join("letter.txt"), "mine").unwrap();
+        std::fs::write(docs.join("game/save.txt"), "mine too").unwrap();
+        let exe = super::install(&setup, &docs, false, &mut |_| {}).unwrap();
+        assert_eq!(exe, docs.join("Dash/Dash.exe"));
+        assert_eq!(std::fs::read_to_string(docs.join("game/save.txt")).unwrap(), "mine too");
+        super::uninstall(&docs.join("Dash")).unwrap();
+        for _ in 0..100 {
+            if !docs.join("Dash").exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(!docs.join("Dash").exists());
+        assert!(docs.join("letter.txt").is_file() && docs.join("game/save.txt").is_file());
+        // A file of the player's own put in the game's folder stays (and so does the folder).
+        let to = dir.join("Programs/Dash2");
+        super::install(&setup, &to, false, &mut |_| {}).unwrap();
+        std::fs::write(to.join("notes.txt"), "keep").unwrap();
+        super::uninstall(&to).unwrap();
+        for _ in 0..100 {
+            if !to.join("Dash.exe").exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(to.join("notes.txt").is_file() && !to.join("game").exists() && !to.join("Dash.exe").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
