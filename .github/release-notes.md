@@ -2,8 +2,10 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.7.7:
+- A correction to 0.7.6: an Android game opened within a moment of being installed or updated may still close (Android restarts it then, which the window library GEX uses can't follow); open it again. It no longer freezes there.
+
 New in 0.7.6:
-- Android games come straight back when Android restarts them (it does that for some changes no app can opt out of, such as the game having just been installed or updated): 0.7.5 ended the game there instead of freezing, but didn't bring it back. Re-export Android games to get this.
 - Phones and browsers fill at most a quarter of the memory with a game's pictures as it starts (192 MB instead of 768 MB), so a game with a lot of art isn't stopped by the phone for taking too much.
 - Saving a blueprint that's open in other tabs keeps their objects the same objects for Work together (they used to look deleted and made again to everyone else).
 - A window kept as a tab at the top (GEX settings, say) is a window again on the start screen after the project closes (it used to stay hidden there).

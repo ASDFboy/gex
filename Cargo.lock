@@ -2325,7 +2325,6 @@ dependencies = [
  "eframe",
  "gex-core",
  "gex-player",
- "jni-sys 0.3.1",
  "log",
  "ndk-sys",
  "winit",

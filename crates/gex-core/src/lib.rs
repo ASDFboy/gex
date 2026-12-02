@@ -17,6 +17,7 @@ pub fn user_data_dir() -> std::path::PathBuf {
     base.join("GEX")
 }
 pub mod loading;
+pub mod neo;
 pub mod object;
 pub mod project;
 pub mod props;

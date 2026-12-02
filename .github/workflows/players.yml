@@ -152,6 +152,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb install -r check.apk
+            # (Android restarts an app opened within a moment of being installed, which ends a
+            # GEX game: see gex-android. People don't open one that fast.)
+            sleep 8
             adb logcat -c
             adb shell am start -n gex.game.gexcheck/android.app.NativeActivity
             sleep 30
