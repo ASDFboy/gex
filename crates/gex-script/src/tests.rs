@@ -1737,3 +1737,20 @@ fn sfx_makes_and_plays_sounds() {
     assert!(errors.is_empty(), "{:#?}", errors);
     assert!(logs.iter().any(|l| l.text == "made"));
 }
+
+#[test]
+fn shared_inputs_change_properties() {
+    // A function with @ inputs changes the object's own properties, named bare or with self.
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://a.jlb", "res://b.jlb"]))"#;
+    let a = "DEF bump(@axis, amount, @flag) {\n    axis += amount\n    flag = TRUE\n}\nhit = FALSE\nDEF on_create() {\n    self.hp = 1\n    self.done = FALSE\n}\nDEF on_step(dt) {\n    bump(y, 5, hit)\n    bump(self.x, 3, self.done)\n    bump(hp, 2, done)\n    PRINT(\"hit \" + hit + \" \" + done)\n}\n";
+    let b = "DEF on_step(dt) {\n    PRINT(\"seen \" + x + \" \" + y + \" \" + self.hp)\n}\n";
+    let p = project("shared_props", &[("main.jblueprint", blueprint), ("a.jlb", a), ("b.jlb", b)]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    let root = g.tree().find_path(None, "Root").unwrap();
+    let t = g.tree().objects[root].transform.position;
+    let errors: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    assert_eq!((t.x, t.y), (3.0, 5.0), "log: {:?}", errors);
+    assert!(errors.iter().any(|e| e.contains("seen 3 5 3")), "log: {:?}", errors);
+    assert!(errors.iter().any(|e| e.contains("hit TRUE TRUE")), "log: {:?}", errors);
+}
