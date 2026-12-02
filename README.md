@@ -9,8 +9,13 @@ By ASDFboy. **[Website](https://asdfboy.github.io/gex/) · [Download](https://gi
 
 ## Run it
 
-On Windows, download `GEX.zip` from [Releases](https://github.com/ASDFboy/gex/releases/latest), unzip it and run
-`GEX.exe`. It's one file with no installer; the docs and templates are inside it.
+Download it from [Releases](https://github.com/ASDFboy/gex/releases/latest). It's one program with
+no installer, and the docs are inside it.
+
+- **Windows 10 or 11:** `GEX.zip`; unzip it anywhere and run `GEX.exe`.
+- **macOS 11 or newer** (Apple Silicon or Intel): `gex-macos`; in Terminal,
+  `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
+- **Linux** (x86-64, Vulkan or OpenGL): `gex-linux`; `chmod +x gex-linux && ./gex-linux`.
 
 ```
 gex                       the start screen (your projects, new, open)
