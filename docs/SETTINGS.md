@@ -49,6 +49,7 @@ exported game starts with them next time (playing in the editor always uses the 
 | `window_scale` | `1.0` | How big the window opens compared to the resolution: 3 opens a 320×180 game in a 960×540 window (kept inside the screen). (0.25 to 8.0) |
 | `fullscreen` | `false` | Fills the whole screen (borderless). F11 or Alt+Enter switches while playing. |
 | `resizable` | `true` | The player can resize the window (the picture scales to fit, see scale_mode). |
+| `transparent` | `false` | A see-through window: wherever the game draws nothing, the desktop shows (and see-through bars around the picture). Together with WINDOW_BORDERS(FALSE) the game can be any shape. Takes effect when the game starts (Build and exported games). |
 | `vsync` | `true` | Waits for the screen to refresh before showing each frame: no tearing, frames capped to the screen's rate. Takes effect when the game starts (SAVE_DISPLAY keeps a change for next time). |
 
 ### Scaling

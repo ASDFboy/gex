@@ -46,6 +46,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("RAYCAST_3D", "(x, y, z, dx, dy, dz, length, ignore, layers)", "the same in 3D"),
     ("DISTANCE", "(a, b)", "how far apart two objects are"),
     ("PLAY_SOUND", "(file, volume, pitch, pan, echo)", "plays a sound file once (res:// or hl2://...); pan -1 left to 1 right, echo 0 to 1; gives its id"),
+    ("SFX", "(kind, seed, volume, pitch)", "plays a new retro sound effect made on the spot: coin, laser, explosion, powerup, hurt, jump, blip or random (a seed gives the same sound each time); or a .sfx file, a little different each time; gives its id"),
     ("STOP_SOUND", "(id)", "stops a sound from PLAY_SOUND (NULL stops every sound)"),
     ("PLAY", "(object)", "starts a Sound object, or starts a Timer over"),
     ("STOP", "(object)", "stops a Sound object or a Timer"),
@@ -820,6 +821,28 @@ impl Host for EngineHost {
                 let echo = num_arg(&a, 4, 0.0) as f32;
                 let fx = crate::audio::SoundFx { pan: num_arg(&a, 3, 0.0) as f32, echo: (echo > 0.0).then_some((0.18, echo)) };
                 let r = st.audio.play_fx(&st.vfs, &f, num_arg(&a, 1, 1.0) as f32, num_arg(&a, 2, 1.0) as f32, false, fx);
+                Ok(num(r.map_err(jlb::value::fault)? as f64))
+            }
+            "SFX" => {
+                let what = text_arg(name, &a, 0)?;
+                let seed = match a.get(1) {
+                    Some(v) if !matches!(v, Value::Null) => as_f64(v).unwrap_or(0.0) as u64,
+                    _ => next_sfx_seed(),
+                };
+                let key = if gex_core::sfx::is_sfx(&what) {
+                    // A made sound, a little different each time (unless a seed is given).
+                    let text = st.vfs.read(&what).ok().and_then(|b| String::from_utf8(b).ok()).ok_or_else(|| jlb::value::fault(format!("SFX: can't read {}", what)))?;
+                    let p = gex_core::sfx::parse(&text).map_err(|e| jlb::value::fault(format!("SFX: {}: {}", what, e)))?.mutate(seed, 0.03);
+                    let id = st.audio.play_bytes(p.wav(), num_arg(&a, 2, 1.0) as f32, num_arg(&a, 3, 1.0) as f32).map_err(jlb::value::fault)?;
+                    return Ok(num(id as f64));
+                } else {
+                    let kind = what.to_ascii_lowercase();
+                    if gex_core::sfx::make(&kind, 0).is_none() {
+                        return err(format!("SFX: {} isn't a kind of sound (coin, laser, explosion, powerup, hurt, jump, blip, random) or a .sfx file", what));
+                    }
+                    format!("sfx:{}:{}", kind, seed)
+                };
+                let r = st.audio.play_fx(&st.vfs, &key, num_arg(&a, 2, 1.0) as f32, num_arg(&a, 3, 1.0) as f32, false, Default::default());
                 Ok(num(r.map_err(jlb::value::fault)? as f64))
             }
             "STOP_SOUND" => {
@@ -1679,4 +1702,16 @@ impl Host for EngineHost {
         })();
         Ok(r)
     }
+}
+
+/// A different seed for each SFX without one.
+fn next_sfx_seed() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    #[cfg(not(target_arch = "wasm32"))]
+    let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
+    #[cfg(target_arch = "wasm32")]
+    let start = 0x1234_5678u64;
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    start.wrapping_add(n.wrapping_mul(0x9E37_79B9_7F4A_7C15))
 }

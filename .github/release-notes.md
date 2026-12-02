@@ -2,6 +2,14 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.0:
+- Prefabs: "+ Instance" now starts with ready-made objects. Each one copies its blueprint and script into the project's prefabs folder (they're yours to change) and adds the input actions it needs.
+  - Always there: Platformer player (with coyote time, jump buffering, short hops, hits and checkpoints), Top-down player, First-person player (mouse look, sprint), and a Score and health display.
+  - Turn on GEX settings → Editor → "Offer more prefabs" for coins, hearts, keys, chests, platforms, moving platforms, doors, jump pads, checkpoints, goals, spikes, walking enemies and spawners (2D), and coins, crates and jump pads (3D). They work together through events (score_changed, health_changed, player_hurt, checkpoint, key_taken, level_done...).
+- Sound maker: Assets → New sound effect makes a .sfx file, a retro sound built from a few numbers (sfxr). Click Coin, Laser, Explosion, Powerup, Hurt, Jump, Blip or Random for a new one, Vary for a close variation, or move any of the sliders; it plays as you change it. Export .wav is there too. A .sfx plays anywhere a sound does (Sound objects, PLAY_SOUND).
+- New script command SFX: SFX("coin") makes and plays a new sound on the spot (a seed gives the same one each time); SFX("res://hit.sfx") plays a .sfx a little different each time.
+- Transparent windows: Project settings → Display → transparent makes the game's window see-through wherever the game draws nothing. With WINDOW_BORDERS(FALSE), the game can be any shape (Build and exported games).
+
 New in 0.7.9:
 - Play runs the game from its main blueprint, the way players start it (F6 still runs the blueprint you're editing). Build does the same.
 - Making something new in the Assets panel (a blueprint, script, folder...) picks its whole name, so typing replaces it.

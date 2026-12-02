@@ -209,6 +209,7 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 | Command | |
 |---|---|
 | `PLAY_SOUND(file, volume, pitch, pan, echo)` | plays a sound file once (res:// or hl2://...); pan -1 left to 1 right, echo 0 to 1; gives its id |
+| `SFX(kind, seed, volume, pitch)` | plays a new retro sound effect made on the spot: coin, laser, explosion, powerup, hurt, jump, blip or random (a seed gives the same sound each time); or a .sfx file, a little different each time; gives its id |
 | `STOP_SOUND(id)` | stops a sound from PLAY_SOUND (NULL stops every sound) |
 | `PLAY(object)` | starts a Sound object |
 | `STOP(object)` | stops a Sound object |

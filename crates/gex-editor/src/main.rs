@@ -41,6 +41,8 @@ mod install;
 mod view_tools;
 mod docks;
 mod neo_ui;
+mod prefabs;
+mod sfx_ui;
 
 use std::path::PathBuf;
 
@@ -225,6 +227,9 @@ fn main() -> std::process::ExitCode {
         let mut vp = egui::ViewportBuilder::default().with_title(&title).with_min_inner_size([160.0, 90.0]).with_resizable(d.resizable).with_fullscreen(d.fullscreen);
         if !d.fullscreen {
             vp = vp.with_inner_size([d.width as f32 * d.window_scale, d.height as f32 * d.window_scale]).with_clamp_size_to_monitor_size(true);
+        }
+        if d.transparent {
+            vp = vp.with_transparent(true);
         }
         opts.viewport = vp;
         if let Some(icon) = window_icon(&project) {

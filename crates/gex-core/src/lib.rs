@@ -2,6 +2,7 @@
 //! here: just the object tree, blueprint files, projects, input state and render extraction.
 
 pub mod anim;
+pub mod sfx;
 pub mod fs;
 pub mod time;
 pub mod input;

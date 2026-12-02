@@ -1722,3 +1722,18 @@ fn neo_scripts_run_like_typed_ones() {
     let ticks = t.objects[player].num("ticks", 0.0);
     assert!((29.0..=31.0).contains(&ticks), "ticks {}", ticks);
 }
+
+/// SFX makes sounds by kind and from .sfx files, and they play like sound files.
+#[test]
+fn sfx_makes_and_plays_sounds() {
+    let sound = gex_core::sfx::to_text(&gex_core::sfx::make("laser", 4).unwrap());
+    let script = "DEF on_create() {\n\tSFX(\"coin\")\n\tSFX(\"jump\", 7, 0.5, 1.2)\n\tSFX(\"res://zap.sfx\")\n\tPLAY_SOUND(\"res://zap.sfx\")\n\tPRINT(\"made\")\n}\n";
+    let main = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://s.jlb"]))"#;
+    let p = project("sfx", &[("main.jblueprint", main), ("s.jlb", script), ("zap.sfx", &sound)]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0, 0.0], HashSet::new());
+    let logs = g.take_logs();
+    let errors: Vec<_> = logs.iter().filter(|l| l.kind == LogKind::Error).map(|l| l.text.clone()).collect();
+    assert!(errors.is_empty(), "{:#?}", errors);
+    assert!(logs.iter().any(|l| l.text == "made"));
+}

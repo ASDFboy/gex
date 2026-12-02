@@ -1245,7 +1245,34 @@ pub fn list_files(st: &EditorState, dir: &str, ext: &str) -> Vec<String> {
 
 /// The + Instance menu: the project's blueprints by name, in their folders (which open and
 /// close as in Assets); the one being edited isn't there (a blueprint can't hold itself).
+/// Ready-made objects (prefabs.rs) at the top of "+ Instance".
+fn prefab_menu(ui: &mut egui::Ui, st: &mut EditorState) {
+    let two_d = st.tree.root.map(|r| st.tree.objects[r].kind.is_2d()).unwrap_or(true);
+    let more = crate::view_tools::prefs().more_prefabs;
+    let mut group = "";
+    for p in crate::prefabs::offered(two_d, more) {
+        if p.group != group {
+            group = p.group;
+            ui.label(RichText::new(format!("Prefabs: {}", group.to_lowercase())).small().color(theme::text_dim()));
+        }
+        if ui.button(p.name).tip(format!("{} Its blueprint and script go in the project's prefabs folder (yours to change).", p.help)).clicked() {
+            match crate::prefabs::install(&mut st.project, p) {
+                Ok(res) => {
+                    st.instance_blueprint(&res);
+                }
+                Err(e) => st.log(LogKind::Error, format!("couldn't add the prefab: {}", e)),
+            }
+            ui.close_kind(egui::UiKind::Menu);
+        }
+    }
+    if !more {
+        ui.label(RichText::new("More prefabs (coins, chests, platforms, enemies...): GEX settings → Editor").small().color(theme::text_dim()));
+    }
+    ui.separator();
+}
+
 fn instance_menu(ui: &mut egui::Ui, st: &mut EditorState) {
+    prefab_menu(ui, st);
     let files = project_files(ui, st);
     let open = st.blueprint_res.clone();
     let blueprints: Vec<&str> = files.iter().filter(|(p, d)| !d && p.ends_with(".jblueprint") && Some(p) != open.as_ref()).map(|(p, _)| p.as_str()).collect();
@@ -1377,7 +1404,7 @@ fn open_tip(name: &str) -> &'static str {
 }
 
 fn is_text_asset(name: &str) -> bool {
-    [".jlb", ".neo", ".txt", ".vmt", ".wgsl", ".json", ".md"].iter().any(|x| name.ends_with(x))
+    [".jlb", ".neo", ".sfx", ".txt", ".vmt", ".wgsl", ".json", ".md"].iter().any(|x| name.ends_with(x))
 }
 
 /// Opens a project file: a blueprint in its tab, a script or text in the script editor,
@@ -1483,6 +1510,9 @@ fn new_asset_menu(ui: &mut egui::Ui, st: &mut EditorState, dir: &str) {
         if ui.button(if neo { "New neoScript" } else { "New JLB script" }).tip(script_kind_tip(neo)).clicked() {
             made = st.new_script_file(dir, neo);
         }
+    }
+    if ui.button("New sound effect").tip("A retro sound made from a few numbers (the Sound maker): coins, lasers, jumps, explosions...").clicked() {
+        made = st.new_sound_file(dir);
     }
     if let Some(r) = made {
         let name = r.rsplit('/').next().unwrap_or("").to_string();

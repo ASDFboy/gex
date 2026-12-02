@@ -58,6 +58,8 @@ pub struct Prefs {
     pub defaults: ViewTools,
     /// New scripts are neoScripts (rows) rather than typed JLB.
     pub neo_scripts: bool,
+    /// "+ Instance" offers the generic prefabs too (coins, chests, platforms...), not just players.
+    pub more_prefabs: bool,
 }
 
 fn prefs_file() -> std::path::PathBuf {

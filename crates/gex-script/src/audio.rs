@@ -271,7 +271,8 @@ fn decode_unguarded(bytes: std::sync::Arc<Vec<u8>>, path: &str, looped: bool) ->
     let len = bytes.len() as u64;
     let bytes2 = bytes.clone();
     let b = rodio::Decoder::builder().with_data(Cursor::new(Bytes(bytes))).with_byte_len(len).with_seekable(true);
-    let ext = gex_assets::formats::extension(path);
+    // (Made sounds are .wav inside.)
+    let ext = if path.starts_with("sfx:") || gex_core::sfx::is_sfx(path) { "wav".to_string() } else { gex_assets::formats::extension(path) };
     let b = if ext.is_empty() { b } else { b.with_hint(&ext) };
     let err = |e: rodio::decoder::DecoderError| format!("{}: {}", path, e);
     let decoded: Result<Box<dyn Source + Send>, String> = if looped { b.build_looped().map(|d| Box::new(d) as Box<dyn Source + Send>).map_err(err) } else { b.build().map(|d| Box::new(d) as Box<dyn Source + Send>).map_err(err) };
@@ -332,10 +333,23 @@ impl Audio {
     }
 
     fn bytes(&mut self, vfs: &Vfs, path: &str) -> Result<std::sync::Arc<Vec<u8>>, String> {
+        // A sound made while playing (SFX): made each time (each is different), not kept.
+        if path.starts_with("sfx:") {
+            let p = gex_core::sfx::from_key(path).ok_or_else(|| format!("{}: not a kind of sound SFX makes", path))?;
+            return Ok(std::sync::Arc::new(p.wav()));
+        }
         if let Some(b) = self.cache.get(path) {
             return Ok(b.clone());
         }
-        let b = std::sync::Arc::new(vfs.read(path)?);
+        let raw = vfs.read(path)?;
+        // A .sfx file: the numbers a sound is made from (Sound maker).
+        let raw = if gex_core::sfx::is_sfx(path) {
+            let text = String::from_utf8(raw).map_err(|_| format!("{}: not a sound effect file", path))?;
+            gex_core::sfx::parse(&text).map_err(|e| format!("{}: {}", path, e))?.wav()
+        } else {
+            raw
+        };
+        let b = std::sync::Arc::new(raw);
         self.cache.insert(path.to_string(), b.clone());
         Ok(b)
     }
@@ -368,6 +382,20 @@ impl Audio {
         self.next += 1;
         self.players.insert(id, player);
         self.pans.insert(id, pan);
+        Ok(id)
+    }
+
+    /// Plays a sound from its bytes (a .wav), like `play` (the Sound maker's preview).
+    pub fn play_bytes(&mut self, bytes: Vec<u8>, volume: f32, pitch: f32) -> Result<u64, String> {
+        let master = self.master;
+        let Some(dev) = self.device() else { return Ok(0) };
+        let player = rodio::Player::connect_new(dev.mixer());
+        player.append(decode(std::sync::Arc::new(bytes), "sound.wav", false)?);
+        player.set_volume(volume * master);
+        player.set_speed(pitch.max(0.01));
+        let id = self.next;
+        self.next += 1;
+        self.players.insert(id, player);
         Ok(id)
     }
 

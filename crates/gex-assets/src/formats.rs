@@ -20,7 +20,7 @@ pub const IMAGES: &[&str] = &[
 pub const MODELS: &[&str] = &["glb", "gltf", "obj", "fbx", "dae", "3ds", "stl", "ply", "vox", "mdl", "bsp"];
 /// Sounds and music (Sound objects, PLAY_SOUND, MUSIC).
 pub const AUDIO: &[&str] = &[
-    "wav", "wave", "mp3", "mp2", "mp1", "ogg", "oga", "flac", "aif", "aiff", "aifc", "caf", "m4a", "m4b", "mp4", "aac", "alac", "mka", "mkv", "webm", "opus", "mod", "xm", "s3m", "it",
+    "wav", "wave", "mp3", "mp2", "mp1", "ogg", "oga", "flac", "aif", "aiff", "aifc", "caf", "m4a", "m4b", "mp4", "aac", "alac", "mka", "mkv", "webm", "opus", "mod", "xm", "s3m", "it", "sfx",
 ];
 /// Tracker music: played by the module player, not the audio decoder.
 pub const TRACKER: &[&str] = &["mod", "xm", "s3m", "it"];

@@ -88,6 +88,9 @@ impl PlayerApp {
         let mut list = gex_core::render::extract(&tree);
         list.graphics = project.config.graphics.clone();
         list.display = project.config.display.clone();
+        if list.display.transparent {
+            list.clear = [0.0; 4];
+        }
         Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0) })
     }
 }
@@ -272,6 +275,15 @@ fn window_size(ctx: &egui::Context, d: &gex_core::settings::Display) {
 }
 
 impl eframe::App for PlayerApp {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        if self.list.display.transparent {
+            [0.0; 4]
+        } else {
+            // (eframe's own.)
+            egui::Color32::from_rgba_unmultiplied(12, 12, 12, 180).to_normalized_gamma_f32()
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let frame_start = gex_core::time::Instant::now();
         if let Some(f) = &self.on_frame {
@@ -282,6 +294,10 @@ impl eframe::App for PlayerApp {
             match m {
                 gex_script::thread::FromGame::Frame { list, logs, stats, .. } => {
                     self.list = list;
+                    if self.list.display.transparent {
+                        // (A see-through window: nothing behind the game but the desktop.)
+                        self.list.clear = [0.0; 4];
+                    }
                     self.step = Some(stats);
                     print_logs(logs);
                 }

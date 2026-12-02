@@ -16,7 +16,7 @@ fn text_files(dir: &Path, out: &mut Vec<PathBuf>) {
         }
         if p.is_dir() {
             text_files(&p, out);
-        } else if matches!(p.extension().and_then(|x| x.to_str()), Some("jblueprint" | "jlb" | "neo" | "jproj" | "txt" | "json" | "vmt")) {
+        } else if matches!(p.extension().and_then(|x| x.to_str()), Some("jblueprint" | "jlb" | "neo" | "sfx" | "jproj" | "txt" | "json" | "vmt")) {
             out.push(p);
         }
     }
