@@ -2,6 +2,9 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.7.5:
+- Scripts' tabs move the same way: drag one onto another script window's tabs to keep them together, out to give it a window of its own, or onto the tabs at the top of GEX to have it fill the whole area (and down from there to put it back over the blueprint).
+
 New in 0.7.4:
 - Every window (Project settings, Export game, GEX settings, Work together, Find in files, Timeline, Profiler, Sprite, Commands) has a tab with its name across its top, like the blueprint tabs, instead of a title. Drag a tab onto another window's tabs to keep them together in one window, drag it out to make it a window of its own (a window with one tab just moves), or drag it onto the tabs at the top of GEX to have it fill the whole area; drag it down from there to make it a window again. Pages inside a window (General, Display...) stay a row of tabs of their own.
 

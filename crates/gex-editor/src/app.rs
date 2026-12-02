@@ -156,10 +156,10 @@ impl EditorApp {
                 // The blueprint opened at start doesn't take over the tab that was showing.
                 // The tabs (and the one showing) are as they were left; a project opened for
                 // the first time shows its first blueprint.
-                self.ws.tabs.retain(|t| crate::docks::is_pane_tab(t) || st.project.res_to_path(t).is_some_and(|p| p.is_file()));
+                self.ws.tabs.retain(|t| crate::docks::is_pane_tab(t) || st.project.res_to_path(crate::workspace::script_of_tab(t).unwrap_or(t)).is_some_and(|p| p.is_file()));
                 self.ws.active = self.ws.active.min(self.ws.tabs.len().saturating_sub(1));
                 // The blueprint to edit: the tab showing, or (on the Commands tab) another one.
-                let showing = self.ws.tabs.get(self.ws.active).filter(|t| !crate::docks::is_pane_tab(t)).or_else(|| self.ws.tabs.iter().find(|t| !crate::docks::is_pane_tab(t))).cloned();
+                let showing = self.ws.tabs.get(self.ws.active).filter(|t| !crate::workspace::is_special_tab(t)).or_else(|| self.ws.tabs.iter().find(|t| !crate::workspace::is_special_tab(t))).cloned();
                 match showing {
                     Some(t) => st.open_blueprint(&t),
                     None => self.ws.tabs.extend(st.blueprint_res.clone()),

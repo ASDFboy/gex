@@ -14,6 +14,28 @@ use crate::{code, panels, theme, viewport};
 
 /// The tab of the Command reference (the other tabs are blueprints).
 pub const COMMANDS_TAB: &str = "gex:commands";
+/// A script kept as a tab at the top: this, then its res:// path.
+pub const SCRIPT_TAB: &str = "gex:script:";
+
+/// A tab at the top that isn't a blueprint (a window's, or a script's).
+pub fn is_special_tab(t: &str) -> bool {
+    t.starts_with("gex:")
+}
+
+/// The script a tab at the top holds, if it's a script's.
+pub fn script_of_tab(t: &str) -> Option<&str> {
+    t.strip_prefix(SCRIPT_TAB)
+}
+
+/// A script tab being dragged (see script_windows).
+#[derive(Clone, Debug)]
+struct ScriptDrag {
+    res: String,
+    /// The window it's in (its group's key).
+    from: String,
+    grab: Vec2,
+    out: bool,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -37,6 +59,18 @@ pub struct Layout {
     /// The tab at the top being dragged.
     #[serde(skip)]
     held_tab: Option<String>,
+    /// Scripts moved into another script's window, or out into one of their own (this session):
+    /// the window they're in. Others go in their object's window.
+    #[serde(skip)]
+    script_group: BTreeMap<String, String>,
+    /// A script window to put somewhere (once, or every frame while it's carried).
+    #[serde(skip)]
+    script_place: Option<(String, Pos2)>,
+    #[serde(skip)]
+    script_drag: Option<ScriptDrag>,
+    /// Where the row of tabs at the top is.
+    #[serde(skip)]
+    strip_rect: Option<egui::Rect>,
     /// A script just asked for: its window comes to the front showing it.
     #[serde(skip)]
     script_focus: Option<String>,
@@ -67,6 +101,10 @@ impl Default for Layout {
             view: Default::default(),
             view_showing: None,
             held_tab: None,
+            script_group: BTreeMap::new(),
+            script_place: None,
+            script_drag: None,
+            strip_rect: None,
             script_focus: None,
             last_blueprint: None,
             tab_before_play: None,
@@ -157,10 +195,15 @@ fn follow_files(l: &mut Layout, st: &EditorState) {
         }
     };
     let gone = |r: &str| r.starts_with("res://") && !st.project.res_to_path(r).is_some_and(|p| p.is_file());
-    let here = l.tabs.get(l.active).map(|t| fix(t));
+    let fix_tab = |t: &str| match script_of_tab(t) {
+        Some(r) => format!("{}{}", SCRIPT_TAB, fix(r)),
+        None => fix(t),
+    };
+    let gone_tab = |t: &str| gone(script_of_tab(t).unwrap_or(t));
+    let here = l.tabs.get(l.active).map(|t| fix_tab(t));
     let mut tabs: Vec<String> = Vec::new();
-    for t in l.tabs.iter().map(|t| fix(t)) {
-        if !tabs.contains(&t) && !gone(&t) {
+    for t in l.tabs.iter().map(|t| fix_tab(t)) {
+        if !tabs.contains(&t) && !gone_tab(&t) {
             tabs.push(t);
         }
     }
@@ -255,7 +298,7 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
         // Scripts asked for open in the tab that's showing (from the Commands tab: in the
         // blueprint being edited, which comes back).
         let mut tab = l.tabs.get(l.active).cloned().unwrap_or_default();
-        if crate::docks::is_pane_tab(&tab) && !st.open_requests.is_empty() {
+        if is_special_tab(&tab) && !st.open_requests.is_empty() {
             if let Some(b) = st.blueprint_res.clone() {
                 l.open_blueprint_tab(&b);
                 tab = b;
@@ -278,6 +321,20 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
                 r
             }
             // Another window kept as a tab up here: it fills the area (drawn with the windows).
+            // A script kept as a tab up here: it fills the area.
+            Some(t) if script_of_tab(&t).is_some() => {
+                let res = script_of_tab(&t).unwrap().to_string();
+                if !st.scripts.contains_key(&res) {
+                    st.open_script(&res, None);
+                    st.open_requests.pop();
+                }
+                let r = ui.available_rect_before_wrap();
+                ui.painter().rect_filled(r, 0.0, theme::glass_fill());
+                let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink(8.0)).id_salt(("script tab", res.as_str())));
+                code::script_ui(&mut inner, st, &res);
+                ui.allocate_rect(r, Sense::hover());
+                r
+            }
             Some(t) if crate::docks::is_pane_tab(&t) => {
                 let r = ui.available_rect_before_wrap();
                 ui.painter().rect_filled(r, 0.0, theme::glass_fill());
@@ -288,7 +345,7 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
             Some(res) => blueprint_tab(ui, l, st, &res, rs, viewport_tex),
             None => nothing_open(ui, st),
         };
-        if st.playing.is_none() && !crate::docks::is_pane_tab(&tab) {
+        if st.playing.is_none() && !is_special_tab(&tab) {
             script_windows(ui, l, st, &tab, view);
         }
         tool_windows(ui, l, st);
@@ -327,11 +384,17 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
     let mut rects = Vec::new();
     for (i, r) in l.tabs.iter().enumerate() {
         let pane = crate::docks::Pane::from_key(r);
-        let label = match pane {
-            Some(p) => p.title(),
-            None => r.rsplit('/').next().unwrap_or(r).trim_end_matches(".jblueprint"),
+        let script = script_of_tab(r);
+        let label = match (pane, script) {
+            (Some(p), _) => p.title(),
+            (_, Some(s)) => s.rsplit('/').next().unwrap_or(s).trim_end_matches(".jlb"),
+            _ => r.rsplit('/').next().unwrap_or(r).trim_end_matches(".jblueprint"),
         };
-        let out = theme::tab(ui, label, i == l.active, true, pane.is_none() && st.is_dirty(r));
+        let dirty = match script {
+            Some(s) => st.scripts.get(s).is_some_and(|x| x.dirty()),
+            None => pane.is_none() && st.is_dirty(r),
+        };
+        let out = theme::tab(ui, label, i == l.active, true, dirty);
         crate::docs::mark(ui, out.resp.rect, "ui:tabs");
         rects.push(out.resp.rect);
         if out.close || out.resp.middle_clicked() {
@@ -353,7 +416,40 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
     if !down {
         l.held_tab = None;
     }
+    l.strip_rect = Some(strip_rect);
     if let (Some(held), Some(pos)) = (l.held_tab.clone(), pos) {
+        // A script: back into a window of its own over the blueprint, carried along.
+        if let Some(res) = script_of_tab(&held).filter(|_| pos.y > strip_rect.bottom() + 24.0).map(|s| s.to_string()) {
+            l.held_tab = None;
+            if let Some(i) = l.tabs.iter().position(|t| *t == held) {
+                l.tabs.remove(i);
+                if l.active >= i && l.active > 0 {
+                    l.active -= 1;
+                }
+                l.active = l.active.min(l.tabs.len().saturating_sub(1));
+            }
+            // The blueprint tab that shows now gets it (another blueprint tab, if a window's is showing).
+            if l.tabs.get(l.active).is_some_and(|t| is_special_tab(t)) {
+                if let Some(i) = l.tabs.iter().position(|t| !is_special_tab(t)) {
+                    l.active = i;
+                }
+            }
+            let tab = l.tabs.get(l.active).filter(|t| !is_special_tab(t)).cloned().unwrap_or_default();
+            if !tab.is_empty() && st.playing.is_none() {
+                st.open_blueprint(&tab);
+                l.last_blueprint = st.blueprint_res.clone();
+            }
+            let list = l.scripts.entry(tab).or_default();
+            if !list.contains(&res) {
+                list.push(res.clone());
+            }
+            let key = format!("own:{}", res);
+            let grab = Vec2::new(40.0, 14.0);
+            l.script_group.insert(res.clone(), key.clone());
+            l.script_place = Some((key.clone(), pos - grab));
+            l.script_drag = Some(ScriptDrag { res, from: key, grab, out: true });
+            return;
+        }
         if let Some(p) = crate::docks::Pane::from_key(&held).filter(|_| pos.y > strip_rect.bottom() + 24.0) {
             l.held_tab = None;
             if let Some(i) = l.tabs.iter().position(|t| *t == held) {
@@ -367,7 +463,7 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
                 st.commands_floating = true;
             }
             crate::docks::float_from_main(ui.ctx(), p);
-            if let Some(r) = l.tabs.get(l.active).cloned().filter(|r| !crate::docks::is_pane_tab(r) && st.playing.is_none()) {
+            if let Some(r) = l.tabs.get(l.active).cloned().filter(|r| !is_special_tab(r) && st.playing.is_none()) {
                 st.open_blueprint(&r);
                 l.last_blueprint = st.blueprint_res.clone();
             }
@@ -401,7 +497,7 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
     }
     // While playing, the game stays in its own tab (other blueprints open once it stops).
     if let (Some(i), true) = (activate, st.playing.is_some()) {
-        if l.tabs.get(i) != st.blueprint_res.as_ref() && !crate::docks::is_pane_tab(&l.tabs[i]) {
+        if l.tabs.get(i) != st.blueprint_res.as_ref() && !is_special_tab(&l.tabs[i]) {
             st.status = "stop the game to switch blueprints".into();
             activate = None;
         }
@@ -409,14 +505,18 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
     if let Some(i) = activate {
         l.active = i;
         let r = l.tabs[i].clone();
-        if !crate::docks::is_pane_tab(&r) {
+        if !is_special_tab(&r) {
             st.open_blueprint(&r);
             l.last_blueprint = st.blueprint_res.clone();
         }
     }
     // A window's tab just closes (also while playing).
-    if let Some(i) = close.filter(|i| crate::docks::is_pane_tab(&l.tabs[*i])) {
+    if let Some(i) = close.filter(|i| is_special_tab(&l.tabs[*i])) {
         let key = l.tabs.remove(i);
+        // A script's tab: what was changed in it is saved.
+        if let Some(s) = script_of_tab(&key) {
+            st.save_script(s);
+        }
         if let Some(p) = crate::docks::Pane::from_key(&key) {
             crate::docks::close(p);
             if let Some(n) = p.tool_name() {
@@ -427,7 +527,7 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
             l.active -= 1;
         }
         l.active = l.active.min(l.tabs.len().saturating_sub(1));
-        if let Some(r) = l.tabs.get(l.active).cloned().filter(|r| !crate::docks::is_pane_tab(r) && st.playing.is_none()) {
+        if let Some(r) = l.tabs.get(l.active).cloned().filter(|r| !is_special_tab(r) && st.playing.is_none()) {
             st.open_blueprint(&r);
             l.last_blueprint = st.blueprint_res.clone();
         }
@@ -449,7 +549,7 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
         }
         l.active = l.active.min(l.tabs.len().saturating_sub(1));
         // (Landing on the Commands tab, the blueprint being edited is another open one.)
-        let next = l.tabs.get(l.active).filter(|t| !crate::docks::is_pane_tab(t)).or_else(|| l.tabs.iter().find(|t| !crate::docks::is_pane_tab(t))).cloned();
+        let next = l.tabs.get(l.active).filter(|t| !is_special_tab(t)).or_else(|| l.tabs.iter().find(|t| !is_special_tab(t))).cloned();
         if let Some(r) = next {
             st.open_blueprint(&r);
         }
@@ -574,7 +674,7 @@ fn script_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, tab: 
     }
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
     for (i, res) in list.iter().enumerate() {
-        let key = owner.get(res.as_str()).map(|o| format!("{:?}", o)).unwrap_or_else(|| res.clone());
+        let key = l.script_group.get(res).cloned().unwrap_or_else(|| owner.get(res.as_str()).map(|o| format!("{:?}", o)).unwrap_or_else(|| res.clone()));
         match groups.iter_mut().find(|g| g.0 == key) {
             Some(g) => g.1.push(i),
             None => groups.push((key, vec![i])),
@@ -583,6 +683,8 @@ fn script_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, tab: 
     drop(owner);
     let mut close = None;
     let mut swap = None;
+    let mut strips: Vec<(String, egui::Rect, usize)> = Vec::new();
+    let carried = l.script_drag.as_ref().is_some_and(|d| d.out);
     // Where windows already are (to put new ones beside them, not on top), and where the
     // objects are (not to cover them).
     let mut taken: Vec<egui::Rect> = groups.iter().filter_map(|(key, _)| ctx.memory(|m| m.area_rect(egui::Id::new(("blueprint script", key))))).collect();
@@ -629,7 +731,11 @@ fn script_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, tab: 
         if new {
             taken.push(egui::Rect::from_min_size(pos, size));
         }
-        let shown = egui::Window::new(key.as_str())
+        let mut window = egui::Window::new(key.as_str());
+        if let Some((_, p)) = l.script_place.as_ref().filter(|(k, _)| k == key) {
+            window = window.current_pos(*p);
+        }
+        let shown = window
             .id(win_id)
             .title_bar(false)
             .frame(frame)
@@ -656,9 +762,15 @@ fn script_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, tab: 
                             }
                             if out.resp.drag_started() {
                                 started = Some(n);
+                                let at = ui.ctx().memory(|m| m.area_rect(win_id)).map(|r| r.min).unwrap_or(Pos2::ZERO);
+                                let grab = ui.input(|i| i.pointer.press_origin()).map(|o| o - at).unwrap_or(Vec2::new(40.0, 14.0));
+                                l.script_drag = Some(ScriptDrag { res: res.clone(), from: key.clone(), grab, out: false });
                             }
                         }
-                        let moved = theme::tab_reorder(ui, key.as_str(), &rects, started);
+                        let row = rects.iter().fold(egui::Rect::NOTHING, |a, r| a.union(*r));
+                        let free = ui.available_rect_before_wrap();
+                        strips.push((key.clone(), row.union(egui::Rect::from_min_max(Pos2::new(row.right(), row.top()), Pos2::new(free.right().max(row.right()), row.bottom()))), members.len()));
+                        let moved = theme::tab_reorder(ui, key.as_str(), &rects, started).filter(|_| !carried);
                         for (i, rect) in members.iter().zip(&rects) {
                             crate::collab::tab_marks(ui, st, &list[*i], *rect);
                         }
@@ -702,7 +814,70 @@ fn script_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, tab: 
     }
     if let Some(i) = close {
         st.save_script(&list[i]);
-        list.remove(i);
+        let r = list.remove(i);
+        l.script_group.remove(&r);
+    }
+    script_drags(&ctx, l, tab, &strips);
+}
+
+/// A script's tab dragged out of its window's row: onto another script window's row it joins
+/// that window, onto the tabs at the top it fills the whole area, and anywhere else it gets a
+/// window of its own (a window with one script just moves along).
+fn script_drags(ctx: &egui::Context, l: &mut Layout, tab: &str, strips: &[(String, egui::Rect, usize)]) {
+    let Some(d) = l.script_drag.clone() else { return };
+    let (pos, down) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down()));
+    let Some(pos) = pos else { return };
+    let Some((_, own, count)) = strips.iter().find(|(k, _, _)| *k == d.from).cloned() else {
+        if !down {
+            l.script_drag = None;
+            l.script_place = None;
+        }
+        return;
+    };
+    let mut d = d;
+    if !d.out && !own.expand2(Vec2::new(40.0, 14.0)).contains(pos) {
+        d.out = true;
+    }
+    let target = strips.iter().find(|(k, r, _)| *k != d.from && r.contains(pos)).map(|(k, r, _)| (k.clone(), *r));
+    let on_top = l.strip_rect.filter(|r| r.contains(pos));
+    if down {
+        if d.out {
+            if count == 1 {
+                l.script_place = Some((d.from.clone(), pos - d.grab));
+            } else {
+                l.script_place = None;
+                egui::Area::new(egui::Id::new("script ghost")).order(egui::Order::Tooltip).fixed_pos(pos - Vec2::new(40.0, 12.0)).interactable(false).show(ctx, |ui| {
+                    ui.set_opacity(0.85);
+                    theme::tab(ui, short(&d.res).trim_end_matches(".jlb"), true, false, false);
+                    theme::flush_active_tab(ui);
+                });
+            }
+            if let Some(r) = target.as_ref().map(|t| t.1).or(on_top) {
+                ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("script hint"))).rect_stroke(r.expand(2.0), 0.0, Stroke::new(2.0, theme::ACCENT), egui::StrokeKind::Outside);
+            }
+            ctx.request_repaint();
+        }
+        l.script_drag = Some(d);
+        return;
+    }
+    // Let go of.
+    l.script_drag = None;
+    l.script_place = None;
+    if !d.out {
+        return;
+    }
+    if let Some((k, _)) = target {
+        l.script_group.insert(d.res.clone(), k);
+    } else if on_top.is_some() {
+        if let Some(list) = l.scripts.get_mut(tab) {
+            list.retain(|r| *r != d.res);
+        }
+        l.script_group.remove(&d.res);
+        l.open_blueprint_tab(&format!("{}{}", SCRIPT_TAB, d.res));
+    } else if count > 1 {
+        let key = format!("own:{}", d.res);
+        l.script_group.insert(d.res.clone(), key.clone());
+        l.script_place = Some((key, pos - Vec2::new(40.0, 14.0)));
     }
 }
 
