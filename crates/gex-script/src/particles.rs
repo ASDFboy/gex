@@ -171,7 +171,7 @@ pub fn draw(tree: &BlueprintTree, emitters: &HashMap<ObjectId, Emitter>, list: &
         };
         let (s0, s1) = (n.num("size", 8.0) as f32, n.num("size_end", 2.0) as f32);
         let (c0, c1) = (n.color("color"), n.color("color_end"));
-        let layer = n.num("layer", 1.0) as f32;
+        let layer = gex_core::render::draw_order(tree, *id);
         let tint = gex_core::render::tinted(tree, *id, [1.0; 4]);
         let blend = gex_core::render::Blend::from_name(n.text("blend"));
         let pixel = gex_core::render::filter_of(n);

@@ -19,6 +19,13 @@ Rotations are in degrees. A child moves, turns and scales with its parent.
 
 ## 2D
 
+**What draws on top:** z (the third Position number). Higher z draws over lower z, and an
+object's z adds to its parents' (a group at z 5 with a child at z -1 puts the child at 4); a
+parent's scale never changes it. Things at the same z draw in Hierarchy order, lower in the list
+on top. `layer` adds to z, for drawing order that scripts change without moving anything; it's
+0 for every kind (TileMap2D used to start at -5 and Label2D at 10). Clicks (`on_clicked`,
+`OBJECTS_AT`) find the top one the same way.
+
 | Kind | What it is | Main properties |
 |---|---|---|
 | `Object2D` | an empty 2D object to group others | |

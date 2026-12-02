@@ -562,17 +562,7 @@ impl EditorState {
                 r
             }
         };
-        // Other open blueprints with copies of this one: describe them against the file as it was,
-        // so after saving they can be rebuilt from the new file with their own changes kept.
-        let users: Vec<(usize, Option<String>)> = {
-            let read = self.reader();
-            self.docs
-                .iter()
-                .enumerate()
-                .filter(|(_, d)| d.tree.objects.iter().any(|(_, n)| n.instance_of.as_deref() == Some(res.as_str())))
-                .map(|(i, d)| (i, blueprint::save(&d.tree, &read).ok()))
-                .collect()
-        };
+        let users = self.instance_users(&res, None);
         let result = self.blueprint_text().and_then(|text| {
             let p = self.project.res_to_path(&res).ok_or("not a project path")?;
             // Not changed since it was opened or saved: the file is left exactly as it is (even
@@ -589,16 +579,7 @@ impl EditorState {
             Ok((t, true)) => {
                 self.blueprint_saved = t;
                 self.status = format!("saved {}", res);
-                for (i, before) in users {
-                    let Some(text) = before else { continue };
-                    let rebuilt = blueprint::load(&text, &|p: &str| self.project.read_text(p));
-                    if let Ok(tree) = rebuilt {
-                        let d = &mut self.docs[i];
-                        d.undo.push(std::mem::replace(&mut d.tree, tree));
-                        d.redo.clear();
-                        d.selected = d.tree.root;
-                    }
-                }
+                self.rebuild_users(users);
             }
             Err(e) => self.log(LogKind::Error, format!("couldn't save {}: {}", res, e)),
         }
@@ -623,8 +604,58 @@ impl EditorState {
         };
         for (i, res, text) in unsaved {
             if let Some(p) = self.project.res_to_path(&res) {
+                let users = self.instance_users(&res, Some(i));
                 if gex_core::project::write_if_changed(&p, text.as_bytes()).is_ok() {
                     self.docs[i].blueprint_saved = text;
+                    self.rebuild_users(users);
+                }
+            }
+        }
+    }
+
+    /// The open blueprints (None: the one being edited; Some(i): another tab) with copies of
+    /// `res` in them, except tab `except` (the one being saved; None: the one being edited is):
+    /// each described against the file as it is now, so after it's written they can be rebuilt
+    /// from the new file with their own changes kept. (Without that, a tab kept showing the old
+    /// copy, different from the file the game reads, and saving it wrote the old copy's values
+    /// down as changes of its own.)
+    fn instance_users(&self, res: &str, except: Option<usize>) -> Vec<(Option<usize>, String)> {
+        let read = self.reader();
+        let uses = |t: &BlueprintTree| t.objects.iter().any(|(_, n)| n.instance_of.as_deref() == Some(res));
+        let mut out = Vec::new();
+        if except.is_some() && self.playing.is_none() && uses(&self.tree) {
+            if let Ok(t) = blueprint::save(&self.tree, &read) {
+                out.push((None, t));
+            }
+        }
+        for (i, d) in self.docs.iter().enumerate() {
+            if Some(i) != except && d.blueprint_res.as_deref() != Some(res) && uses(&d.tree) {
+                if let Ok(t) = blueprint::save(&d.tree, &read) {
+                    out.push((Some(i), t));
+                }
+            }
+        }
+        out
+    }
+
+    /// Rebuilds the open blueprints instance_users described, from the file as it is now.
+    fn rebuild_users(&mut self, users: Vec<(Option<usize>, String)>) {
+        for (which, text) in users {
+            let Ok(tree) = blueprint::load(&text, &|p: &str| self.project.read_text(p)) else { continue };
+            match which {
+                None => {
+                    // The selection by path, so it survives the rebuild.
+                    let sel = self.selected.map(|id| self.tree.path_of(id));
+                    self.undo.push(std::mem::replace(&mut self.tree, tree));
+                    self.redo.clear();
+                    self.selected = sel.and_then(|p| self.tree.find_path(None, &p)).or(self.tree.root);
+                    self.selection = self.selected.into_iter().collect();
+                }
+                Some(i) => {
+                    let d = &mut self.docs[i];
+                    d.undo.push(std::mem::replace(&mut d.tree, tree));
+                    d.redo.clear();
+                    d.selected = d.tree.root;
                 }
             }
         }

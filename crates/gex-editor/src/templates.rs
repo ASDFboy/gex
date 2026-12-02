@@ -458,6 +458,38 @@ mod tests {
     }
 
     #[test]
+    fn saving_a_blueprint_updates_the_tabs_that_use_it() {
+        let dir = std::env::temp_dir().join(format!("gex-inst-tabs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        super::create_demo(&dir).unwrap();
+        std::fs::write(dir.join("blueprints/area.jblueprint"), r#"(root: (name: "area", kind: Some(Object2D), children: [(name: "Map", kind: Some(TileMap2D), props: {"tileset": Res("res://a.png")})]))"#).unwrap();
+        std::fs::write(dir.join("blueprints/top.jblueprint"), r#"(root: (name: "top", kind: Some(Object2D), children: [(name: "area", instance: Some("res://blueprints/area.jblueprint"))]))"#).unwrap();
+        let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
+        let tileset = |t: &gex_core::BlueprintTree| t.objects[t.find_path(None, "top/area/Map").unwrap()].text("tileset").to_string();
+        for edited_last in [false, true] {
+            // Edit the instanced blueprint in its own tab while the one using it is open in another.
+            st.open_blueprint("res://blueprints/top.jblueprint");
+            st.open_blueprint("res://blueprints/area.jblueprint");
+            let map = st.tree.find_path(None, "area/Map").unwrap();
+            let new = if edited_last { "" } else { "res://b.png" };
+            st.tree.objects[map].props.insert("tileset".into(), gex_core::Variant::Res(new.into()));
+            // Saved from the instanced blueprint's tab, or from the other one (its tab saved
+            // as one of the others).
+            if edited_last {
+                st.open_blueprint("res://blueprints/top.jblueprint");
+            }
+            st.save_all();
+            let top = if edited_last { st.tree.clone() } else { st.docs.iter().find(|d| d.blueprint_res.as_deref() == Some("res://blueprints/top.jblueprint")).unwrap().tree.clone() };
+            assert_eq!(tileset(&top), new, "the open tab shows the instanced blueprint as it is now");
+            st.open_blueprint("res://blueprints/top.jblueprint");
+            st.save_all();
+            let text = std::fs::read_to_string(dir.join("blueprints/top.jblueprint")).unwrap();
+            assert!(!text.contains("overrides"), "no old values written down as changes: {}", text);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn files_changed_outside_are_noticed_not_overwritten() {
         let dir = std::env::temp_dir().join(format!("gex-outside-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

@@ -33,6 +33,7 @@ mod github;
 mod collab;
 mod firewall;
 mod install;
+mod view_tools;
 
 use std::path::PathBuf;
 

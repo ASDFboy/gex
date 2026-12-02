@@ -245,10 +245,10 @@ fn local_box(st: &mut WorldState, id: ObjectId) -> Option<(Vec2, Vec2)> {
 }
 
 /// The 2D objects that can be found by place (sprites, labels, colliders, bodies), the one
-/// drawn on top first (higher layer, then later in the tree).
+/// drawn on top first (higher z and layer, then later in the tree).
 fn by_place(st: &WorldState) -> Vec<ObjectId> {
     let ids = st.tree.of_kinds(&[ObjectKind::Sprite2D, ObjectKind::Label2D, ObjectKind::Collider2D, ObjectKind::Body2D]);
-    let mut v: Vec<(f64, usize, ObjectId)> = ids.iter().enumerate().map(|(i, id)| (st.tree.objects[*id].num("layer", 0.0), i, *id)).collect();
+    let mut v: Vec<(f64, usize, ObjectId)> = ids.iter().enumerate().map(|(i, id)| (gex_core::render::draw_order(&st.tree, *id) as f64, i, *id)).collect();
     v.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
     v.into_iter().map(|x| x.2).collect()
 }

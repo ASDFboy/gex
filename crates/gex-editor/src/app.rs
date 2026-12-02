@@ -36,7 +36,7 @@ pub struct EditorApp {
     /// GitHub: the account (GEX settings), linking (Project settings → GitHub), the projects
     /// on GitHub (the start screen).
     github: crate::github::Panel,
-    /// The GEX settings window, open at a page (0 GitHub, 1 Updates).
+    /// The GEX settings window, open at a page (0 GitHub, 1 Updates, 2 Editor).
     gex_settings: Option<usize>,
     /// The open project's syncing with GitHub (when it's linked), and the project it was
     /// looked for in.
@@ -305,9 +305,13 @@ impl EditorApp {
         egui::Window::new("GEX settings").open(&mut open).resizable(false).collapsible(false).default_width(460.0).show(ctx, |ui| {
             theme::fade_in(ui);
             ui.set_width(460.0);
-            theme::tab_row(ui, &["GitHub", "Updates"], &mut tab);
+            theme::tab_row(ui, &["GitHub", "Updates", "Editor"], &mut tab);
             if tab == 0 {
                 self.github.account_page(ui);
+                return;
+            }
+            if tab == 2 {
+                editor_settings_page(ui);
                 return;
             }
             let u = &mut self.updater;
@@ -452,7 +456,7 @@ impl EditorApp {
                     st.show_settings = true;
                     ui.close();
                 }
-                if ui.button("GEX settings…").tip("For every project on this computer: your GitHub sign-in, and updates").clicked() {
+                if ui.button("GEX settings…").tip("For every project on this computer: your GitHub sign-in, updates, and the editor").clicked() {
                     self.gex_settings = Some(0);
                     ui.close();
                 }
@@ -839,6 +843,7 @@ impl EditorApp {
         }
         let mut open = true;
         let mut cancel = false;
+        let mut save = false;
         egui::Window::new("Project settings").collapsible(false).open(&mut open).default_width(560.0).default_height(560.0).show(ctx, |ui| {
             theme::fade_in(ui);
             theme::tab_row(ui, &["General", "Display", "Graphics", "Physics", "Input", "Half-Life 2", "GitHub"], &mut f.tab);
@@ -986,7 +991,6 @@ impl EditorApp {
                 ui.colored_label(theme::WARN, &f.message);
             }
             ui.separator();
-            let mut save = false;
             ui.horizontal(|ui| {
                 save = theme::primary_button(ui, "Save", theme::ACCENT_DIM).tip("Keeps the changes on every page").clicked();
                 if ui.button("Cancel").tip("Puts every setting back as it was when this window opened").clicked() {
@@ -996,50 +1000,94 @@ impl EditorApp {
                     cancel = true;
                 }
             });
-            if save {
-                st.project.config.name = f.name.clone();
-                st.project.config.main_blueprint = f.main_blueprint.clone();
-                st.project.config.icon = f.icon.trim().to_string();
-                st.project.config.actions = f
-                    .actions
-                    .iter()
-                    .map(|(n, k)| (n.trim().to_lowercase().replace(' ', "_"), k.split([',', ' ']).map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect::<Vec<_>>()))
-                    .filter(|(n, k)| !n.is_empty() && !k.is_empty())
-                    .collect();
-                let before: Vec<MountConfig> = st.project.config.mounts.iter().filter(|m| m.scheme == "hl2").cloned().collect();
-                st.project.config.mounts.retain(|m| m.scheme != "hl2");
-                let mut hl2 = None;
-                if f.hl2_on && !f.hl2_path.trim().is_empty() {
-                    let games = f.hl2_games.split(',').map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect();
-                    let m = MountConfig { scheme: "hl2".into(), kind: MountKind::SourceGame { install: PathBuf::from(f.hl2_path.trim()), games } };
-                    st.project.config.mounts.push(m.clone());
-                    hl2 = Some(m);
-                }
-                // Mounting (or unmounting) Half-Life 2 counts for every project on this computer.
-                if before.first() != hl2.as_ref() || state::shared_hl2().is_none() && hl2.is_some() {
-                    state::set_shared_hl2(hl2.as_ref());
-                }
-                match st.project.save() {
-                    Ok(()) => {
-                        st.remount();
-                        let files: usize = st
-                            .vfs
-                            .mounts
-                            .iter()
-                            .map(|m| match &m.imp {
-                                gex_assets::vfs::MountImpl::Source(s) => s.file_count(),
-                                _ => 0,
-                            })
-                            .sum();
-                        f.message = if f.hl2_on && f.tab == 5 { format!("Mounted: {} files in archives. Browse them in Assets → hl2://", files) } else { "Saved.".into() };
-                    }
-                    Err(e) => f.message = e,
-                }
-            }
         });
+        // Closing the window keeps the changes, as Save does (they show at once, so closing
+        // used to leave them in use but never written to the project file).
+        let closed = !open && !cancel;
+        if closed {
+            save = true;
+        }
+        if save {
+            st.project.config.name = f.name.clone();
+            st.project.config.main_blueprint = f.main_blueprint.clone();
+            st.project.config.icon = f.icon.trim().to_string();
+            st.project.config.actions = f
+                .actions
+                .iter()
+                .map(|(n, k)| (n.trim().to_lowercase().replace(' ', "_"), k.split([',', ' ']).map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect::<Vec<_>>()))
+                .filter(|(n, k)| !n.is_empty() && !k.is_empty())
+                .collect();
+            let before: Vec<MountConfig> = st.project.config.mounts.iter().filter(|m| m.scheme == "hl2").cloned().collect();
+            st.project.config.mounts.retain(|m| m.scheme != "hl2");
+            let mut hl2 = None;
+            if f.hl2_on && !f.hl2_path.trim().is_empty() {
+                let games = f.hl2_games.split(',').map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect();
+                let m = MountConfig { scheme: "hl2".into(), kind: MountKind::SourceGame { install: PathBuf::from(f.hl2_path.trim()), games } };
+                st.project.config.mounts.push(m.clone());
+                hl2 = Some(m);
+            }
+            // Mounting (or unmounting) Half-Life 2 counts for every project on this computer.
+            if before.first() != hl2.as_ref() || state::shared_hl2().is_none() && hl2.is_some() {
+                state::set_shared_hl2(hl2.as_ref());
+            }
+            match st.project.save() {
+                Ok(()) => {
+                    st.remount();
+                    let files: usize = st
+                        .vfs
+                        .mounts
+                        .iter()
+                        .map(|m| match &m.imp {
+                            gex_assets::vfs::MountImpl::Source(s) => s.file_count(),
+                            _ => 0,
+                        })
+                        .sum();
+                    f.message = if f.hl2_on && f.tab == 5 { format!("Mounted: {} files in archives. Browse them in Assets → hl2://", files) } else { "Saved.".into() };
+                }
+                Err(e) => f.message = e,
+            }
+        }
+        if closed {
+            st.status = "Project settings saved".into();
+        }
         if !open || cancel {
             st.show_settings = false;
         }
+    }
+}
+
+/// GEX settings → Editor: the blueprint view's tools (snap, grid, colliders), how they're kept
+/// and what they start as.
+fn editor_settings_page(ui: &mut egui::Ui) {
+    use crate::view_tools::{prefs, set_prefs, Scope};
+    let mut p = prefs();
+    let before = p;
+    theme::title(ui, "Blueprint view tools");
+    ui.label(RichText::new("Snap steps, Grid and Colliders above the blueprint view are kept as you leave them (with the project, on this computer):").small().color(theme::TEXT_DIM));
+    ui.radio_value(&mut p.scope, Scope::Blueprint, "For each blueprint: every tab keeps its own");
+    ui.radio_value(&mut p.scope, Scope::Project, "For the whole project: one set for every blueprint");
+    ui.add_space(6.0);
+    ui.label(RichText::new("What a blueprint (or project) starts with:").small().color(theme::TEXT_DIM));
+    egui::Grid::new("view tool defaults").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+        let d = &mut p.defaults;
+        ui.label("Move snap in 2D");
+        ui.add(egui::DragValue::new(&mut d.snap2).range(0.0..=1024.0).speed(1.0).suffix(" px")).tip("0 is off");
+        ui.end_row();
+        ui.label("Move snap in 3D");
+        ui.add(egui::DragValue::new(&mut d.snap3).range(0.0..=100.0).speed(0.05).suffix(" m")).tip("0 is off");
+        ui.end_row();
+        ui.label("Turn snap");
+        ui.add(egui::DragValue::new(&mut d.snap_angle).range(0.0..=180.0).speed(1.0).suffix("°")).tip("0 is off");
+        ui.end_row();
+        ui.label("Grid");
+        ui.checkbox(&mut d.grid, "shown");
+        ui.end_row();
+        ui.label("Colliders");
+        ui.checkbox(&mut d.colliders, "outlined");
+        ui.end_row();
+    });
+    if p != before {
+        set_prefs(p);
     }
 }
 

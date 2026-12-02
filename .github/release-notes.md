@@ -2,6 +2,14 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.7.3:
+- Build plays the game exactly as the editor shows it. An open blueprint that used another one (as an instance) kept showing that one's old version after it was changed and saved in its own tab, while the file the game reads had the new one; saving it then wrote the old values down as changes of its own (a tileset of nothing, so Build drew the tile map as white squares). Saving a blueprint now updates every open tab that uses it.
+- A TileMap2D with no tileset draws nothing (it used to draw white squares).
+- z decides what draws on top in 2D: higher z over lower, a child's z added to its parents', and the same z in Hierarchy order. TileMap2D no longer starts at layer -5 nor Label2D at 10 (layer adds to z, 0 for every kind). Clicking (on_clicked, OBJECTS_AT) and particles go by the same order. Scaling 2D objects in the view no longer changes their z.
+- Project settings save when the window is closed with its X (changes showed at once but were only written by Save, so a closed window lost them when the project was opened again).
+- Snap, Grid and Colliders above the blueprint view are kept as you leave them, for each blueprint (or one set for the whole project), and come back when you open the project again. GEX settings → Editor chooses which, and what they start as.
+- A game started by Build writes its own log (build.log) instead of emptying GEX's.
+
 New in 0.7.2:
 - A picture changed by another program (a paint program, Aseprite) shows the new version within a second everywhere in the editor: the tile palette, the blueprint view, sprite sheets, previews and UI images. The tile palette used to keep showing the version from when it was first opened.
 

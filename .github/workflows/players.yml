@@ -158,6 +158,9 @@ jobs:
             adb exec-out screencap -p > android.png
             sleep 0.4
             adb exec-out screencap -p > android-2.png
+            # (The emulator's software GPU sometimes holds a frame longer: a third look.)
+            sleep 1.3
+            adb exec-out screencap -p > android-3.png
             # Away to the home screen and back (the window goes and comes back, as when
             # people switch apps): it carries on.
             adb shell input keyevent KEYCODE_HOME
@@ -187,7 +190,7 @@ jobs:
             adb shell 'cat /data/tombstones/* 2>/dev/null' > android-tombstones.txt || true
             grep -B2 -A40 'gexcheck' android-anr.txt | head -150 || true
             adb shell pidof gex.game.gexcheck
-            ! cmp -s android.png android-2.png || { echo "the video isn't moving"; exit 1; }
+            ! { cmp -s android.png android-2.png && cmp -s android-2.png android-3.png; } || { echo "the video isn't moving"; exit 1; }
             ! cmp -s android-back.png android-back-2.png || { echo "after coming back, the video isn't moving"; exit 1; }
             ! cmp -s android-early.png android-early-2.png || { echo "after leaving as it started, the video isn't moving"; exit 1; }
             ! grep -q "ANR in gex" android-log.txt || { echo "the app stopped responding"; exit 1; }

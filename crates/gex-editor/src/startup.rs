@@ -19,7 +19,9 @@ pub fn mark_running() {
 }
 
 pub fn log_path() -> PathBuf {
-    crate::state::config_dir().join("gex.log")
+    // A game started by Build has a log of its own (it used to empty the editor's).
+    let name = if std::env::var_os("GEX_STOP_ON_EOF").is_some() { "build.log" } else { "gex.log" };
+    crate::state::config_dir().join(name)
 }
 
 struct FileLog(Mutex<Option<std::fs::File>>);

@@ -29,6 +29,11 @@ pub struct Layout {
     pub scripts: BTreeMap<String, Vec<String>>,
     /// Open tool windows (Timeline, Profiler).
     pub tools: Vec<String>,
+    /// The view tools (snap, grid, colliders) as they were left.
+    pub view: crate::view_tools::Kept,
+    /// What the view tools were last put back for.
+    #[serde(skip)]
+    view_showing: Option<(String, crate::view_tools::Scope)>,
     /// A script just asked for: its window comes to the front showing it.
     #[serde(skip)]
     script_focus: Option<String>,
@@ -56,6 +61,8 @@ impl Default for Layout {
             console_min: false,
             scripts: BTreeMap::new(),
             tools: Vec::new(),
+            view: Default::default(),
+            view_showing: None,
             script_focus: None,
             last_blueprint: None,
             tab_before_play: None,
@@ -160,12 +167,14 @@ fn follow_files(l: &mut Layout, st: &EditorState) {
         }
     }
     l.scripts = scripts;
+    l.view.renamed(&fix, &gone);
     l.active = here.and_then(|t| l.tabs.iter().position(|x| *x == t)).unwrap_or(0);
 }
 
 pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<&egui_wgpu::RenderState>, viewport_tex: &mut Option<egui::TextureId>) {
     follow_files(l, st);
     follow_blueprint(l, st);
+    l.view.follow(st, &mut l.view_showing);
     // Play shows the game (its blueprint's tab); Stop goes back to where you were.
     let playing = st.playing.is_some();
     if playing && !l.was_playing {

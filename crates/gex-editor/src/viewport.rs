@@ -559,8 +559,13 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                         let (s0, r0, t0) = start_m.to_scale_rotation_translation();
                         let uniform = grow.x == grow.y && grow.y == grow.z;
                         // Scaling every axis also spreads the other dragged objects out from the grabbed one.
-                        let t = d.pivot + turn * (t0 - d.pivot) * if uniform { grow.x } else { 1.0 } + move_by;
+                        let mut t = d.pivot + turn * (t0 - d.pivot) * if uniform { grow.x } else { 1.0 } + move_by;
                         let mut s1 = s0 * grow;
+                        // In 2D, z is the drawing order: scaling never changes it.
+                        if !st.mode_3d {
+                            s1.z = s0.z;
+                            t.z = t0.z;
+                        }
                         let set = if st.mode_3d { st.snap3 } else { st.snap2 };
                         if st.tool == Tool::Scale && ctrl != (set > 0.0) {
                             let step = if st.mode_3d && set > 0.0 { set } else { 0.25 };

@@ -761,16 +761,36 @@ pub fn canvas_key(id: ObjectId) -> String {
     format!("@canvas:{:?}", id)
 }
 
+/// A 2D object's place in the drawing order: its z added to its parents' (higher on top), as
+/// extract works it out, plus its own `layer`.
+pub fn draw_order(tree: &BlueprintTree, id: ObjectId) -> f32 {
+    let mut z = 0.0;
+    let mut cur = Some(id);
+    while let Some(c) = cur {
+        let Some(n) = tree.get(c) else { break };
+        if !n.kind.is_2d() {
+            z += tree.global_matrix(c).w_axis.z;
+            break;
+        }
+        z += n.transform.position.z;
+        cur = n.parent;
+    }
+    let n = &tree.objects[id];
+    z + if matches!(n.prop("layer"), Some(crate::Variant::Num(_))) { n.num("layer", 0.0) as f32 } else { 0.0 }
+}
+
 pub fn extract(tree: &BlueprintTree) -> RenderList {
     let mut out = RenderList { clear: [0.08, 0.08, 0.1, 1.0], ambient_2d: [1.0; 4], ..Default::default() };
     // One pass down the tree works out each object's world transform, whether it shows and
     // the color its parents pass down, from its parent's (instead of climbing up the tree from
     // every object, three times over).
-    let mut info: slotmap::SecondaryMap<ObjectId, (Mat4, bool, [f32; 4])> = slotmap::SecondaryMap::with_capacity(tree.objects.len());
+    let mut info: slotmap::SecondaryMap<ObjectId, (Mat4, bool, [f32; 4], f32)> = slotmap::SecondaryMap::with_capacity(tree.objects.len());
     for id in tree.walk() {
         let n = &tree.objects[id];
-        let (pm, pvis, pmod) = n.parent.and_then(|p| info.get(p).copied()).unwrap_or((Mat4::IDENTITY, true, [1.0; 4]));
+        let (pm, pvis, pmod, pz) = n.parent.and_then(|p| info.get(p).copied()).unwrap_or((Mat4::IDENTITY, true, [1.0; 4], 0.0));
         let world = pm * n.transform.matrix();
+        // A 2D object's drawing order: its z added to its parents' (never scaled or turned by them).
+        let z_order = if n.kind.is_2d() { pz + n.transform.position.z } else { world.w_axis.z };
         let vis = pvis && n.visible;
         let tint_down = match n.props.get("modulate") {
             Some(v) => {
@@ -779,14 +799,19 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
             }
             None => pmod,
         };
-        info.insert(id, (world, vis, tint_down));
+        info.insert(id, (world, vis, tint_down, z_order));
         if !vis {
             continue;
         }
         let mut model = world;
         // 2D things are flat: their z (with their parents') is the order they draw in,
         // higher on top.
-        let z = if n.kind.is_2d() { std::mem::take(&mut model.w_axis.z) } else { 0.0 };
+        let z = if n.kind.is_2d() {
+            model.w_axis.z = 0.0;
+            z_order
+        } else {
+            0.0
+        };
         let blend = Blend::from_name(n.text("blend"));
         let pixel = filter_of(n);
         let lit = n.prop("lit").is_none_or(|v| v.as_bool());
@@ -803,8 +828,10 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                 let grid = parsed_tiles(n.text("tiles"));
                 let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
                 let tex = n.text("tileset").to_string();
+                // No tileset: nothing to draw (not plain white squares).
+                let grid = if tex.is_empty() { std::rc::Rc::default() } else { grid };
                 let color = tint(n, tint_down, n.color("color"));
-                let layer = n.num("layer", -5.0) as f32 + z;
+                let layer = n.num("layer", 0.0) as f32 + z;
                 let parallax = Vec2::new(n.num("parallax_x", 1.0) as f32, n.num("parallax_y", 1.0) as f32);
                 for (r, row) in grid.iter().enumerate() {
                     for (c, tile) in row.iter().enumerate() {
@@ -847,7 +874,7 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                 text: n.text("text").to_string(),
                 size: n.num("size", 16.0) as f32,
                 color: tint(n, tint_down, n.color("color")),
-                layer: n.num("layer", 10.0) as f32 + z,
+                layer: n.num("layer", 0.0) as f32 + z,
                 font: n.text("font").to_string(),
                 anchor: label_anchor(n),
                 wrap: n.num("wrap_width", 0.0) as f32,

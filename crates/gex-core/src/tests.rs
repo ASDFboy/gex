@@ -218,3 +218,26 @@ fn mounts_stay_on_each_computer() {
     assert_eq!(Project::open(&dir).unwrap().config.mounts.len(), 1, "kept for this computer");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn z_alone_orders_2d_drawing() {
+    // A tile map at z 0 and a sprite at z -3 beside it in a group at z 2: the sprite is under the
+    // tile map, whatever kinds they are, and a parent's scale doesn't stretch its children's z.
+    let text = r#"(root: (name: "R", kind: Some(Object2D), children: [
+        (name: "Map", kind: Some(TileMap2D), props: {"tileset": Res("res://t.png"), "tiles": Text("0")}),
+        (name: "G", kind: Some(Object2D), transform: Some((position: (0.0, 0.0, 2.0), scale: (3.0, 3.0, 3.0))), children: [
+            (name: "Under", kind: Some(Sprite2D), transform: Some((position: (0.0, 0.0, -5.0)))),
+            (name: "Over", kind: Some(Label2D), transform: Some((position: (0.0, 0.0, -1.0)))),
+        ]),
+        (name: "Empty", kind: Some(TileMap2D), props: {"tiles": Text("0,0")}),
+    ]))"#;
+    let t = blueprint::load(text, &|_: &str| Err("none".to_string())).unwrap();
+    let l = crate::render::extract(&t);
+    let names: Vec<&str> = l.sprites.iter().map(|s| t.objects[s.object].name.as_str()).collect();
+    assert_eq!(names, ["Under", "Map"], "z -3 under z 0; a tile map with no tileset draws nothing");
+    assert_eq!(l.sprites[0].layer, -3.0);
+    assert_eq!(l.labels[0].layer, 1.0, "the label's z: 2 - 1");
+    let id = |n: &str| t.find_path(None, n).unwrap();
+    assert_eq!(crate::render::draw_order(&t, id("G/Under")), -3.0);
+    assert_eq!(crate::render::draw_order(&t, id("Map")), 0.0);
+}
