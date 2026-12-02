@@ -90,15 +90,7 @@ pub fn panel(ui: &mut egui::Ui, st: &mut EditorState) {
         }
         return;
     }
-    let tex = st
-        .ui_images
-        .entry(texture.clone())
-        .or_insert_with(|| {
-            let img = gex_assets::load_image(&st.vfs, &texture).unwrap_or(gex_assets::Rgba { width: 1, height: 1, pixels: vec![255, 0, 255, 255] });
-            let ci = egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.pixels);
-            ui.ctx().load_texture(texture.clone(), ci, egui::TextureOptions::NEAREST)
-        })
-        .clone();
+    let tex = st.ui_texture(ui.ctx(), &texture);
     let size = tex.size_vec2();
 
     // Cutting the picture up.

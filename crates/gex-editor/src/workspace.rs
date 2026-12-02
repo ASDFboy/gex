@@ -163,7 +163,7 @@ fn follow_files(l: &mut Layout, st: &EditorState) {
     l.active = here.and_then(|t| l.tabs.iter().position(|x| *x == t)).unwrap_or(0);
 }
 
-pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<&egui_wgpu::RenderState>, viewport_tex: &mut Option<egui::TextureId>, previews: &mut std::collections::HashMap<String, egui::TextureHandle>) {
+pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<&egui_wgpu::RenderState>, viewport_tex: &mut Option<egui::TextureId>) {
     follow_files(l, st);
     follow_blueprint(l, st);
     // Play shows the game (its blueprint's tab); Stop goes back to where you were.
@@ -192,7 +192,7 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("ws assets inner"));
             inner.set_clip_rect(r.intersect(ui.clip_rect()));
             theme::title(&mut inner, "Assets");
-            panels::assets(&mut inner, st, previews);
+            panels::assets(&mut inner, st);
             ui.allocate_rect(r, Sense::hover());
         });
     }

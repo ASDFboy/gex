@@ -206,6 +206,9 @@ pub struct EditorState {
     /// each open blueprint file held then.
     pub outside_checked: Option<Instant>,
     pub outside_seen: std::collections::HashMap<String, u64>,
+    /// Pictures the editor shows, with their size and change time when last looked at: one
+    /// changed by another program (a paint program) is loaded again.
+    pub picture_stamps: std::collections::HashMap<String, Option<(u64, u128)>>,
     /// File changes made in the Assets panel, newest last, for "Undo file change".
     pub file_undo: Vec<FileOp>,
     /// Something asked for the Timeline panel to be shown.
@@ -276,6 +279,7 @@ impl EditorState {
             fonts: Default::default(),
             outside_checked: None,
             outside_seen: Default::default(),
+            picture_stamps: Default::default(),
             file_undo: Vec::new(),
             open_timeline: false,
             open_sprite: false,
@@ -636,6 +640,7 @@ impl EditorState {
             return;
         }
         self.outside_checked = Some(Instant::now());
+        self.check_pictures();
         let mut notes = Vec::new();
         for (res, sc) in self.scripts.iter_mut() {
             let Ok(disk) = self.project.read_text(res) else { continue };
@@ -694,6 +699,51 @@ impl EditorState {
         }
     }
 
+    /// A picture as an editor texture (tile palettes, sprite sheets, UI images, previews), loaded
+    /// once and again when the file changes.
+    pub fn ui_texture(&mut self, ctx: &eframe::egui::Context, path: &str) -> eframe::egui::TextureHandle {
+        if let Some(t) = self.ui_images.get(path) {
+            return t.clone();
+        }
+        let img = gex_assets::load_image(&self.vfs, path).unwrap_or(gex_assets::Rgba { width: 1, height: 1, pixels: vec![255, 0, 255, 255] });
+        let ci = eframe::egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.pixels);
+        let t = ctx.load_texture(path.to_string(), ci, eframe::egui::TextureOptions::NEAREST);
+        self.picture_stamps.insert(path.to_string(), self.picture_stamp(path));
+        self.ui_images.insert(path.to_string(), t.clone());
+        t
+    }
+
+    fn picture_stamp(&self, res: &str) -> Option<(u64, u128)> {
+        let m = std::fs::metadata(self.project.res_to_path(res)?).ok()?;
+        Some((m.len(), m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos()))
+    }
+
+    /// The project's pictures the editor is showing (its own textures, and the ones the open
+    /// blueprint uses) that another program changed: shown again from the file (see reload_changed).
+    fn check_pictures(&mut self) {
+        let mut shown: HashSet<String> = self.ui_images.keys().filter(|p| p.starts_with("res://")).cloned().collect();
+        for (_, n) in self.tree.objects.iter() {
+            for v in n.props.values() {
+                if let gex_core::Variant::Res(p) | gex_core::Variant::Text(p) = v {
+                    if p.starts_with("res://") && gex_assets::image_load::is_image(p) {
+                        shown.insert(p.clone());
+                    }
+                }
+            }
+        }
+        let mut changed = Vec::new();
+        for p in shown {
+            let now = self.picture_stamp(&p);
+            match self.picture_stamps.insert(p.clone(), now) {
+                Some(old) if old != now => changed.push(p.trim_start_matches("res://").to_string()),
+                _ => {}
+            }
+        }
+        if !changed.is_empty() {
+            self.reload_changed(&changed);
+        }
+    }
+
     /// Files changed on disk by something else (syncing from another computer): what's open
     /// and has no unsaved changes of its own is read again. `rels`: project-relative paths.
     pub fn reload_changed(&mut self, rels: &[String]) {
@@ -716,6 +766,10 @@ impl EditorState {
                 }
             } else if !rel.ends_with(".jblueprint") && !rel.ends_with(".jlb") {
                 self.forget_picture_meta(&res);
+                self.ui_images.remove(&res);
+                if let Some(p) = res.strip_suffix(".sprite") {
+                    self.ui_images.remove(p);
+                }
                 self.previews.forget(&res);
                 textures = true;
                 // A running game measures pictures (sizes, click masks) again too.

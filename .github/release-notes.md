@@ -2,6 +2,9 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.7.2:
+- A picture changed by another program (a paint program, Aseprite) shows the new version within a second everywhere in the editor: the tile palette, the blueprint view, sprite sheets, previews and UI images. The tile palette used to keep showing the version from when it was first opened.
+
 New in 0.7.1:
 - + Instance lists only blueprints, by name and icon, in folders that open and close like Assets.
 - Drag a blueprint from Assets onto the Hierarchy to place it in the open blueprint, or onto the tabs at the top to open it in a tab of its own.

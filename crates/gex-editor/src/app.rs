@@ -1,7 +1,6 @@
 //! The editor window: launcher (project library) or the editor (a tab per open blueprint).
 
 use crate::docs::Tip as _;
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 use eframe::egui::{self, RichText};
@@ -13,7 +12,6 @@ use crate::{panels, theme};
 pub struct EditorApp {
     st: Option<EditorState>,
     viewport_tex: Option<egui::TextureId>,
-    previews: HashMap<String, egui::TextureHandle>,
     // Launcher fields.
     launcher: crate::launcher::Launcher,
     // Neovim-style command line.
@@ -80,7 +78,6 @@ impl EditorApp {
         let mut app = EditorApp {
             st: None,
             viewport_tex: None,
-            previews: HashMap::new(),
             launcher: Default::default(),
             cmd: None,
             settings: SettingsForm::default(),
@@ -171,7 +168,6 @@ impl EditorApp {
                 self.ws.last_blueprint = st.blueprint_res.clone();
                 self.st = Some(st);
                 self.viewport_tex = None;
-                self.previews.clear();
                 self.settings.loaded = false;
             }
             Err(e) => self.launcher.error = e,
@@ -1409,7 +1405,7 @@ impl eframe::App for EditorApp {
         let rs = frame.wgpu_render_state();
         let st = self.st.as_mut().unwrap();
         egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(4.0)).show(ui, |ui| {
-            crate::workspace::show(ui, &mut self.ws, st, rs, &mut self.viewport_tex, &mut self.previews);
+            crate::workspace::show(ui, &mut self.ws, st, rs, &mut self.viewport_tex);
         });
         if self.ws_saved_at.elapsed().as_secs_f32() > 2.0 {
             self.ws.save(&st.project.dir);

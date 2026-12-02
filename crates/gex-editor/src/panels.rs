@@ -84,11 +84,7 @@ fn tile_palette(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId) {
         ui.label(RichText::new("Set a tileset image to pick tiles from.").color(theme::TEXT_DIM));
         return;
     }
-    let tex = st.ui_images.entry(path.clone()).or_insert_with(|| {
-        let img = gex_assets::load_image(&st.vfs, &path).unwrap_or(gex_assets::Rgba { width: 1, height: 1, pixels: vec![255, 0, 255, 255] });
-        let ci = egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.pixels);
-        ui.ctx().load_texture(path.clone(), ci, egui::TextureOptions::NEAREST)
-    });
+    let tex = st.ui_texture(ui.ctx(), &path);
     let size = tex.size_vec2();
     let cols = (size.x / tw).floor().max(1.0) as i32;
     let rows = (size.y / th).floor().max(1.0) as i32;
@@ -1605,12 +1601,12 @@ fn asset_level(ui: &mut egui::Ui, st: &mut EditorState, files: &[(String, bool)]
 
 /// A picture's sprite settings (frames, origin, speed, mask), edited in a window of its own
 /// and kept beside it in `<picture>.sprite`.
-fn sprite_settings_window(ui: &mut egui::Ui, st: &mut EditorState, ctx_textures: &mut std::collections::HashMap<String, egui::TextureHandle>) {
+fn sprite_settings_window(ui: &mut egui::Ui, st: &mut EditorState) {
     let id = egui::Id::new("sprite settings");
     let Some((path, mut p)) = ui.data(|d| d.get_temp::<(String, gex_core::render::PictureSettings)>(id)) else { return };
     let mut open = true;
     let (mut save, mut remove) = (false, false);
-    let tex = thumb(ui, st, ctx_textures, &path).clone();
+    let tex = thumb(ui, st, &path);
     let size = tex.size();
     egui::Window::new(format!("Sprite: {}", path.rsplit('/').next().unwrap_or("")))
         .id(id.with("window"))
@@ -1723,12 +1719,8 @@ fn sprite_settings_window(ui: &mut egui::Ui, st: &mut EditorState, ctx_textures:
     }
 }
 
-fn thumb<'a>(ui: &egui::Ui, st: &EditorState, tex: &'a mut std::collections::HashMap<String, egui::TextureHandle>, path: &str) -> &'a egui::TextureHandle {
-    tex.entry(path.to_string()).or_insert_with(|| {
-        let img = gex_assets::load_image(&st.vfs, path).unwrap_or(gex_assets::Rgba { width: 1, height: 1, pixels: vec![255, 0, 255, 255] });
-        let ci = egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.pixels);
-        ui.ctx().load_texture(path.to_string(), ci, egui::TextureOptions::NEAREST)
-    })
+fn thumb(ui: &egui::Ui, st: &mut EditorState, path: &str) -> egui::TextureHandle {
+    st.ui_texture(ui.ctx(), path)
 }
 
 /// A folder outside the project (built-in art, a mounted game), listed as it's opened.
@@ -1747,7 +1739,7 @@ fn asset_folder(ui: &mut egui::Ui, st: &mut EditorState, dir: &str) {
 /// The asset tree: the project's folders and files as they are on disk (drag things onto
 /// folders to move them), then the built-in art and mounted games; a preview of the selected
 /// file underneath.
-pub fn assets(ui: &mut egui::Ui, st: &mut EditorState, ctx_textures: &mut std::collections::HashMap<String, egui::TextureHandle>) {
+pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
     crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:assets");
     let filter_id = egui::Id::new("assets filter");
     let mut filter: String = ui.data(|d| d.get_temp(filter_id).unwrap_or_default());
@@ -1806,7 +1798,6 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState, ctx_textures: &mut std::c
     }
     ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));
     asset_dialogs(ui, st);
-    let _ = &ctx_textures;
     let files = project_files(ui, st);
     let needle = filter.trim().to_lowercase();
     let preview = st.asset_selected.clone().filter(|s| gex_assets::image_load::is_image(s) || gex_assets::model::is_model(s) || is_sound(s));
@@ -1844,14 +1835,14 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState, ctx_textures: &mut std::c
             bg.context_menu(|ui| new_asset_menu(ui, st, "res://"));
         }
     });
-    sprite_settings_window(ui, st, ctx_textures);
+    sprite_settings_window(ui, st);
     let Some(sel) = preview else { return };
     ui.separator();
     let w = ui.available_width().min(150.0);
     ui.label(RichText::new(sel.rsplit('/').next().unwrap_or("")).small().color(theme::TEXT_DIM));
     let editing = st.playing.is_none();
     if gex_assets::image_load::is_image(&sel) {
-        let t = thumb(ui, st, ctx_textures, &sel);
+        let t = thumb(ui, st, &sel);
         let size = t.size_vec2();
         let scale = (w / size.x).min(120.0 / size.y).min(4.0);
         ui.image((t.id(), size * scale));
