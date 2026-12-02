@@ -435,7 +435,10 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         if ui.selectable_label(show_vars, "Variables").tip("The script's own variables and what they start as").clicked() {
             show_vars = !show_vars;
         }
-        if ui.button("Commands").tip("Every engine command, explained with examples (F1)").clicked() {
+        if ui.button("JLB Docs").tip("The .jlb language itself, for the bits of JLB in rows. Searchable").clicked() {
+            crate::jlb_docs::open(st);
+        }
+        if ui.button("GEX Docs").tip("Every engine command, explained with examples (F1)").clicked() {
             commands = true;
         }
         if ui.button("Convert to JLB…").tip("Turns this neoScript into a typed JLB script (it can't be turned back)").clicked() {

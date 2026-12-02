@@ -30,10 +30,13 @@ pub enum Pane {
     Profiler,
     Sprite,
     Commands,
+    FindAssets,
+    PictureSprite,
+    JlbDocs,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 9] = [Pane::GexSettings, Pane::ProjectSettings, Pane::Export, Pane::WorkTogether, Pane::Find, Pane::Timeline, Pane::Profiler, Pane::Sprite, Pane::Commands];
+    pub const ALL: [Pane; 12] = [Pane::GexSettings, Pane::ProjectSettings, Pane::Export, Pane::WorkTogether, Pane::Find, Pane::Timeline, Pane::Profiler, Pane::Sprite, Pane::Commands, Pane::FindAssets, Pane::PictureSprite, Pane::JlbDocs];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -45,7 +48,10 @@ impl Pane {
             Pane::Timeline => "Timeline",
             Pane::Profiler => "Profiler",
             Pane::Sprite => "Sprite",
-            Pane::Commands => "Commands",
+            Pane::Commands => "GEX Docs",
+            Pane::JlbDocs => "JLB Docs",
+            Pane::FindAssets => "Find assets online",
+            Pane::PictureSprite => "Sprite settings",
         }
     }
 
@@ -100,6 +106,9 @@ impl Pane {
             Pane::Profiler => Vec2::new(420.0, 260.0),
             Pane::Sprite => Vec2::new(720.0, 420.0),
             Pane::Commands => Vec2::new(720.0, 520.0),
+            Pane::FindAssets => Vec2::new(780.0, 560.0),
+            Pane::PictureSprite => Vec2::new(420.0, 520.0),
+            Pane::JlbDocs => Vec2::new(760.0, 540.0),
         }
     }
 }

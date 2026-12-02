@@ -570,8 +570,12 @@ impl EditorApp {
                     }
                 }
                 ui.separator();
-                if theme::menu_item(ui, "Commands", "F1").tip("Every engine command for scripts, explained, with examples; and the events.").clicked() {
+                if theme::menu_item(ui, "GEX Docs", "F1").tip("Every engine command for scripts, explained, with examples; and the events.").clicked() {
                     st.commands_open = true;
+                    ui.close();
+                }
+                if ui.button("JLB Docs").tip("The .jlb language reference: syntax, values, operators, control flow, functions, tables, errors and built-in commands.").clicked() {
+                    crate::jlb_docs::open(st);
                     ui.close();
                 }
                 if theme::menu_item(ui, "Find in files", "Ctrl+F").tip("Searches every script and blueprint in the project.").clicked() {

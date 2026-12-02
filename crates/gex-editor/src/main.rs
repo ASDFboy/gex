@@ -46,6 +46,7 @@ mod sfx_ui;
 mod online_ui;
 mod asset_store;
 mod pixel;
+mod jlb_docs;
 
 use std::path::PathBuf;
 

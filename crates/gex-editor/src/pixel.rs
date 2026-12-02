@@ -20,6 +20,12 @@ use crate::theme;
 pub const EXT: &str = ".pixel";
 const MAX_SIDE: u32 = 2048;
 
+/// Aseprite's own files, read into the Sprite editor.
+pub fn is_aseprite(res: &str) -> bool {
+    let r = res.to_lowercase();
+    r.ends_with(".aseprite") || r.ends_with(".ase")
+}
+
 pub fn is_pixel(res: &str) -> bool {
     res.ends_with(EXT)
 }
@@ -221,6 +227,38 @@ impl Doc {
             d.cels.push(vec![px]);
         }
         d
+    }
+
+    /// From an Aseprite file: its image layers (not groups), frames, tags and speed.
+    pub fn from_aseprite(bytes: &[u8]) -> Result<Doc, String> {
+        let a = asefile::AsepriteFile::read(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+        let (w, h) = (a.width() as u32, a.height() as u32);
+        if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+            return Err("odd size".into());
+        }
+        let ids: Vec<u32> = (0..a.num_layers()).filter(|i| matches!(a.layer(*i).layer_type(), asefile::LayerType::Image)).collect();
+        if ids.is_empty() || a.num_frames() == 0 {
+            return Err("no layers or frames".into());
+        }
+        let mut d = Doc::new(w, h);
+        d.layers = ids.iter().map(|i| {
+            let l = a.layer(*i);
+            Layer { name: l.name().to_string(), visible: l.is_visible(), opacity: l.opacity() }
+        }).collect();
+        d.cels = (0..a.num_frames()).map(|f| ids.iter().map(|l| a.frame(f).layer(*l).image().into_raw()).collect()).collect();
+        d.tags = (0..a.num_tags()).map(|t| {
+            let t = a.tag(t);
+            Tag { name: t.name().replace([' ', ';', '=', ','], "_"), from: t.from_frame() as usize, to: t.to_frame() as usize }
+        }).collect();
+        let ms: u32 = (0..a.num_frames()).map(|f| a.frame(f).duration()).sum::<u32>() / a.num_frames();
+        d.fps = if ms > 0 { (1000.0 / ms as f32).clamp(0.5, 60.0) } else { 8.0 };
+        if let Some(p) = a.palette() {
+            let colors: Vec<[u8; 4]> = (0..p.num_colors()).filter_map(|i| p.color(i)).map(|c| c.raw_rgba8()).filter(|c| c[3] > 0).take(256).collect();
+            if !colors.is_empty() {
+                d.palette = colors;
+            }
+        }
+        Ok(d)
     }
 
     /// The `animations` text a Sprite2D takes ("idle=0-3; run=4-9").
@@ -812,7 +850,35 @@ pub fn edit_picture(st: &mut EditorState, picture: &str) {
     let stem = picture.rsplit_once('.').map(|(s, _)| s).unwrap_or(picture);
     let res = format!("{}{}", stem, EXT);
     let exists = st.project.res_to_path(&res).is_some_and(|p| p.is_file());
-    if !exists {
+    // An Aseprite file changed since its .pixel was made (or last changed) is read again.
+    let newer = |a: &str, b: &str| {
+        let t = |r: &str| st.project.res_to_path(r).and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok());
+        matches!((t(a), t(b)), (Some(x), Some(y)) if x > y)
+    };
+    if is_aseprite(picture) && (!exists || newer(picture, &res)) {
+        let doc = st.project.res_to_path(picture).ok_or("not in the project".to_string()).and_then(|p| std::fs::read(p).map_err(|e| e.to_string())).and_then(|b| Doc::from_aseprite(&b));
+        match doc {
+            Ok(d) => {
+                let Some(p) = st.project.res_to_path(&res) else { return };
+                if let Err(e) = std::fs::write(&p, d.to_text()) {
+                    st.status = format!("couldn't make {}: {}", res, e);
+                    return;
+                }
+                if !exists {
+                    st.file_undo.push(crate::state::FileOp::Created(vec![res.clone()]));
+                }
+                // Open already: show the new one.
+                if let Some(s) = st.scripts.get_mut(&res) {
+                    s.text = d.to_text();
+                    s.saved = s.text.clone();
+                }
+            }
+            Err(e) => {
+                st.status = format!("couldn't read {}: {}", picture, e);
+                return;
+            }
+        }
+    } else if !exists {
         let img = match st.project.res_to_path(picture).ok_or("not in the project".to_string()).and_then(|p| image::open(&p).map_err(|e| e.to_string())) {
             Ok(i) => i.to_rgba8(),
             Err(e) => {
@@ -2017,6 +2083,18 @@ mod tests {
         use image::AnimationDecoder as _;
         let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).unwrap().into_frames().collect_frames().unwrap();
         assert_eq!(frames.len(), 2);
+    }
+
+    #[test]
+    fn aseprite_files_come_in() {
+        // A small file made to Aseprite's published format: 2×2, two layers, two frames, a tag.
+        let d = Doc::from_aseprite(include_bytes!("../testdata/tiny.aseprite")).unwrap();
+        assert_eq!((d.w, d.h, d.frames(), d.layers.len()), (2, 2, 2, 2));
+        assert_eq!(d.layers[1].opacity, 128);
+        assert_eq!(&d.cels[0][0][0..4], &[255, 0, 0, 255]);
+        assert_eq!(&d.cels[1][0][12..16], &[0, 0, 255, 255]);
+        assert_eq!(d.tags, vec![Tag { name: "walk".into(), from: 0, to: 1 }]);
+        assert_eq!(d.fps, 10.0);
     }
 
     #[test]

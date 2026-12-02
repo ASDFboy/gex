@@ -515,10 +515,7 @@ pub fn show(ctx: &egui::Context, st: &mut EditorState) {
         }
         s.take_messages(ctx, st);
         let mut open = true;
-        egui::Window::new("Free assets").open(&mut open).default_size([780.0, 560.0]).min_width(420.0).resizable(true).collapsible(false).show(ctx, |ui| {
-            ui.set_min_height(420.0);
-            s.ui(ui, st)
-        });
+        crate::docks::show(ctx, crate::docks::Pane::FindAssets, &mut open, |ui| s.ui(ui, st));
         s.open = open;
         s.start_thumbs(ctx);
     });

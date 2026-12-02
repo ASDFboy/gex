@@ -241,7 +241,6 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         s.checked_text = s.text.clone();
     }
     let mut save = false;
-    let mut toggle_vim = false;
     let mut f1_command: Option<String> = None;
     ui.horizontal(|ui| {
         if ui.add_enabled(s.dirty(), egui::Button::new("Save")).tip("Saves this script (Ctrl+S).").clicked() {
@@ -250,10 +249,10 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         if ui.selectable_label(s.find.is_some(), "Find").tip("Find and replace in this script (Ctrl+H)").clicked() {
             s.find = if s.find.is_some() { None } else { Some((String::new(), String::new())) };
         }
-        if ui.selectable_label(vim_on, "Vim").tip("Vim keys: Esc for normal mode, i to type").clicked() {
-            toggle_vim = true;
+        if ui.button("JLB Docs").tip("The .jlb language itself: syntax, values, operators, IF and loops, functions, tables, errors, built-in commands. Searchable").clicked() {
+            crate::jlb_docs::open(st);
         }
-        if ui.button("Commands").tip("Every engine command, explained with examples (F1; F1 on a command opens its page)").clicked() {
+        if ui.button("GEX Docs").tip("Every engine command, explained with examples (F1; F1 on a command opens its page)").clicked() {
             f1_command = Some(String::new());
         }
         if vim_on {
@@ -674,11 +673,6 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     condition_window(ui.ctx(), st);
     if save {
         st.save_script(res);
-    }
-    if toggle_vim {
-        st.vim_enabled = !st.vim_enabled;
-        let _ = std::fs::create_dir_all(crate::state::config_dir());
-        let _ = std::fs::write(crate::state::config_dir().join("vim"), if st.vim_enabled { "on" } else { "off" });
     }
     if ui.data(|d| d.get_temp::<bool>(egui::Id::new("vim wants command"))).unwrap_or(false) {
         ui.data_mut(|d| d.remove::<bool>(egui::Id::new("vim wants command")));

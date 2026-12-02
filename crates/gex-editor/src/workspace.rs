@@ -372,6 +372,7 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
         tool_windows(ui, l, st);
         crate::panels::asset_dialogs(ui, st);
         crate::asset_store::show(ui.ctx(), st);
+        crate::docks::show(ui.ctx(), crate::docks::Pane::JlbDocs, &mut st.jlb_docs_open, crate::jlb_docs::page);
         // The Command reference in a window of its own.
         if st.commands_floating {
             let mut open = true;

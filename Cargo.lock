@@ -183,6 +183,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ah-asefile"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc384aa77b7b8266e814a2afd47905a35de772c48f2fc6e8bcf0b505df5a8e40"
+dependencies = [
+ "bitflags 2.13.2",
+ "byteorder 1.5.0",
+ "flate2",
+ "image",
+ "log",
+ "nohash",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2361,6 +2375,7 @@ dependencies = [
 name = "gex-editor"
 version = "0.8.2"
 dependencies = [
+ "ah-asefile",
  "chacha20poly1305",
  "editpe",
  "eframe",
@@ -3777,6 +3792,12 @@ dependencies = [
  "cfg_aliases",
  "libc",
 ]
+
+[[package]]
+name = "nohash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0f889fb66f7acdf83442c35775764b51fed3c606ab9cee51500dbde2cf528ca"
 
 [[package]]
 name = "nohash-hasher"

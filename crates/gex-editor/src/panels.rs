@@ -1353,7 +1353,7 @@ fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &gex_assets::
                     ui.close();
                 }
             }
-            if !e.is_dir && gex_assets::image_load::is_image(&e.name) && ui.button("Edit in Sprite editor").tip("Draws on it pixel by pixel, with layers and frames: a .pixel file beside it keeps them, and saving writes the picture").clicked() {
+            if !e.is_dir && (gex_assets::image_load::is_image(&e.name) || crate::pixel::is_aseprite(&e.name)) && ui.button("Edit in Sprite editor").tip("Draws on it pixel by pixel, with layers and frames: a .pixel file beside it keeps them, and saving writes the picture (as a .png). Aseprite files come in with their layers, frames and tags").clicked() {
                 crate::pixel::edit_picture(st, &e.path);
                 ui.close();
             }
@@ -1709,12 +1709,9 @@ fn sprite_settings_window(ui: &mut egui::Ui, st: &mut EditorState) {
     let (mut save, mut remove) = (false, false);
     let tex = thumb(ui, st, &path);
     let size = tex.size();
-    egui::Window::new(format!("Sprite: {}", path.rsplit('/').next().unwrap_or("")))
-        .id(id.with("window"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .show(ui.ctx(), |ui| {
+    let ctx = ui.ctx().clone();
+    crate::docks::show(&ctx, crate::docks::Pane::PictureSprite, &mut open, |ui| {
+            ui.label(RichText::new(path.rsplit('/').next().unwrap_or("")).strong());
             egui::Grid::new("sprite settings grid").num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
                 ui.label("Frames across").tip("How many frames side by side in the picture.");
                 ui.add(egui::DragValue::new(&mut p.hframes).range(1..=256));

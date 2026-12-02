@@ -189,6 +189,8 @@ pub struct EditorState {
     pub commands_open: bool,
     /// The Command reference is in a window of its own (not a tab at the top).
     pub commands_floating: bool,
+    /// The JLB Docs window (or tab) is open.
+    pub jlb_docs_open: bool,
     pub commands_show: Option<String>,
     pub timeline: crate::timeline::TimelineState,
     /// Breakpoint conditions: (script, line) → expression.
@@ -288,6 +290,7 @@ impl EditorState {
             search: Default::default(),
             commands_open: false,
             commands_floating: false,
+            jlb_docs_open: false,
             commands_show: None,
             particle_clock: Instant::now(),
             vim_enabled: std::fs::read_to_string(config_dir().join("vim")).map(|s| s.trim() == "on").unwrap_or(false),
