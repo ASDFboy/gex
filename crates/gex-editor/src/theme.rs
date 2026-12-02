@@ -57,17 +57,20 @@ pub fn vgradient(rect: Rect, top: Color32, bottom: Color32) -> Shape {
 /// The backdrop behind the whole window: neutral dark gray at the top fading to black.
 pub fn backdrop(ctx: &egui::Context) {
     let r = ctx.content_rect();
-    ctx.layer_painter(egui::LayerId::background()).add({ let p = crate::themes::palette(); vgradient(r, p.backdrop_top.c(), p.backdrop_bottom.c()) });
+    let p = crate::themes::palette();
+    let base = vgradient(r, p.backdrop_top.c(), p.backdrop_bottom.c());
+    ctx.layer_painter(egui::LayerId::background()).add(crate::effects::paint(ctx, crate::effects::Kind::Backdrop, crate::effects::surf(r, 0.0, 0), base));
 }
 
 /// A header strip (menu bar, status bar, window titles): a slight shade and a hairline.
-pub fn header(rect: Rect, top_edge: bool) -> Shape {
+pub fn header(ctx: &egui::Context, rect: Rect, top_edge: bool) -> Shape {
     let y = if top_edge { rect.top() + 0.5 } else { rect.bottom() - 0.5 };
     let p = crate::themes::palette();
-    Shape::Vec(vec![
+    let base = Shape::Vec(vec![
         vgradient(rect, p.header_top.c(), p.header_bottom.c()),
         Shape::line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(edge_width(), p.header_line.c())),
-    ])
+    ]);
+    crate::effects::paint(ctx, crate::effects::Kind::Bar, crate::effects::surf(rect, 0.0, 0), base)
 }
 
 /// A primary button (Play, Stop, Create, Open): the one place color fills a control.
@@ -83,7 +86,9 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Re
             c = mix(color, Color32::WHITE, 0.12);
         }
         let p = ui.painter();
-        p.add(vgradient(rect, mix(c, Color32::WHITE, 0.08), mix(c, Color32::BLACK, 0.22)));
+        let base = vgradient(rect, mix(c, Color32::WHITE, 0.08), mix(c, Color32::BLACK, 0.22));
+        let fl = crate::effects::flags(resp.hovered(), resp.is_pointer_button_down_on(), false);
+        p.add(crate::effects::paint(ui.ctx(), crate::effects::Kind::Primary, crate::effects::surf(rect, crate::themes::current().form.button_radius, fl), base));
         let lum = 0.299 * color.r() as f32 + 0.587 * color.g() as f32 + 0.114 * color.b() as f32;
         p.galley_with_override_text_color(rect.center() - galley.size() / 2.0, galley, if lum > 150.0 { Color32::from_rgb(0x10, 0x10, 0x10) } else { Color32::WHITE });
     }
@@ -347,6 +352,16 @@ pub fn tab(ui: &mut egui::Ui, label: &str, active: bool, closeable: bool, dirty:
             }
         }
     }
+    if crate::effects::look(crate::effects::Kind::Tab).is_some() {
+        let body = Shape::Vec(std::mem::take(&mut shapes));
+        let br = Rect::from_min_max(Pos2::new(rect.left(), top), Pos2::new(rect.right(), bottom));
+        let rad = match form.tab_style {
+            crate::themes::TabStyle::Rounded => form.tab_radius,
+            crate::themes::TabStyle::Pill => br.height() / 2.0,
+            _ => 0.0,
+        };
+        shapes.push(crate::effects::paint(ui.ctx(), crate::effects::Kind::Tab, crate::effects::surf(br, rad, crate::effects::flags(r.hovered(), r.is_pointer_button_down_on(), active)), body));
+    }
     shapes.push(Shape::galley(Pos2::new(rect.left() + 12.0, (top + bottom) / 2.0 - galley.size().y / 2.0), galley, if active { text() } else { text_dim() }));
     let x = Rect::from_center_size(Pos2::new(rect.right() - 16.0, rect.center().y + 1.0), egui::vec2(16.0, 16.0));
     let over_x = closeable && ui.rect_contains_pointer(x);
@@ -384,7 +399,8 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, off_label: &str, on_label: &str,
     let pal = crate::themes::palette();
     let rad = crate::themes::current().form.switch_radius;
     let track = if r.hovered() && enabled { pal.switch_track_hover.c() } else { pal.switch_track.c() };
-    p.rect(rect, rad, track.gamma_multiply(dim), Stroke::new(edge_width(), pal.switch_edge.c()), egui::StrokeKind::Inside);
+    let base = Shape::Rect(egui::epaint::RectShape::new(rect, rad, track.gamma_multiply(dim), Stroke::new(edge_width(), pal.switch_edge.c()), egui::StrokeKind::Inside));
+    p.add(crate::effects::paint(ui.ctx(), crate::effects::Kind::Switch, crate::effects::surf(rect, rad, crate::effects::flags(r.hovered(), r.is_pointer_button_down_on(), *on)), base));
     let knob = Rect::from_min_size(Pos2::new(rect.left() + 2.0 + t * (rect.width() - 16.0), rect.top() + 2.0), egui::vec2(12.0, 12.0));
     p.rect_filled(knob, (rad - 2.0).max(0.0), mix(text_dim(), accent(), t).gamma_multiply(dim));
     let label = ui.add(egui::Label::new(egui::RichText::new(if *on { on_label } else { off_label }).strong().color(if enabled { text() } else { text_dim() })).sense(if enabled { egui::Sense::click() } else { egui::Sense::hover() }));

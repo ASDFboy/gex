@@ -213,7 +213,7 @@ impl Launcher {
                     });
                     ui.add_space(6.0);
                     if entries.is_empty() && remote.is_empty() {
-                        egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(18.0).show(ui, |ui| {
+                        egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(18.0).surface(egui::epaint::surface::PANEL).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label("No projects yet.");
                             ui.label(RichText::new(if gh.account.is_some() { "Make one on the right. Projects you keep on GitHub show up here on every computer." } else { "Make one on the right. Signed in to GitHub (Settings), projects you keep there show up here on every computer." }).color(theme::text_dim()));
@@ -323,7 +323,7 @@ impl Launcher {
                     ui.set_width(side);
                     theme::title(ui, "New project");
                     ui.add_space(6.0);
-                    egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(14.0).show(ui, |ui| {
+                    egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(14.0).surface(egui::epaint::surface::PANEL).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(RichText::new("Name").small().color(theme::text_dim()));
                         let r = ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(f32::INFINITY));

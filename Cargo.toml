@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-exclude = ["third_party/jlb"]
+exclude = ["third_party/jlb", "third_party/egui", "third_party/epaint", "third_party/egui-wgpu"]
 
 [workspace.package]
-version = "0.7.7"
+version = "0.7.8"
 edition = "2021"
 authors = ["ASDFboy"]
 
@@ -45,3 +45,11 @@ debug = false
 opt-level = 3
 lto = "thin"
 strip = true
+
+# GEX's own copies of egui's drawing parts, for themes: surfaces say what they are (a button,
+# a window...) so a theme can draw them its own way, and egui-wgpu can draw what's behind a
+# surface blurred (only the editor uses these; games look the same).
+[patch.crates-io]
+egui = { path = "third_party/egui" }
+epaint = { path = "third_party/epaint" }
+egui-wgpu = { path = "third_party/egui-wgpu" }

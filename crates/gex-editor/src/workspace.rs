@@ -243,9 +243,10 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
         }
     }
     l.was_playing = playing;
-    let glass = egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(6.0);
+    let glass = egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(6.0).surface(egui::epaint::surface::PANEL);
+    let layout = crate::themes::current().layout.clone();
     if l.show_assets {
-        egui::Panel::right("ws assets").resizable(true).default_size(300.0).size_range(180.0..=700.0).frame(glass).show(ui, |ui| {
+        let assets = |ui: &mut egui::Ui, st: &mut EditorState| {
             // In a child that can't widen the panel (the asset grid fills whatever width it gets).
             let r = ui.available_rect_before_wrap();
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("ws assets inner"));
@@ -253,7 +254,19 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
             theme::title(&mut inner, "Assets");
             panels::assets(&mut inner, st);
             ui.allocate_rect(r, Sense::hover());
-        });
+        };
+        use crate::themes::Place;
+        match layout.assets {
+            Place::Right => {
+                egui::Panel::right("ws assets").resizable(true).default_size(layout.assets_width).size_range(180.0..=700.0).frame(glass).show(ui, |ui| assets(ui, st));
+            }
+            Place::Left => {
+                egui::Panel::left("ws assets left").resizable(true).default_size(layout.assets_width).size_range(180.0..=700.0).frame(glass).show(ui, |ui| assets(ui, st));
+            }
+            Place::Floating => {
+                floating(ui.ctx(), "Assets", layout.assets_width, glass, |ui| assets(ui, st));
+            }
+        }
     }
     // The console shows itself when there's something in it (or the game is paused at a breakpoint).
     let paused = st.playing.as_ref().is_some_and(|p| p.handle.paused.is_some());
@@ -261,7 +274,8 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
     let printed = st.logs.iter().any(|x| x.kind != gex_script::LogKind::Info);
     if l.show_console && (printed || paused) {
         if l.console_min && !paused {
-            egui::Panel::bottom("ws console bar").resizable(false).exact_size(30.0).frame(glass).show(ui, |ui| {
+            let panel = if layout.console_top { egui::Panel::top("ws console bar") } else { egui::Panel::bottom("ws console bar") };
+            panel.resizable(false).exact_size(30.0).frame(glass).show(ui, |ui| {
                 let r = ui.interact(ui.max_rect(), ui.id().with("open"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 ui.horizontal(|ui| {
                     theme::title(ui, "Console");
@@ -275,7 +289,8 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
                 }
             });
         } else {
-            let shown = egui::Panel::bottom("ws console").resizable(true).default_size(130.0).frame(glass).show(ui, |ui| {
+            let panel = if layout.console_top { egui::Panel::top("ws console") } else { egui::Panel::bottom("ws console") };
+            let shown = panel.resizable(true).default_size(130.0).frame(glass).show(ui, |ui| {
                 theme::title(ui, "Console");
                 panels::console(ui, st);
             });
@@ -566,7 +581,7 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
 /// No blueprint is open: says how to get one. Gives the area back (windows float over it).
 fn nothing_open(ui: &mut egui::Ui, st: &mut EditorState) -> egui::Rect {
     let rect = ui.available_rect_before_wrap();
-    ui.painter().add(theme::vgradient(rect, crate::themes::palette().start_top.c(), crate::themes::palette().start_bottom.c()));
+    ui.painter().add(crate::effects::paint(ui.ctx(), crate::effects::Kind::Start, crate::effects::surf(rect, 0.0, 0), theme::vgradient(rect, crate::themes::palette().start_top.c(), crate::themes::palette().start_bottom.c())));
     let has_any = st.project.res_to_path(&st.project.config.main_blueprint).is_some_and(|p| p.is_file());
     let r = egui::Rect::from_center_size(rect.center(), Vec2::new(380.0, 80.0));
     let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::top_down(egui::Align::Center)));
@@ -595,12 +610,13 @@ fn blueprint_tab(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, res: &
         st.open_blueprint(res);
         l.last_blueprint = st.blueprint_res.clone();
     }
-    let glass = egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(6.0);
-    let side = egui::Panel::left("blueprint tab side").resizable(true).default_size(290.0).frame(glass).show(ui, |ui| {
+    let glass = egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(6.0).surface(egui::epaint::surface::PANEL);
+    let layout = crate::themes::current().layout.clone();
+    let side_ui = |ui: &mut egui::Ui, st: &mut EditorState| {
         // (Kept from covering the object list when the column gets shorter, as when the
         // console opens.)
         let room = ui.available_height();
-        egui::Panel::bottom("blueprint tab inspector").resizable(true).default_size(room * 0.5).size_range(80.0..=(room - 90.0).max(80.0)).frame(egui::Frame::NONE.inner_margin(egui::Margin { top: 6, ..Default::default() })).show(ui, |ui| {
+        (if layout.properties_above { egui::Panel::top("blueprint tab inspector") } else { egui::Panel::bottom("blueprint tab inspector") }).resizable(true).default_size(room * 0.5).size_range(80.0..=(room - 90.0).max(80.0)).frame(egui::Frame::NONE.inner_margin(if layout.properties_above { egui::Margin { bottom: 6, ..Default::default() } } else { egui::Margin { top: 6, ..Default::default() } })).show(ui, |ui| {
             let id = egui::Id::new("blueprint tab side events");
             let mut page: usize = ui.data(|d| d.get_temp(id).unwrap_or(0));
             theme::tab_row(ui, &["Properties", "Events"], &mut page);
@@ -614,10 +630,32 @@ fn blueprint_tab(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, res: &
         });
         theme::title(ui, "Blueprint");
         panels::hierarchy(ui, st);
-    });
+        };
+    use crate::themes::Place;
+    let side_rect = match layout.blueprint {
+        Place::Left => egui::Panel::left("blueprint tab side").resizable(true).default_size(layout.blueprint_width).frame(glass).show(ui, |ui| side_ui(ui, st)).response.rect,
+        Place::Right => egui::Panel::right("blueprint tab side right").resizable(true).default_size(layout.blueprint_width).frame(glass).show(ui, |ui| side_ui(ui, st)).response.rect,
+        Place::Floating => floating(ui.ctx(), "Blueprint", layout.blueprint_width, glass, |ui| side_ui(ui, st)).unwrap_or(egui::Rect::from_min_size(ui.max_rect().left_bottom(), Vec2::new(layout.blueprint_width, 0.0))),
+    };
     // Messages (bottom left) take the width of this column.
-    crate::app::status_column(ui.ctx(), side.response.rect);
-    egui::CentralPanel::default().frame(glass).show(ui, |ui| viewport::viewport(ui, st, rs, viewport_tex)).response.rect
+    crate::app::status_column(ui.ctx(), side_rect);
+    // (Not a themed panel: the view covers it.)
+    egui::CentralPanel::default().frame(glass.surface(0)).show(ui, |ui| viewport::viewport(ui, st, rs, viewport_tex)).response.rect
+}
+
+/// A panel the theme puts in a window of its own (moved and sized freely). Gives its area.
+fn floating(ctx: &egui::Context, title: &str, width: f32, frame: egui::Frame, add: impl FnOnce(&mut egui::Ui)) -> Option<egui::Rect> {
+    let frame = frame.fill(crate::themes::palette().window.c()).surface(egui::epaint::surface::WINDOW).shadow(ctx.global_style().visuals.window_shadow);
+    egui::Window::new(title)
+        .id(egui::Id::new(("gex floating panel", title)))
+        .frame(frame)
+        .default_width(width)
+        .default_height(520.0)
+        .default_pos(ctx.content_rect().left_top() + Vec2::new(24.0, 90.0))
+        .resizable(true)
+        .collapsible(true)
+        .show(ctx, |ui| add(ui))
+        .map(|r| r.response.rect)
 }
 
 /// The Timeline, the Profiler and the Sprite panel: windows (see docks.rs).
@@ -698,7 +736,7 @@ fn script_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, tab: 
         if let Some(f) = wanted {
             showing = f.clone();
         }
-        let frame = egui::Frame::new().fill(crate::themes::palette().window.c()).stroke(Stroke::new(theme::edge_width(), theme::gray())).inner_margin(6.0);
+        let frame = egui::Frame::new().fill(crate::themes::palette().window.c()).stroke(Stroke::new(theme::edge_width(), theme::gray())).inner_margin(6.0).surface(egui::epaint::surface::WINDOW);
         // A new window is as big as its script needs (within the view), and opens beside
         // its object.
         let text = st.scripts.get(&showing).map(|s| s.text.as_str()).unwrap_or("");

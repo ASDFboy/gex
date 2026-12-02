@@ -26,6 +26,8 @@ serde_json.workspace = true
 gilrs.workspace = true
 editpe = "0.2"
 image.workspace = true
+# Theme shaders: checked before the graphics card sees them, for clear messages.
+naga = { version = "30", features = ["wgsl-in"] }
 log = "0.4"
 trash = "5"
 # Working together: traffic is encrypted with a key from the invite code (pure Rust).

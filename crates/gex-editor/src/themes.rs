@@ -370,6 +370,42 @@ impl Default for Fonts {
     }
 }
 
+/// Where a panel goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Place {
+    #[default]
+    Left,
+    Right,
+    /// A window of its own, anywhere.
+    Floating,
+}
+
+/// Where panels and bars go.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layout {
+    /// The blueprint's objects and their properties.
+    pub blueprint: Place,
+    pub blueprint_width: f32,
+    pub assets: Place,
+    pub assets_width: f32,
+    /// Properties and Events above the object list instead of below.
+    pub properties_above: bool,
+    /// The console along the top of the view instead of the bottom.
+    pub console_top: bool,
+    /// The menu bar at the bottom of the window.
+    pub bar_bottom: bool,
+    /// Play, Stop and Build at the right of the bar instead of after the menus.
+    pub play_right: bool,
+    pub show_project_name: bool,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout { blueprint: Place::Left, blueprint_width: 290.0, assets: Place::Right, assets_width: 300.0, properties_above: false, console_top: false, bar_bottom: false, play_right: false, show_project_name: true }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Theme {
@@ -381,6 +417,10 @@ pub struct Theme {
     pub code: CodeLook,
     pub form: Form,
     pub fonts: Fonts,
+    /// How surfaces are drawn: effects, by kind of surface.
+    pub surfaces: crate::effects::Surfaces,
+    /// Where panels and bars go.
+    pub layout: Layout,
     /// Files the theme uses (fonts, pictures...), carried inside an exported theme: name ->
     /// base64. On this computer they're kept in the theme's own folder instead.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -389,7 +429,7 @@ pub struct Theme {
 
 impl Default for Theme {
     fn default() -> Self {
-        Theme { name: "GEX Dark".into(), author: "GEX".into(), light: false, files: Default::default(), colors: Palette::default(), code: CodeLook::default(), form: Form::default(), fonts: Fonts::default() }
+        Theme { name: "GEX Dark".into(), author: "GEX".into(), light: false, files: Default::default(), surfaces: Default::default(), layout: Layout::default(), colors: Palette::default(), code: CodeLook::default(), form: Form::default(), fonts: Fonts::default() }
     }
 }
 
@@ -602,7 +642,235 @@ pub fn presets() -> Vec<Theme> {
         mk("GEX Light", true, light, rounded.clone()),
         mk("Midnight", false, midnight, rounded),
         mk("High contrast", false, contrast, Form { edge_width: 1.5, ..Form::default() }),
+        frutiger_aero(&base),
+        skeuomorphic(&base),
+        metallic(&base),
+        glass(&base),
     ]
+}
+
+use crate::effects::{Effect, Fx, Kind, Look, When};
+
+fn fx(fx: Fx) -> Effect {
+    Effect { fx, ..Default::default() }
+}
+
+fn when(w: When, fx: Fx) -> Effect {
+    Effect { fx, when: w, ..Default::default() }
+}
+
+fn look(effects: Vec<Effect>) -> Look {
+    Look { effects, ..Default::default() }
+}
+
+fn grad(angle: f32, stops: &[(f32, Col)]) -> Fx {
+    Fx::Gradient { angle, stops: stops.to_vec() }
+}
+
+fn wa(a: u8) -> Col {
+    Col::rgba(255, 255, 255, a)
+}
+
+fn ba(a: u8) -> Col {
+    Col::rgba(0, 0, 0, a)
+}
+
+/// Sky, bubbles, glossy glass.
+fn frutiger_aero(base: &Theme) -> Theme {
+    let mut p = Palette::from_three(Col::rgb(0xd6, 0xee, 0xfb), Col::rgb(0x0b, 0x2b, 0x4a), Col::rgb(0x12, 0x8f, 0xe0));
+    p.backdrop_top = Col::rgb(0x6c, 0xc8, 0xf5);
+    p.backdrop_bottom = Col::rgb(0xd9, 0xf6, 0xe4);
+    p.start_top = Col::rgb(0x8a, 0xd4, 0xf7);
+    p.start_bottom = Col::rgb(0xe8, 0xfa, 0xef);
+    p.panel = Col::rgba(0xff, 0xff, 0xff, 150);
+    p.window = Col::rgba(0xf4, 0xfb, 0xff, 215);
+    p.edge = wa(170);
+    p.window_edge = wa(210);
+    p.header_top = Col::rgb(0xfb, 0xfe, 0xff);
+    p.header_bottom = Col::rgb(0xc5, 0xe6, 0xf8);
+    p.header_line = Col::rgba(0x3c, 0x8d, 0xc4, 120);
+    p.button = Col::rgba(0xe9, 0xf6, 0xff, 230);
+    p.button_weak = Col::rgba(0xe1, 0xf2, 0xfe, 230);
+    p.button_edge = Col::rgba(0x5b, 0xa4, 0xd6, 170);
+    p.button_hover = Col::rgba(0xd2, 0xee, 0xff, 240);
+    p.button_hover_weak = Col::rgba(0xcd, 0xec, 0xff, 240);
+    p.button_hover_edge = Col::rgba(0x1d, 0x8b, 0xdc, 230);
+    p.button_down = Col::rgb(0x7f, 0xc6, 0xf2);
+    p.field = Col::rgba(0xff, 0xff, 0xff, 235);
+    p.tab = Col::rgba(0xd9, 0xef, 0xfc, 220);
+    p.tab_hover = Col::rgba(0xe9, 0xf7, 0xff, 240);
+    p.tab_active = Col::rgba(0xff, 0xff, 0xff, 235);
+    p.tab_edge = Col::rgba(0x6b, 0xae, 0xda, 200);
+    p.green = Col::rgb(0x2e, 0x9e, 0x3a);
+    p.good = p.green;
+    p.yellow = Col::rgb(0x9a, 0x7a, 0x00);
+    p.play = Col::rgb(0x3c, 0xb8, 0x4a);
+    p.build = Col::rgb(0xf2, 0xb5, 0x1e);
+    p.selection = Col::rgba(0x52, 0xb2, 0xf2, 110);
+    let form = Form { button_radius: 6.0, window_radius: 10.0, menu_radius: 8.0, tab_style: TabStyle::Rounded, tab_radius: 8.0, switch_radius: 8.0, shadow_blur: 22.0, shadow_offset: [0.0, 6.0], shadow_spread: 0.0, ..Form::default() };
+    let gloss = |a: u8| Fx::Gloss { color: wa(a), height: 0.5, curve: 0.12 };
+    let mut surfaces = crate::effects::Surfaces::new();
+    surfaces.insert(Kind::Backdrop, look(vec![
+        fx(Fx::Radial { center: [0.2, 0.0], size: 0.9, stops: vec![(0.0, wa(150)), (1.0, wa(0))] }),
+        fx(Fx::Waves { color: Col::rgba(0x7d, 0xe0, 0x9b, 60), count: 3, height: 0.3, length: 1.4 }),
+        fx(Fx::Bubbles { color: Col::rgba(0xe6, 0xf8, 0xff, 110), count: 18, size: 70.0, seed: 3 }),
+    ]));
+    surfaces.insert(Kind::Start, look(vec![fx(Fx::Bubbles { color: Col::rgba(0xff, 0xff, 0xff, 120), count: 9, size: 60.0, seed: 8 })]));
+    surfaces.insert(Kind::Panel, look(vec![fx(Fx::Blur { radius: 14.0, tint: wa(40), saturation: 1.3 }), fx(gloss(70)), fx(Fx::Outline { color: wa(200), width: 1.0, inset: 1.0 })]));
+    surfaces.insert(Kind::Window, look(vec![fx(Fx::Blur { radius: 16.0, tint: wa(60), saturation: 1.3 }), fx(gloss(80)), fx(Fx::Outline { color: wa(220), width: 1.0, inset: 1.0 })]));
+    surfaces.insert(Kind::Menu, look(vec![fx(Fx::Blur { radius: 12.0, tint: wa(80), saturation: 1.2 }), fx(gloss(60))]));
+    surfaces.insert(Kind::Bar, look(vec![fx(gloss(150))]));
+    let button = vec![
+        fx(grad(90.0, &[(0.0, wa(120)), (0.5, wa(20)), (0.51, Col::rgba(0x9e, 0xd6, 0xf7, 60)), (1.0, Col::rgba(0x6f, 0xc1, 0xf2, 90))])),
+        fx(Fx::Gloss { color: wa(150), height: 0.48, curve: 0.0 }),
+        when(When::Hovered, Fx::Glow { color: Col::rgba(0x4f, 0xc3, 0xff, 140), size: 8.0 }),
+        when(When::Pressed, Fx::InnerShadow { color: Col::rgba(0x0b, 0x4b, 0x7a, 110), size: 4.0, offset: [0.0, 1.0] }),
+        fx(Fx::Outline { color: wa(170), width: 1.0, inset: 1.0 }),
+    ];
+    surfaces.insert(Kind::Button, look(button.clone()));
+    surfaces.insert(Kind::Primary, look(vec![fx(gloss(160)), when(When::Hovered, Fx::Glow { color: wa(160), size: 8.0 }), fx(Fx::Outline { color: wa(120), width: 1.0, inset: 1.0 })]));
+    surfaces.insert(Kind::Tab, look(vec![fx(gloss(130)), when(When::On, Fx::Glow { color: Col::rgba(0x7f, 0xd0, 0xff, 90), size: 6.0 })]));
+    surfaces.insert(Kind::Field, look(vec![fx(Fx::InnerShadow { color: Col::rgba(0x2a, 0x6d, 0xa0, 70), size: 3.0, offset: [0.0, 1.0] }), when(When::Focused, Fx::Glow { color: Col::rgba(0x4f, 0xc3, 0xff, 120), size: 6.0 })]));
+    surfaces.insert(Kind::Check, look(vec![fx(gloss(140))]));
+    surfaces.insert(Kind::Switch, look(vec![fx(gloss(140))]));
+    surfaces.insert(Kind::Scroll, look(vec![fx(gloss(120))]));
+    let code = CodeLook { keyword: ink(Col::rgb(0x0b, 0x5c, 0xc4)), builtin: ink(Col::rgb(0x00, 0x7f, 0x9e)), engine: ink(Col::rgb(0x2e, 0x8b, 0x22)), event: ink(Col::rgb(0xc4, 0x5c, 0x00)), string: ink(Col::rgb(0xa3, 0x15, 0x15)), number: ink(Col::rgb(0x82, 0x3c, 0xc4)), comment: Ink { italic: true, ..ink(Col::rgb(0x5f, 0x8a, 0x9e)) }, plain: ink(p.text), punctuation: ink(Col::rgb(0x45, 0x6a, 0x88)), line_numbers: Col::rgb(0x6f, 0x9b, 0xbf), background: Col::rgba(0xff, 0xff, 0xff, 150), current_line: Col::rgba(0x8f, 0xd3, 0xff, 50), cursor: Col::rgb(0x0b, 0x5c, 0xc4), selection: Col::rgba(0x52, 0xb2, 0xf2, 90), row: Col::rgba(0xff, 0xff, 0xff, 170), sub_row: Col::rgba(0xf0, 0xf9, 0xff, 170), row_edge: Col::rgba(0x8b, 0xc4, 0xe8, 200), row_radius: 6.0, ..base.code.clone() };
+    Theme { name: "Frutiger Aero".into(), author: "GEX".into(), light: true, colors: p, code, form, surfaces, ..base.clone() }
+}
+
+/// Leather, linen, stitches and raised buttons.
+fn skeuomorphic(base: &Theme) -> Theme {
+    let mut p = Palette::from_three(Col::rgb(0x2b, 0x1d, 0x14), Col::rgb(0x3a, 0x2a, 0x1c), Col::rgb(0x2f, 0x6e, 0xb5));
+    p.backdrop_top = Col::rgb(0x4a, 0x31, 0x20);
+    p.backdrop_bottom = Col::rgb(0x24, 0x17, 0x0e);
+    p.start_top = Col::rgb(0x5a, 0x3d, 0x28);
+    p.start_bottom = Col::rgb(0x2e, 0x1e, 0x13);
+    p.panel = Col::rgb(0xe9, 0xe1, 0xcf);
+    p.window = Col::rgb(0xef, 0xe8, 0xd8);
+    p.edge = Col::rgba(0x5b, 0x41, 0x2a, 180);
+    p.window_edge = Col::rgba(0x3d, 0x2a, 0x1a, 230);
+    p.text_dim = Col::rgb(0x7a, 0x66, 0x52);
+    // Tan leather, so the bar's dark text reads.
+    p.header_top = Col::rgb(0xd6, 0xb8, 0x8c);
+    p.header_bottom = Col::rgb(0xb0, 0x8b, 0x5e);
+    p.header_line = Col::rgba(0x3d, 0x2a, 0x1a, 200);
+    p.button = Col::rgb(0xf6, 0xf1, 0xe6);
+    p.button_weak = Col::rgb(0xf3, 0xed, 0xdf);
+    p.button_edge = Col::rgba(0x6b, 0x52, 0x3a, 200);
+    p.button_hover = Col::rgb(0xfb, 0xf7, 0xee);
+    p.button_hover_weak = Col::rgb(0xfa, 0xf6, 0xec);
+    p.button_hover_edge = Col::rgba(0x2f, 0x6e, 0xb5, 220);
+    p.button_down = Col::rgb(0xd8, 0xce, 0xb9);
+    p.button_open = Col::rgb(0xe2, 0xd8, 0xc3);
+    p.field = Col::rgb(0xff, 0xfd, 0xf6);
+    p.faint = Col::rgba(0x5b, 0x41, 0x2a, 14);
+    p.selection = Col::rgba(0x2f, 0x6e, 0xb5, 90);
+    p.tab = Col::rgb(0xcf, 0xc4, 0xad);
+    p.tab_hover = Col::rgb(0xdc, 0xd2, 0xbd);
+    p.tab_active = Col::rgb(0xe9, 0xe1, 0xcf);
+    p.tab_edge = Col::rgb(0x8b, 0x70, 0x52);
+    p.switch_track = Col::rgb(0xcf, 0xc4, 0xad);
+    p.switch_track_hover = Col::rgb(0xdc, 0xd2, 0xbd);
+    p.switch_edge = Col::rgb(0x8b, 0x70, 0x52);
+    p.green = Col::rgb(0x3d, 0x8a, 0x2e);
+    p.good = p.green;
+    p.yellow = Col::rgb(0x9a, 0x70, 0x00);
+    p.view_top = Col::rgb(0x55, 0x55, 0x5a);
+    p.view_bottom = Col::rgb(0x2c, 0x2c, 0x30);
+    let form = Form { button_radius: 5.0, window_radius: 6.0, menu_radius: 5.0, tab_style: TabStyle::Rounded, tab_radius: 6.0, switch_radius: 8.0, shadow_blur: 16.0, shadow_offset: [0.0, 5.0], button_padding: [8.0, 4.0], ..Form::default() };
+    let stitch = |c: Col| Fx::Outline { color: c, width: 1.0, inset: 4.0 };
+    let mut surfaces = crate::effects::Surfaces::new();
+    surfaces.insert(Kind::Backdrop, look(vec![fx(Fx::Noise { amount: 0.1, scale: 1.0 }), fx(Fx::Radial { center: [0.5, 0.35], size: 1.1, stops: vec![(0.0, wa(18)), (1.0, ba(60))] })]));
+    surfaces.insert(Kind::Start, look(vec![fx(Fx::Noise { amount: 0.08, scale: 1.0 })]));
+    surfaces.insert(Kind::Panel, look(vec![fx(Fx::Shadow { color: ba(140), blur: 10.0, offset: [0.0, 3.0], spread: 0.0 }), fx(Fx::Noise { amount: 0.05, scale: 1.0 }), fx(Fx::Stripes { color: Col::rgba(0x8b, 0x70, 0x52, 10), angle: 45.0, width: 1.0, gap: 3.0 }), fx(Fx::Bevel { light: wa(140), dark: ba(60), width: 2.0 }), fx(stitch(Col::rgba(0x8b, 0x70, 0x52, 110)))]));
+    surfaces.insert(Kind::Window, look(vec![fx(Fx::Noise { amount: 0.04, scale: 1.0 }), fx(Fx::Bevel { light: wa(160), dark: ba(50), width: 2.0 })]));
+    surfaces.insert(Kind::Menu, look(vec![fx(Fx::Bevel { light: wa(140), dark: ba(40), width: 1.5 })]));
+    surfaces.insert(Kind::Bar, look(vec![fx(Fx::Noise { amount: 0.12, scale: 1.0 }), fx(stitch(Col::rgba(0x6b, 0x4a, 0x2a, 110))), fx(Fx::Gloss { color: wa(40), height: 0.5, curve: 0.0 })]));
+    surfaces.insert(Kind::Button, look(vec![
+        fx(Fx::Shadow { color: ba(90), blur: 3.0, offset: [0.0, 1.5], spread: 0.0 }),
+        fx(grad(90.0, &[(0.0, wa(110)), (1.0, ba(30))])),
+        fx(Fx::Bevel { light: wa(200), dark: ba(40), width: 1.5 }),
+        when(When::Pressed, Fx::InnerShadow { color: ba(120), size: 5.0, offset: [0.0, 2.0] }),
+    ]));
+    surfaces.insert(Kind::Primary, look(vec![fx(Fx::Shadow { color: ba(120), blur: 4.0, offset: [0.0, 2.0], spread: 0.0 }), fx(Fx::Bevel { light: wa(120), dark: ba(70), width: 1.5 }), when(When::Pressed, Fx::InnerShadow { color: ba(140), size: 5.0, offset: [0.0, 2.0] })]));
+    surfaces.insert(Kind::Field, look(vec![fx(Fx::InnerShadow { color: ba(90), size: 4.0, offset: [0.0, 1.5] })]));
+    surfaces.insert(Kind::Check, look(vec![fx(Fx::InnerShadow { color: ba(90), size: 3.0, offset: [0.0, 1.0] })]));
+    surfaces.insert(Kind::Switch, look(vec![fx(Fx::InnerShadow { color: ba(110), size: 4.0, offset: [0.0, 1.5] })]));
+    surfaces.insert(Kind::Tab, look(vec![fx(Fx::Noise { amount: 0.05, scale: 1.0 }), fx(Fx::Bevel { light: wa(150), dark: ba(30), width: 1.5 })]));
+    let code = CodeLook { keyword: ink(Col::rgb(0x9c, 0x2c, 0x5a)), builtin: ink(Col::rgb(0x1f, 0x6a, 0x8a)), engine: ink(Col::rgb(0x3d, 0x7a, 0x22)), event: ink(Col::rgb(0xb0, 0x5a, 0x00)), string: ink(Col::rgb(0x8a, 0x5a, 0x10)), number: ink(Col::rgb(0x6a, 0x3c, 0xa0)), comment: Ink { italic: true, ..ink(Col::rgb(0x8a, 0x78, 0x60)) }, plain: ink(p.text), punctuation: ink(Col::rgb(0x6b, 0x55, 0x40)), line_numbers: Col::rgb(0xa0, 0x8c, 0x70), background: Col::rgb(0xfb, 0xf6, 0xe8), gutter: Col::rgb(0xec, 0xe3, 0xcd), current_line: Col::rgba(0xe6, 0xd5, 0xa8, 90), cursor: Col::rgb(0x3a, 0x2a, 0x1c), selection: Col::rgba(0x2f, 0x6e, 0xb5, 70), row: Col::rgb(0xf7, 0xf1, 0xe2), sub_row: Col::rgb(0xef, 0xe7, 0xd4), row_edge: Col::rgb(0xbf, 0xa9, 0x88), row_radius: 5.0, ..base.code.clone() };
+    Theme { name: "Skeuomorphic".into(), author: "GEX".into(), light: true, colors: p, code, form, surfaces, ..base.clone() }
+}
+
+/// Brushed aluminium and chrome.
+fn metallic(base: &Theme) -> Theme {
+    let mut p = Palette::from_three(Col::rgb(0x2a, 0x2d, 0x31), Col::rgb(0x16, 0x19, 0x1d), Col::rgb(0x1f, 0x7a, 0xd1));
+    p.backdrop_top = Col::rgb(0x5c, 0x62, 0x6a);
+    p.backdrop_bottom = Col::rgb(0x23, 0x26, 0x2a);
+    p.start_top = Col::rgb(0x6a, 0x70, 0x78);
+    p.start_bottom = Col::rgb(0x34, 0x38, 0x3d);
+    p.panel = Col::rgb(0xc9, 0xcd, 0xd2);
+    p.window = Col::rgb(0xd4, 0xd8, 0xdc);
+    p.edge = Col::rgba(0x30, 0x34, 0x3a, 200);
+    p.window_edge = Col::rgba(0x20, 0x24, 0x28, 230);
+    p.text_dim = Col::rgb(0x4e, 0x55, 0x5e);
+    p.header_top = Col::rgb(0xe6, 0xe9, 0xec);
+    p.header_bottom = Col::rgb(0x9a, 0xa0, 0xa8);
+    p.header_line = Col::rgba(0x20, 0x24, 0x28, 200);
+    p.button = Col::rgb(0xdd, 0xe0, 0xe4);
+    p.button_weak = Col::rgb(0xd5, 0xd9, 0xdd);
+    p.button_edge = Col::rgba(0x40, 0x46, 0x4e, 210);
+    p.button_hover = Col::rgb(0xea, 0xed, 0xf0);
+    p.button_hover_weak = Col::rgb(0xe6, 0xe9, 0xec);
+    p.button_hover_edge = Col::rgba(0x1f, 0x7a, 0xd1, 230);
+    p.button_down = Col::rgb(0xa8, 0xae, 0xb5);
+    p.button_open = Col::rgb(0xbf, 0xc4, 0xca);
+    p.field = Col::rgb(0xf4, 0xf6, 0xf8);
+    p.selection = Col::rgba(0x1f, 0x7a, 0xd1, 90);
+    p.tab = Col::rgb(0xa9, 0xaf, 0xb6);
+    p.tab_hover = Col::rgb(0xbb, 0xc0, 0xc6);
+    p.tab_active = Col::rgb(0xc9, 0xcd, 0xd2);
+    p.tab_edge = Col::rgb(0x5a, 0x60, 0x68);
+    p.switch_track = Col::rgb(0xb0, 0xb5, 0xbb);
+    p.switch_track_hover = Col::rgb(0xc0, 0xc5, 0xcb);
+    p.switch_edge = Col::rgb(0x5a, 0x60, 0x68);
+    p.green = Col::rgb(0x2e, 0x8a, 0x2e);
+    p.good = p.green;
+    p.yellow = Col::rgb(0x8a, 0x6a, 0x00);
+    p.orange = Col::rgb(0xc0, 0x5a, 0x00);
+    p.warn = p.orange;
+    p.bad = Col::rgb(0xc8, 0x1e, 0x4c);
+    let form = Form { button_radius: 3.0, window_radius: 4.0, menu_radius: 3.0, tab_style: TabStyle::Rounded, tab_radius: 4.0, switch_radius: 3.0, ..Form::default() };
+    let chrome = grad(90.0, &[(0.0, wa(150)), (0.45, wa(20)), (0.5, ba(25)), (1.0, wa(40))]);
+    let mut surfaces = crate::effects::Surfaces::new();
+    surfaces.insert(Kind::Backdrop, look(vec![fx(Fx::Brushed { amount: 0.2, angle: 0.0, scale: 1.0 }), fx(Fx::Sheen { color: wa(30), angle: 25.0, place: 0.3, width: 0.25 })]));
+    surfaces.insert(Kind::Start, look(vec![fx(Fx::Brushed { amount: 0.15, angle: 0.0, scale: 1.0 })]));
+    surfaces.insert(Kind::Panel, look(vec![fx(Fx::Brushed { amount: 0.25, angle: 0.0, scale: 1.0 }), fx(grad(90.0, &[(0.0, wa(50)), (1.0, ba(20))])), fx(Fx::Bevel { light: wa(170), dark: ba(70), width: 2.0 })]));
+    surfaces.insert(Kind::Window, look(vec![fx(Fx::Brushed { amount: 0.22, angle: 0.0, scale: 1.0 }), fx(Fx::Bevel { light: wa(180), dark: ba(70), width: 2.0 })]));
+    surfaces.insert(Kind::Menu, look(vec![fx(Fx::Brushed { amount: 0.15, angle: 0.0, scale: 1.0 }), fx(Fx::Bevel { light: wa(150), dark: ba(50), width: 1.5 })]));
+    surfaces.insert(Kind::Bar, look(vec![fx(Fx::Brushed { amount: 0.3, angle: 0.0, scale: 1.0 }), fx(Fx::Sheen { color: wa(50), angle: 0.0, place: 0.35, width: 0.2 })]));
+    surfaces.insert(Kind::Button, look(vec![fx(chrome.clone()), fx(Fx::Brushed { amount: 0.18, angle: 0.0, scale: 0.6 }), fx(Fx::Bevel { light: wa(200), dark: ba(60), width: 1.0 }), when(When::Hovered, Fx::Sheen { color: wa(70), angle: 20.0, place: 0.5, width: 0.2 }), when(When::Pressed, Fx::InnerShadow { color: ba(110), size: 4.0, offset: [0.0, 1.5] })]));
+    surfaces.insert(Kind::Primary, look(vec![fx(chrome), fx(Fx::Bevel { light: wa(160), dark: ba(80), width: 1.0 }), when(When::Pressed, Fx::InnerShadow { color: ba(130), size: 4.0, offset: [0.0, 1.5] })]));
+    surfaces.insert(Kind::Tab, look(vec![fx(Fx::Brushed { amount: 0.2, angle: 0.0, scale: 0.8 }), fx(Fx::Bevel { light: wa(160), dark: ba(40), width: 1.0 })]));
+    surfaces.insert(Kind::Field, look(vec![fx(Fx::InnerShadow { color: ba(100), size: 3.0, offset: [0.0, 1.0] })]));
+    surfaces.insert(Kind::Check, look(vec![fx(Fx::Bevel { light: ba(60), dark: wa(150), width: 1.0 })]));
+    surfaces.insert(Kind::Switch, look(vec![fx(Fx::InnerShadow { color: ba(100), size: 3.0, offset: [0.0, 1.0] })]));
+    surfaces.insert(Kind::Scroll, look(vec![fx(Fx::Bevel { light: wa(150), dark: ba(60), width: 1.0 })]));
+    let code = CodeLook { keyword: ink(Col::rgb(0x0b, 0x4f, 0x9c)), builtin: ink(Col::rgb(0x00, 0x6b, 0x7a)), engine: ink(Col::rgb(0x2a, 0x6e, 0x1a)), event: ink(Col::rgb(0xa8, 0x4a, 0x00)), string: ink(Col::rgb(0x8a, 0x1c, 0x3a)), number: ink(Col::rgb(0x5a, 0x2e, 0x9e)), comment: Ink { italic: true, ..ink(Col::rgb(0x5e, 0x66, 0x70)) }, plain: ink(p.text), punctuation: ink(Col::rgb(0x40, 0x46, 0x4e)), line_numbers: Col::rgb(0x6a, 0x72, 0x7c), background: Col::rgb(0xe9, 0xec, 0xef), gutter: Col::rgb(0xd2, 0xd6, 0xdb), current_line: Col::rgba(0xff, 0xff, 0xff, 120), cursor: Col::rgb(0x0b, 0x4f, 0x9c), selection: Col::rgba(0x1f, 0x7a, 0xd1, 70), row: Col::rgb(0xe2, 0xe5, 0xe9), sub_row: Col::rgb(0xd8, 0xdc, 0xe0), row_edge: Col::rgb(0x8a, 0x92, 0x9c), row_radius: 3.0, ..base.code.clone() };
+    Theme { name: "Metallic".into(), author: "GEX".into(), light: true, colors: p, code, form, surfaces, ..base.clone() }
+}
+
+/// GEX Dark with frosted glass windows and menus.
+fn glass(base: &Theme) -> Theme {
+    let mut p = base.colors;
+    p.window = Col::rgba(0x18, 0x1c, 0x22, 120);
+    p.panel = Col::rgba(0x10, 0x12, 0x16, 150);
+    let mut surfaces = crate::effects::Surfaces::new();
+    let frosted = |a: u8| look(vec![fx(Fx::Blur { radius: 18.0, tint: Col::rgba(0x10, 0x14, 0x1a, a), saturation: 1.4 }), fx(Fx::Gloss { color: wa(18), height: 0.35, curve: 0.0 }), fx(Fx::Outline { color: wa(30), width: 1.0, inset: 1.0 })]);
+    surfaces.insert(Kind::Window, frosted(90));
+    surfaces.insert(Kind::Menu, frosted(110));
+    surfaces.insert(Kind::Backdrop, look(vec![fx(Fx::Radial { center: [0.15, 0.1], size: 0.8, stops: vec![(0.0, Col::rgba(0x2b, 0x8a, 0x9c, 70)), (1.0, Col::CLEAR)] }), fx(Fx::Radial { center: [0.9, 0.9], size: 0.7, stops: vec![(0.0, Col::rgba(0xae, 0x81, 0xff, 50)), (1.0, Col::CLEAR)] })]));
+    let form = Form { window_radius: 10.0, menu_radius: 8.0, button_radius: 4.0, ..base.form.clone() };
+    Theme { name: "Glass".into(), author: "GEX".into(), colors: p, form, surfaces, ..base.clone() }
 }
 
 /// Themes saved on this computer.
@@ -639,6 +907,22 @@ pub fn save(t: &Theme) -> Result<(), String> {
     }
     std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
     std::fs::write(file_for(&t.name), to_text(t)).map_err(|e| e.to_string())
+}
+
+/// A saved theme under a new name (its files go with it).
+pub fn rename(old: &str, new: &str) {
+    let _ = std::fs::rename(files_dir(old), files_dir(new));
+    let _ = std::fs::remove_file(file_for(old));
+}
+
+/// Copies a theme's own files (pictures, scripts...) for a copy of it.
+pub fn copy_files(from: &str, to: &str) {
+    let (a, b) = (files_dir(from), files_dir(to));
+    let Ok(rd) = std::fs::read_dir(&a) else { return };
+    let _ = std::fs::create_dir_all(&b);
+    for e in rd.flatten() {
+        let _ = std::fs::copy(e.path(), b.join(e.file_name()));
+    }
 }
 
 pub fn delete(name: &str) {
@@ -682,17 +966,21 @@ pub fn load_chosen() {
 pub fn export(t: &Theme) -> String {
     let mut t = t.clone();
     let dir = files_dir(&t.name);
-    for path in [&mut t.fonts.ui, &mut t.fonts.heading, &mut t.code.font] {
+    let mut files = std::mem::take(&mut t.files);
+    let mut paths: Vec<&mut String> = vec![&mut t.fonts.ui, &mut t.fonts.heading, &mut t.code.font];
+    paths.extend(crate::effects::paths_mut(&mut t.surfaces));
+    for path in paths {
         if path.is_empty() {
             continue;
         }
-        if let Ok(bytes) = std::fs::read(&*path) {
-            let name = std::path::Path::new(&*path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            t.files.insert(name.clone(), b64::encode(&bytes));
+        let real = crate::effects::resolve_in(&dir, path);
+        if let Ok(bytes) = std::fs::read(&real) {
+            let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            files.insert(name.clone(), b64::encode(&bytes));
             *path = format!("theme:{}", name);
         }
     }
-    let _ = dir;
+    t.files = files;
     to_text(&t)
 }
 
@@ -713,6 +1001,7 @@ pub fn import(text: &str) -> Result<Theme, String> {
         let bytes = b64::decode(data).ok_or("A file inside the theme is damaged.")?;
         std::fs::write(dir.join(&safe), bytes).map_err(|e| e.to_string())?;
     }
+    // Fonts are read by path; the rest stay "theme:name" (in the theme's own folder).
     for path in [&mut t.fonts.ui, &mut t.fonts.heading, &mut t.code.font] {
         if let Some(n) = path.strip_prefix("theme:") {
             let n = std::path::Path::new(n).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

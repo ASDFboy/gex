@@ -15,13 +15,17 @@ enum Section {
     Code,
     Shapes,
     Fonts,
+    Effects,
+    Layout,
 }
 
-const SECTIONS: [(Section, &str, &str); 4] = [
+const SECTIONS: [(Section, &str, &str); 6] = [
     (Section::Colors, "Colors", "Every color of the editor, in groups"),
     (Section::Code, "Code", "How scripts look: code colors, the code font, line numbers, the cursor, neoScript rows"),
     (Section::Shapes, "Shapes", "Rounded or square corners, tabs, spacing, outlines, shadows"),
     (Section::Fonts, "Fonts", "The font of the editor and of headings, and how big text is"),
+    (Section::Effects, "Effects", "Gloss, bevels, blur, gradients, pictures and your own scripts or shaders, on any kind of surface"),
+    (Section::Layout, "Layout", "Which side panels go on, or let them float as windows; where the menu bar and Play go"),
 ];
 
 fn section_id() -> egui::Id {
@@ -29,6 +33,11 @@ fn section_id() -> egui::Id {
 }
 
 pub fn page(ui: &mut egui::Ui) {
+    // The whole page scrolls (the windows it's in are often small).
+    egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("appearance scroll").show(ui, page_inner);
+}
+
+fn page_inner(ui: &mut egui::Ui) {
     let cur = themes::current();
     let mut t: Theme = (*cur).clone();
     let before = t.clone();
@@ -54,6 +63,7 @@ pub fn page(ui: &mut egui::Ui) {
             let mut c = t.clone();
             c.name = themes::free_name(&format!("{} copy", t.name));
             c.author = String::new();
+            themes::copy_files(&t.name, &c.name);
             match themes::save(&c) {
                 Ok(()) => pick = Some(c),
                 Err(e) => message = Some(e),
@@ -79,12 +89,19 @@ pub fn page(ui: &mut egui::Ui) {
             }
         }
         if !themes::is_preset(&t.name) {
-            if ui.button("Delete").tip("Deletes this theme of yours (GEX goes back to GEX Dark)").clicked() {
-                themes::delete(&t.name);
-                pick = Some(Theme::default());
+            let sure_id = egui::Id::new("appearance delete sure");
+            let sure: bool = ui.data(|d| d.get_temp(sure_id)).unwrap_or(false);
+            let label = if sure { RichText::new("Really delete it?").color(theme::bad()) } else { RichText::new("Delete") };
+            let r = ui.button(label).tip("Deletes this theme of yours (GEX goes back to GEX Dark)");
+            if r.clicked() {
+                if sure {
+                    themes::delete(&t.name);
+                    pick = Some(Theme::default());
+                }
+                ui.data_mut(|d| d.insert_temp(sure_id, !sure));
+            } else if sure && ui.input(|i| i.pointer.any_click()) && !r.hovered() {
+                ui.data_mut(|d| d.insert_temp(sure_id, false));
             }
-        } else if t != themes::find(&t.name).unwrap_or_default() {
-            // (Can't happen: edits to a built-in theme become a copy.)
         }
     });
     if let Some(m) = &message {
@@ -93,11 +110,17 @@ pub fn page(ui: &mut egui::Ui) {
     if !themes::is_preset(&t.name) {
         ui.horizontal(|ui| {
             ui.label("Name");
-            let mut name = t.name.clone();
+            let id = egui::Id::new("appearance name");
+            let mut name: String = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| t.name.clone());
             let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(180.0));
+            if r.has_focus() {
+                ui.data_mut(|d| d.insert_temp(id, name.clone()));
+            } else {
+                ui.data_mut(|d| d.remove::<String>(id));
+            }
             if r.lost_focus() && name.trim() != t.name && !name.trim().is_empty() {
                 let new = themes::free_name(name.trim());
-                themes::delete(&t.name);
+                themes::rename(&t.name, &new);
                 t.name = new;
             }
             ui.label("By");
@@ -116,12 +139,14 @@ pub fn page(ui: &mut egui::Ui) {
     });
     ui.data_mut(|d| d.insert_temp(section_id(), section));
     ui.separator();
-    egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("appearance scroll").show(ui, |ui| match section {
+    match section {
         Section::Colors => colors_ui(ui, &mut t),
         Section::Code => code_ui(ui, &mut t),
         Section::Shapes => shapes_ui(ui, &mut t),
         Section::Fonts => fonts_ui(ui, &mut t),
-    });
+        Section::Effects => effects_ui(ui, &mut t),
+        Section::Layout => layout_ui(ui, &mut t),
+    }
 
     if let Some(p) = pick {
         themes::choose(&p.name);
@@ -150,21 +175,21 @@ pub fn page(ui: &mut egui::Ui) {
 
 /// A theme as a small picture: its backdrop, a bar, a button and text.
 fn card(ui: &mut egui::Ui, t: &Theme, current: bool) -> egui::Response {
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(120.0, 78.0), egui::Sense::click());
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(104.0, 70.0), egui::Sense::click());
     if !ui.is_rect_visible(rect) {
         return r;
     }
     let p = &t.colors;
     let painter = ui.painter_at(rect.expand(2.0));
-    let pic = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 56.0));
+    let pic = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 50.0));
     painter.add(theme::vgradient(pic, p.backdrop_top.c(), p.backdrop_bottom.c()));
     let bar = egui::Rect::from_min_size(pic.min, egui::vec2(pic.width(), 10.0));
     painter.add(theme::vgradient(bar, p.header_top.c(), p.header_bottom.c()));
-    let panel = egui::Rect::from_min_size(pic.min + egui::vec2(6.0, 15.0), egui::vec2(44.0, 36.0));
+    let panel = egui::Rect::from_min_size(pic.min + egui::vec2(6.0, 14.0), egui::vec2(38.0, 32.0));
     painter.rect_filled(panel, t.form.window_radius.min(6.0), p.panel.c());
-    let b = egui::Rect::from_min_size(pic.min + egui::vec2(58.0, 18.0), egui::vec2(54.0, 13.0));
+    let b = egui::Rect::from_min_size(pic.min + egui::vec2(50.0, 16.0), egui::vec2(48.0, 12.0));
     painter.rect(b, t.form.button_radius.min(6.0), p.button.c(), egui::Stroke::new(1.0, p.button_edge.c()), egui::StrokeKind::Inside);
-    let a = egui::Rect::from_min_size(pic.min + egui::vec2(58.0, 36.0), egui::vec2(54.0, 13.0));
+    let a = egui::Rect::from_min_size(pic.min + egui::vec2(50.0, 32.0), egui::vec2(48.0, 12.0));
     painter.rect_filled(a, t.form.button_radius.min(6.0), p.accent_dim.c());
     painter.text(panel.left_top() + egui::vec2(5.0, 4.0), egui::Align2::LEFT_TOP, "Aa", egui::FontId::proportional(12.0), p.text.c());
     painter.text(panel.left_top() + egui::vec2(5.0, 20.0), egui::Align2::LEFT_TOP, "text", egui::FontId::proportional(9.0), p.text_dim.c());
@@ -238,8 +263,8 @@ fn colors_ui(ui: &mut egui::Ui, t: &mut Theme) {
     group(ui, "Behind everything", false, |ui| {
         color_row(ui, "Backdrop, top", "Behind the whole window, at the top (it fades to the bottom one)", &mut p.backdrop_top);
         color_row(ui, "Backdrop, bottom", "Behind the whole window, at the bottom", &mut p.backdrop_bottom);
-        color_row(ui, "Start screen, top", "Behind the start screen, at the top", &mut p.start_top);
-        color_row(ui, "Start screen, bottom", "Behind the start screen, at the bottom", &mut p.start_bottom);
+        color_row(ui, "Empty view, top", "Behind the view when no blueprint is open, at the top", &mut p.start_top);
+        color_row(ui, "Empty view, bottom", "Behind the view when no blueprint is open, at the bottom", &mut p.start_bottom);
         color_row(ui, "Panels", "The side panels (see-through shows the backdrop)", &mut p.panel);
         color_row(ui, "Panel edges", "Thin lines around panels and boxes", &mut p.edge);
         color_row(ui, "Windows", "Windows (Project settings, Export...)", &mut p.window);
@@ -315,7 +340,7 @@ fn ink_row(ui: &mut egui::Ui, label: &str, help: &str, k: &mut Ink) {
 
 fn slider(ui: &mut egui::Ui, label: &str, help: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>) {
     ui.horizontal(|ui| {
-        ui.add(egui::Slider::new(v, range).max_decimals(1));
+        ui.add(egui::Slider::new(v, range));
         ui.label(label).tip(help);
     });
 }
@@ -493,5 +518,402 @@ mod dialog {
     #[cfg(all(not(windows), not(target_os = "macos")))]
     pub fn save(_name: &str, _ext: &str, file: &str) -> Option<PathBuf> {
         run("zenity", &["--file-selection".into(), "--save".into(), "--confirm-overwrite".into(), format!("--filename={}", file)])
+    }
+}
+
+// ---------- effects ----------
+
+fn kind_id() -> egui::Id {
+    egui::Id::new("appearance effects kind")
+}
+
+fn stops_ui(ui: &mut egui::Ui, stops: &mut Vec<(f32, Col)>) {
+    let mut remove = None;
+    for (i, (at, c)) in stops.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            let mut c32 = c.c();
+            if egui::color_picker::color_edit_button_srgba(ui, &mut c32, egui::color_picker::Alpha::OnlyBlend).changed() {
+                let [r, g, b, a] = c32.to_srgba_unmultiplied();
+                *c = Col::rgba(r, g, b, a);
+            }
+            ui.add(egui::Slider::new(at, 0.0..=1.0).text("at"));
+            if ui.small_button("✕").tip("Remove this color").clicked() {
+                remove = Some(i);
+            }
+        });
+    }
+    if let Some(i) = remove.filter(|_| stops.len() > 2) {
+        stops.remove(i);
+    }
+    if ui.small_button("+ color").tip("Adds a color to blend through").clicked() {
+        let last = stops.last().map(|s| s.1).unwrap_or(Col::rgb(255, 255, 255));
+        stops.push((1.0, last));
+        stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
+}
+
+fn f2(ui: &mut egui::Ui, label: &str, v: &mut [f32; 2], range: std::ops::RangeInclusive<f32>) {
+    ui.horizontal(|ui| {
+        ui.add(egui::DragValue::new(&mut v[0]).range(range.clone()).speed(0.1).prefix("x "));
+        ui.add(egui::DragValue::new(&mut v[1]).range(range).speed(0.1).prefix("y "));
+        ui.label(label);
+    });
+}
+
+const SCRIPT_SAMPLE: &str = ">> A theme effect in JLB. draw is called for a surface w by h points big;\n>> state is \"normal\", \"hovered\", \"pressed\", \"on\" or \"focused\", t is seconds.\n>> Draw with DRAW_RECT, DRAW_GRADIENT, DRAW_LINE and DRAW_CIRCLE (in the surface's own\n>> points, 0,0 at its top left). Put  animated = TRUE  here to be called every frame.\nDEF draw(w, h, state, t) {\n\tshine = \"#ffffff30\"\n\tIF state == \"hovered\" {\n\t\tshine = \"#ffffff60\"\n\t}\n\tDRAW_GRADIENT(1, 1, w - 2, h / 2, shine, \"#ffffff00\", 90, 3)\n\tDRAW_LINE(3, h - 1, w - 3, h - 1, \"#00000050\", 1)\n}\n";
+
+const SHADER_SAMPLE: &str = "// A theme effect in WGSL. effect gives the color (not premultiplied) at uv, 0..1 across\n// the surface; size is its size in points. You also have:\n//   backdrop(uv)  what's behind the surface there\n//   gex.time  seconds      gex.params  the four numbers set in GEX\n//   gex.base  the surface's own color    hovered(), pressed(), picked()\nfn effect(uv: vec2<f32>, size: vec2<f32>) -> vec4<f32> {\n    let behind = backdrop(uv);\n    let wave = 0.5 + 0.5 * sin(uv.x * 6.0 + gex.time * 2.0);\n    let tint = mix(vec3(0.2, 0.6, 1.0), vec3(0.6, 0.9, 1.0), wave);\n    var light = 0.25;\n    if (hovered()) { light = 0.4; }\n    return vec4(mix(behind.rgb, tint, light), 1.0);\n}\n";
+
+/// A file for an effect (a picture, script or shader): pick one, or start one from an example.
+fn file_ui(ui: &mut egui::Ui, theme_name: &str, path: &mut String, what: &str, exts: &[&str], sample: Option<(&str, &str)>) {
+    ui.horizontal(|ui| {
+        let shown = if path.is_empty() { "(none)".to_string() } else { std::path::Path::new(path.trim_start_matches("theme:")).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() };
+        ui.label(RichText::new(shown).monospace());
+        if ui.button("File…").tip(format!("A {} on this computer", what)).clicked() {
+            if let Some(f) = dialog::open(what, exts) {
+                *path = f.to_string_lossy().into_owned();
+            }
+        }
+        if let Some((name, text)) = sample {
+            let mine = !themes::is_preset(theme_name);
+            if ui.add_enabled(mine, egui::Button::new("New from example")).tip(if mine { "Starts a file of the theme's own from a working example, and opens its folder to edit it" } else { "Make a copy of this built-in theme first (its files go with your copy)" }).clicked() {
+                let dir = themes::files_dir(theme_name);
+                let _ = std::fs::create_dir_all(&dir);
+                let mut n = name.to_string();
+                let mut i = 2;
+                while dir.join(&n).exists() {
+                    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+                    n = format!("{} {}.{}", stem, i, ext);
+                    i += 1;
+                }
+                if std::fs::write(dir.join(&n), text).is_ok() {
+                    *path = format!("theme:{}", n);
+                    open_folder(&dir);
+                }
+            }
+        }
+        if !path.is_empty() && ui.button("Show file").tip("Opens the folder it's in").clicked() {
+            if let Some(d) = crate::effects::resolve(path).parent() {
+                open_folder(d);
+            }
+        }
+    });
+}
+
+fn open_folder(d: &std::path::Path) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("explorer").arg(d).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(d).spawn();
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(d).spawn();
+}
+
+fn fx_ui(ui: &mut egui::Ui, theme_name: &str, fx: &mut crate::effects::Fx) {
+    use crate::effects::{Fit, Fx};
+    match fx {
+        Fx::Fill { color } => color_row(ui, "Color", "", color),
+        Fx::Gradient { angle, stops } => {
+            slider(ui, "Direction", "Degrees: 90 is top to bottom, 0 left to right", angle, 0.0..=360.0);
+            stops_ui(ui, stops);
+        }
+        Fx::Radial { center, size, stops } => {
+            f2(ui, "Middle (0..1 across and down)", center, -1.0..=2.0);
+            slider(ui, "Size", "1 reaches the far corner", size, 0.05..=3.0);
+            stops_ui(ui, stops);
+        }
+        Fx::Gloss { color, height, curve } => {
+            color_row(ui, "Shine", "", color);
+            slider(ui, "Height", "How far down the shine goes", height, 0.05..=1.0);
+            slider(ui, "Curve", "Bends the shine's lower edge", curve, -0.5..=0.5);
+        }
+        Fx::Bevel { light, dark, width } => {
+            color_row(ui, "Light edge", "Top and left", light);
+            color_row(ui, "Dark edge", "Bottom and right", dark);
+            slider(ui, "Width", "", width, 0.5..=12.0);
+        }
+        Fx::InnerShadow { color, size, offset } => {
+            color_row(ui, "Color", "", color);
+            slider(ui, "Size", "", size, 0.5..=30.0);
+            f2(ui, "Offset", offset, -20.0..=20.0);
+        }
+        Fx::Shadow { color, blur, offset, spread } => {
+            color_row(ui, "Color", "", color);
+            slider(ui, "Softness", "", blur, 0.0..=60.0);
+            f2(ui, "Offset", offset, -40.0..=40.0);
+            slider(ui, "Spread", "", spread, -10.0..=30.0);
+        }
+        Fx::Glow { color, size } => {
+            color_row(ui, "Color", "", color);
+            slider(ui, "Size", "", size, 1.0..=60.0);
+        }
+        Fx::Outline { color, width, inset } => {
+            color_row(ui, "Color", "", color);
+            slider(ui, "Width", "", width, 0.5..=8.0);
+            slider(ui, "Inset", "How far inside the edge", inset, -8.0..=16.0);
+        }
+        Fx::Noise { amount, scale } => {
+            slider(ui, "Amount", "", amount, 0.0..=0.6);
+            slider(ui, "Grain size", "", scale, 0.1..=8.0);
+        }
+        Fx::Brushed { amount, angle, scale } => {
+            slider(ui, "Amount", "", amount, 0.0..=0.8);
+            slider(ui, "Direction", "Degrees", angle, 0.0..=180.0);
+            slider(ui, "Streak size", "", scale, 0.1..=8.0);
+        }
+        Fx::Sheen { color, angle, place, width } => {
+            color_row(ui, "Color", "", color);
+            slider(ui, "Direction", "Degrees", angle, 0.0..=360.0);
+            slider(ui, "Place", "Where the band crosses (0..1)", place, -0.5..=1.5);
+            slider(ui, "Width", "", width, 0.01..=1.0);
+        }
+        Fx::Stripes { color, angle, width, gap } => {
+            color_row(ui, "Color", "", color);
+            slider(ui, "Direction", "Degrees", angle, 0.0..=180.0);
+            slider(ui, "Stripe width", "", width, 0.5..=60.0);
+            slider(ui, "Gap", "", gap, 0.0..=60.0);
+        }
+        Fx::Bubbles { color, count, size, seed } => {
+            color_row(ui, "Color", "", color);
+            ui.horizontal(|ui| {
+                ui.add(egui::Slider::new(count, 1..=120));
+                ui.label("How many");
+            });
+            slider(ui, "Size", "The biggest bubbles' radius", size, 2.0..=200.0);
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(seed));
+                ui.label("Arrangement").tip("Another number puts them somewhere else");
+            });
+        }
+        Fx::Waves { color, count, height, length } => {
+            color_row(ui, "Color", "", color);
+            ui.horizontal(|ui| {
+                ui.add(egui::Slider::new(count, 1..=8));
+                ui.label("How many");
+            });
+            slider(ui, "Height", "How far up they reach (0..1)", height, 0.02..=1.0);
+            slider(ui, "Length", "How long each wave is", length, 0.1..=4.0);
+        }
+        Fx::Image { path, fit, tint } => {
+            file_ui(ui, theme_name, path, "Picture", &["png", "jpg", "jpeg", "webp", "bmp"], None);
+            ui.horizontal(|ui| {
+                for (f, n) in [(Fit::Cover, "Fill"), (Fit::Stretch, "Stretch"), (Fit::Tile, "Repeat")] {
+                    ui.radio_value(fit, f, n);
+                }
+            });
+            color_row(ui, "Tint", "White shows it as it is", tint);
+        }
+        Fx::Blur { radius, tint, saturation } => {
+            slider(ui, "Blur", "How blurred (points)", radius, 1.0..=60.0);
+            color_row(ui, "Tint", "A color over the blur", tint);
+            slider(ui, "Color strength", "Below 1 grays it, above 1 makes colors stronger", saturation, 0.0..=2.0);
+            ui.label(RichText::new("Blur shows what's behind a surface: windows over the blueprint view, or panels over a backdrop with pictures or bubbles. The graphics card does it, only where it's used.").small().color(theme::text_dim()));
+        }
+        Fx::Script { path } => {
+            file_ui(ui, theme_name, path, "JLB script", &["jlb"], Some(("effect.jlb", SCRIPT_SAMPLE)));
+            if let Some(p) = (!path.is_empty()).then(|| crate::fx_script::problem(&crate::effects::resolve(path))).flatten() {
+                ui.colored_label(theme::bad(), p);
+            }
+            ui.label(RichText::new("Its draw(w, h, state, t) draws with DRAW_RECT, DRAW_GRADIENT, DRAW_LINE and DRAW_CIRCLE. Changes to the file show within a second.").small().color(theme::text_dim()));
+        }
+        Fx::Shader { path, params } => {
+            file_ui(ui, theme_name, path, "WGSL shader", &["wgsl"], Some(("effect.wgsl", SHADER_SAMPLE)));
+            if let Some(p) = (!path.is_empty()).then(|| crate::backdrop::problem(&crate::effects::resolve(path))).flatten() {
+                ui.colored_label(theme::bad(), p);
+            }
+            ui.horizontal(|ui| {
+                for (i, n) in ["x", "y", "z", "w"].iter().enumerate() {
+                    ui.add(egui::DragValue::new(&mut params[i]).speed(0.01).prefix(format!("{} ", n)));
+                }
+                ui.label("gex.params").tip("Four numbers the shader can read");
+            });
+            ui.label(RichText::new("Its effect(uv, size) gives each point's color; backdrop(uv) is what's behind. Changes to the file show within a second.").small().color(theme::text_dim()));
+        }
+    }
+}
+
+fn effects_ui(ui: &mut egui::Ui, t: &mut Theme) {
+    use crate::effects::{Effect, Fx, Kind, Look, When};
+    ui.label(RichText::new("Pick a kind of surface, then stack effects on it. They're drawn in order (shadows, glows and blur always go under it). Each can show only when pointed at, pressed or picked.").small().color(theme::text_dim()));
+    let mut kind: Kind = ui.data(|d| d.get_temp(kind_id())).unwrap_or(Kind::Button);
+    ui.horizontal_wrapped(|ui| {
+        for k in Kind::ALL {
+            let used = t.surfaces.get(&k).is_some_and(|l| !l.effects.is_empty() || l.radius.is_some() || l.hide_base);
+            let label = if used { RichText::new(format!("{} •", k.name())) } else { RichText::new(k.name()) };
+            if ui.selectable_label(kind == k, label).tip(k.help()).clicked() {
+                kind = k;
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(kind_id(), kind));
+    ui.separator();
+    let name = t.name.clone();
+    let look: &mut Look = t.surfaces.entry(kind).or_default();
+    ui.label(RichText::new(kind.help()).color(theme::text_dim()));
+    ui.horizontal(|ui| {
+        let mut own = look.radius.is_some();
+        if ui.checkbox(&mut own, "Its own corners").tip("Rounder or squarer than the Shapes setting, for this kind only").changed() {
+            look.radius = own.then_some(6.0);
+        }
+        if let Some(r) = &mut look.radius {
+            ui.add(egui::Slider::new(r, 0.0..=30.0));
+        }
+    });
+    ui.checkbox(&mut look.hide_base, "Leave out its plain color and outline").tip("Only the effects show (for glassy or picture surfaces)");
+    let mut action: Option<(usize, i32)> = None;
+    let n = look.effects.len();
+    for (i, e) in look.effects.iter_mut().enumerate() {
+        egui::Frame::new().fill(theme::alpha(Color32::BLACK, 60)).stroke(theme::glass_edge()).inner_margin(6.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut e.on, RichText::new(e.fx.name()).strong()).tip("Turns this effect on or off");
+                egui::ComboBox::from_id_salt(("when", i)).selected_text(When::ALL.iter().find(|w| w.0 == e.when).map(|w| w.1).unwrap_or("")).show_ui(ui, |ui| {
+                    for (w, label) in When::ALL {
+                        ui.selectable_value(&mut e.when, w, label);
+                    }
+                });
+                ui.add(egui::Slider::new(&mut e.opacity, 0.0..=1.0).show_value(false)).tip("How strongly it shows");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("✕").tip("Remove this effect").clicked() {
+                        action = Some((i, 0));
+                    }
+                    if ui.add_enabled(i + 1 < n, egui::Button::new("▼").small()).tip("Draw it later (over the ones below)").clicked() {
+                        action = Some((i, 1));
+                    }
+                    if ui.add_enabled(i > 0, egui::Button::new("▲").small()).tip("Draw it earlier").clicked() {
+                        action = Some((i, -1));
+                    }
+                });
+            });
+            if e.on {
+                fx_ui(ui, &name, &mut e.fx);
+            }
+        });
+        ui.add_space(4.0);
+    }
+    match action {
+        Some((i, 0)) => {
+            look.effects.remove(i);
+        }
+        Some((i, d)) => {
+            let j = (i as i32 + d) as usize;
+            look.effects.swap(i, j);
+        }
+        None => {}
+    }
+    let copy = look.clone();
+    let mut to: Option<Kind> = None;
+    ui.horizontal(|ui| {
+        crate::docs::menu(ui, "+ Add effect", |ui| {
+            for (n, help, fx) in Fx::catalog() {
+                if ui.button(n).tip(help).clicked() {
+                    look.effects.push(Effect { fx, ..Default::default() });
+                    ui.close();
+                }
+            }
+        });
+        crate::docs::menu(ui, "Copy to…", |ui| {
+            for k in Kind::ALL.into_iter().filter(|k| *k != kind) {
+                if ui.button(k.name()).tip("Gives that kind these same effects (replacing its own)").clicked() {
+                    to = Some(k);
+                    ui.close();
+                }
+            }
+        });
+        if !look.effects.is_empty() && ui.button("Clear").tip("Takes every effect off this kind of surface").clicked() {
+            *look = Look::default();
+        }
+    });
+    if let Some(k) = to {
+        t.surfaces.insert(k, copy);
+    }
+    // Nothing kept for kinds left plain (so the file stays small and the theme stays free).
+    t.surfaces.retain(|_, l| *l != Look::default());
+}
+
+fn layout_ui(ui: &mut egui::Ui, t: &mut Theme) {
+    use crate::themes::Place;
+    let l = &mut t.layout;
+    let place = |ui: &mut egui::Ui, label: &str, help: &str, p: &mut Place, w: &mut f32| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(label).strong()).tip(help);
+            ui.radio_value(p, Place::Left, "Left");
+            ui.radio_value(p, Place::Right, "Right");
+            ui.radio_value(p, Place::Floating, "Floating").tip("A window of its own: drag it anywhere, size it as you like");
+        });
+        slider(ui, "Starting width", "How wide it starts (drag its edge to change it any time)", w, 160.0..=700.0);
+    };
+    group(ui, "Panels", true, |ui| {
+        place(ui, "Blueprint and Properties", "The objects of the blueprint, with Properties and Events", &mut l.blueprint, &mut l.blueprint_width);
+        ui.checkbox(&mut l.properties_above, "Properties and Events above the object list");
+        ui.add_space(4.0);
+        place(ui, "Assets", "The project's files", &mut l.assets, &mut l.assets_width);
+        ui.add_space(4.0);
+        ui.checkbox(&mut l.console_top, "Console at the top of the view (instead of the bottom)");
+    });
+    group(ui, "Menu bar", true, |ui| {
+        ui.checkbox(&mut l.bar_bottom, "At the bottom of the window");
+        ui.checkbox(&mut l.play_right, "Play and Build at the right (instead of after the menus)");
+        ui.checkbox(&mut l.show_project_name, "Show the project's name");
+    });
+    if ui.button("Put everything back").tip("GEX's own layout").clicked() {
+        *l = crate::themes::Layout::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn examples_work() {
+        // The shader example checks out.
+        let dir = std::env::temp_dir().join(format!("gex-fx-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sh = dir.join("e.wgsl");
+        std::fs::write(&sh, super::SHADER_SAMPLE).unwrap();
+        assert!(crate::backdrop::shader_source(&sh).is_some(), "{:?}", crate::backdrop::problem(&sh));
+        std::fs::write(&sh, "fn effect(uv: vec2<f32>, size: vec2<f32>) -> vec4<f32> { return oops; }").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        assert!(crate::backdrop::shader_source(&sh).is_none());
+        assert!(crate::backdrop::problem(&sh).unwrap().contains("Line 1"), "{:?}", crate::backdrop::problem(&sh));
+        // The JLB example draws.
+        let js = dir.join("e.jlb");
+        std::fs::write(&js, super::SCRIPT_SAMPLE).unwrap();
+        let mut out = Vec::new();
+        let mut animated = false;
+        let r = eframe::egui::Rect::from_min_size(eframe::egui::pos2(10.0, 10.0), eframe::egui::vec2(80.0, 24.0));
+        crate::fx_script::draw(&js, r, eframe::egui::epaint::surface::HOVERED, 0.0, 1.0, &mut out, &mut animated);
+        assert!(crate::fx_script::problem(&js).is_none(), "{:?}", crate::fx_script::problem(&js));
+        assert!(out.len() >= 2, "drew {}", out.len());
+        assert!(!animated);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod no_change {
+    /// Just showing a page changes nothing in any built-in theme.
+    #[test]
+    fn showing_changes_nothing() {
+        let ctx = eframe::egui::Context::default();
+        for t in crate::themes::presets() {
+            for f in [super::colors_ui, super::code_ui, super::shapes_ui, super::fonts_ui, super::effects_ui, super::layout_ui] {
+                for k in crate::effects::Kind::ALL {
+                    let mut m = t.clone();
+                    let _ = ctx.run_ui(Default::default(), |ui| {
+                        ui.data_mut(|d| d.insert_temp(super::kind_id(), k));
+                        f(ui, &mut m);
+                    });
+                    if m != t {
+                        for (a, b) in [(format!("{:?}", m.surfaces), format!("{:?}", t.surfaces)), (format!("{:?}", m.form), format!("{:?}", t.form)), (format!("{:?}", m.code), format!("{:?}", t.code)), (format!("{:?}", m.colors), format!("{:?}", t.colors))] {
+                            if a != b {
+                                let i = a.chars().zip(b.chars()).position(|(x, y)| x != y).unwrap_or(0);
+                                panic!("{} {:?}: ...{}... vs ...{}...", t.name, k, &a[i.saturating_sub(80)..(i + 40).min(a.len())], &b[i.saturating_sub(80)..(i + 40).min(b.len())]);
+                            }
+                        }
+                        panic!("{} changed", t.name);
+                    }
+                }
+            }
+        }
     }
 }

@@ -579,35 +579,22 @@ impl EditorApp {
                     ui.close();
                 }
             });
-            // Play controls in the middle.
-            ui.add_space(24.0);
-            let playing = st.playing.is_some();
-            if !playing {
-                if theme::primary_button(ui, "▶  Play", crate::themes::palette().play.c()).tip("Run this blueprint (F6). F5 runs the game from its main blueprint.").clicked() {
-                    st.play();
-                }
-            } else if theme::primary_button(ui, "■  Stop", crate::themes::palette().stop.c()).tip("Stop the game (F5 or F6)").clicked() {
-                st.stop();
-            }
-            crate::docs::mark(ui, egui::Rect::from_min_max(egui::pos2(ui.min_rect().right() - 80.0, ui.min_rect().top()), ui.min_rect().max), "ui:play");
-            // Build: the game as players get it, in a window of its own.
-            let building = st.poll_build();
-            if building {
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
-            }
-            let b = theme::primary_button(ui, if building { "■  Build" } else { "▶  Build" }, crate::themes::palette().build.c());
-            crate::docs::mark(ui, b.rect, "ui:build");
-            if b.on_hover_text(if building { "Close the built game" } else { "Build the game and run it in its own window, with the project's window and graphics settings. Nothing is kept when it closes." }).clicked() {
-                if building {
-                    st.build = None;
-                } else {
-                    st.build_and_run();
-                }
+            let layout = crate::themes::current().layout.clone();
+            if !layout.play_right {
+                // Play controls in the middle.
+                ui.add_space(24.0);
+                play_controls(ui, st, false);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 theme::window_buttons(ui);
                 ui.spacing_mut().item_spacing.x = 8.0;
-                ui.label(RichText::new(&st.project.config.name).strong().color(theme::accent()));
+                if layout.show_project_name {
+                    ui.label(RichText::new(&st.project.config.name).strong().color(theme::accent()));
+                }
+                if layout.play_right {
+                    play_controls(ui, st, true);
+                    ui.add_space(8.0);
+                }
                 if let Some(s) = &self.syncer {
                     let (word, color) = s.status();
                     let tip = match (&s.problem, s.syncing()) {
@@ -635,7 +622,7 @@ impl EditorApp {
         });
         let full = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), bar.response.rect.y_range()).expand2(egui::vec2(8.0, 2.0));
         crate::docs::mark(ui, full, "ui:menubar");
-        ui.painter().set(bar_bg, theme::header(full, false));
+        ui.painter().set(bar_bg, theme::header(ui.ctx(), full, false));
         if let Some(d) = switch {
             // What's changed is saved before the other project takes this one's place.
             if let Some(st) = &mut self.st {
@@ -806,7 +793,7 @@ impl EditorApp {
                     r.request_focus();
                 });
             });
-            ui.painter().set(bg, theme::header(bar.response.rect, true));
+            ui.painter().set(bg, theme::header(ui.ctx(), bar.response.rect, true));
             crate::docs::mark(ui, bar.response.rect, "ui:status");
             let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
             if esc {
@@ -1431,6 +1418,8 @@ impl EditorApp {
 
 impl eframe::App for EditorApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // The theme's effects go on every surface once the frame is drawn (however it ends).
+        let _effects = crate::effects::AtEnd(ui.ctx().clone());
         let frame_start = std::time::Instant::now();
         crate::startup::mark_running();
         let ctx = ui.ctx().clone();
@@ -1486,7 +1475,11 @@ impl eframe::App for EditorApp {
                 st.import_files(&dropped);
             }
         }
-        self.menu(ui);
+        if crate::themes::current().layout.bar_bottom && self.st.is_some() {
+            egui::Panel::bottom("gex menu bar").frame(egui::Frame::NONE).show(ui, |ui| self.menu(ui));
+        } else {
+            self.menu(ui);
+        }
         if self.st.is_none() {
             return;
         }
@@ -1606,4 +1599,40 @@ fn settings_rows(ui: &mut egui::Ui, fields: &[gex_core::settings::FieldInfo], ge
         });
     }
     changes
+}
+
+/// Play (or Stop) and Build. In a right-to-left row, Build is added first so they still read
+/// Play, Build.
+fn play_controls(ui: &mut egui::Ui, st: &mut EditorState, rtl: bool) {
+    let build = |ui: &mut egui::Ui, st: &mut EditorState| {
+        // Build: the game as players get it, in a window of its own.
+        let building = st.poll_build();
+        if building {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        let b = theme::primary_button(ui, if building { "■  Build" } else { "▶  Build" }, crate::themes::palette().build.c());
+        crate::docs::mark(ui, b.rect, "ui:build");
+        if b.on_hover_text(if building { "Close the built game" } else { "Build the game and run it in its own window, with the project's window and graphics settings. Nothing is kept when it closes." }).clicked() {
+            if building {
+                st.build = None;
+            } else {
+                st.build_and_run();
+            }
+        }
+    };
+    if rtl {
+        build(ui, st);
+    }
+    let playing = st.playing.is_some();
+    if !playing {
+        if theme::primary_button(ui, "▶  Play", crate::themes::palette().play.c()).tip("Run this blueprint (F6). F5 runs the game from its main blueprint.").clicked() {
+            st.play();
+        }
+    } else if theme::primary_button(ui, "■  Stop", crate::themes::palette().stop.c()).tip("Stop the game (F5 or F6)").clicked() {
+        st.stop();
+    }
+    crate::docs::mark(ui, egui::Rect::from_min_max(egui::pos2(ui.min_rect().right() - 80.0, ui.min_rect().top()), ui.min_rect().max), "ui:play");
+    if !rtl {
+        build(ui, st);
+    }
 }

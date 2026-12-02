@@ -1743,8 +1743,6 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.36.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc938cc27cd911415e1e4d151bc56ff9df063d8db081374e87aeb805ea74b2ba"
 dependencies = [
  "accesskit",
  "ahash",
@@ -1763,8 +1761,6 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.36.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5cef1f6d1bba40b09a4d0d62cb822b81030922cfbf65c5373398c3a3caafc5bd"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -1934,8 +1930,6 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.36.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0ec0308dc23130fc1a7d4623a8534c2ed069c6dc84e258ee4f3de99615aa1a3"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2319,7 +2313,7 @@ dependencies = [
 
 [[package]]
 name = "gex-android"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "android_logger",
  "eframe",
@@ -2332,7 +2326,7 @@ dependencies = [
 
 [[package]]
 name = "gex-assets"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "ab_glyph",
  "dot_vox",
@@ -2354,7 +2348,7 @@ dependencies = [
 
 [[package]]
 name = "gex-core"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "glam 0.33.12",
  "ron",
@@ -2365,7 +2359,7 @@ dependencies = [
 
 [[package]]
 name = "gex-editor"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "chacha20poly1305",
  "editpe",
@@ -2384,6 +2378,7 @@ dependencies = [
  "jlb",
  "log",
  "mslnk",
+ "naga",
  "rfd",
  "ron",
  "serde",
@@ -2396,7 +2391,7 @@ dependencies = [
 
 [[package]]
 name = "gex-export"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -2419,7 +2414,7 @@ dependencies = [
 
 [[package]]
 name = "gex-ios"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "eframe",
  "gex-core",
@@ -2429,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "gex-player"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "eframe",
  "egui-wgpu",
@@ -2445,7 +2440,7 @@ dependencies = [
 
 [[package]]
 name = "gex-render"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "bytemuck",
  "egui-wgpu",
@@ -2458,7 +2453,7 @@ dependencies = [
 
 [[package]]
 name = "gex-script"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "base64 0.22.1",
  "gex-assets",
@@ -2487,7 +2482,7 @@ dependencies = [
 
 [[package]]
 name = "gex-web"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "eframe",
  "getrandom 0.2.17",

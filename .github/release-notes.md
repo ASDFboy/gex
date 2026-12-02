@@ -2,6 +2,16 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.7.8:
+- Themes (GEX settings → Appearance): change how GEX itself looks; exported games aren't affected. The default look is the same as before.
+  - Built-in themes to click: GEX Dark, GEX Light, Midnight, High contrast, Frutiger Aero, Skeuomorphic, Metallic and Glass. Editing one makes your own copy. Themes can be imported and exported as .gextheme files, with their fonts and pictures inside.
+  - Colors: every color is listed in labelled groups, or you can make them all from three colors (background, text, accent).
+  - Code: each kind of word can have its own color, slant, underline and background. You can also set the code font and size, letter spacing, line numbers, the cursor's line, indent guides, the cursor, the selection, and neoScript rows.
+  - Shapes: corners for buttons, windows and menus; five tab styles; spacing; outline width; shadows; fade time; scroll bar width.
+  - Fonts: any font on your computer, or a .ttf/.otf file, for the editor and for headings, plus overall text size.
+  - Effects: stack them on any kind of surface (backdrop, bars, panels, windows, menus, buttons, Play/Build, fields, check boxes, switches, scroll bars, tabs). Each effect can show always, at rest, when pointed at, when pressed, when picked or when typing. There are 19 kinds: color, gradient, round gradient, gloss, bevel, inner shadow, shadow, glow, outline, grain, brushed metal, sheen, stripes, bubbles, waves, picture, real blur of what's behind, your own JLB drawing script, and your own WGSL shader. Both script kinds can start from a working example and update within a second when you edit the file.
+  - Layout: the Blueprint/Properties column and the Assets panel can each go left, right or float as a window. Properties can sit above the object list, the console can sit at the top, and the menu bar can sit at the bottom. Play/Build can sit at the right, and the project name can be hidden.
+
 New in 0.7.7:
 - neoScripts: scripts made of rows instead of typed code. Each row says when (created, every frame, a key pressed, a message...), checks conditions (compare two values, or a check like KEY_DOWN, each can be turned around with NOT, all or any of them) and does actions (change a value, or any engine command, picked from the same groups as the Commands window). Rows can have sub-rows, notes, be turned off or moved, and a condition or action can be a small piece of JLB when there's no row for it. They run exactly like JLB (problems show on their row), and "Convert to JLB…" turns one into a typed script after asking (it can't be turned back; a copy goes to the project's .trash). "+ Script" and Events → New script offer both kinds; GEX settings → Editor chooses which comes first.
 - A correction to 0.7.6: an Android game opened within a moment of being installed or updated may still close (Android restarts it then, which the window library GEX uses can't follow); open it again. It no longer freezes there.
