@@ -21,30 +21,55 @@ const SEL: [f32; 4] = [0.4, 0.75, 0.96, 1.0];
 pub use gex_player::paint::{bar_color, input_keys, key_name, mouse_buttons, paint_fade, paint_list, ui_mapping};
 
 fn grid_2d(o: &mut Overlay, cams: &Cameras) {
+    let g = crate::view_tools::prefs().grid;
     let a = cams.screen_to_2d(Vec2::ZERO);
     let b = cams.screen_to_2d(Vec2::new(cams.size[0] as f32, cams.size[1] as f32));
     let (min, max) = (a.min(b), a.max(b));
-    let span = (max.x - min.x).max(1.0);
-    let step = [16.0f32, 32.0, 64.0, 128.0, 256.0, 512.0, 1024.0].into_iter().find(|s| span / s < 60.0).unwrap_or(2048.0);
+    // Squares as set, doubled while they'd be too many lines to see.
+    let step = |size: f32, span: f32| {
+        let mut s = size.max(0.01);
+        while span / s >= 60.0 && s < 1e7 {
+            s *= 2.0;
+        }
+        s
+    };
+    let (sx, sy) = (step(g.size[0], (max.x - min.x).max(1.0)), step(g.size[1], (max.y - min.y).max(1.0)));
+    let (ox, oy) = (g.offset[0], g.offset[1]);
     let c = [1.0, 1.0, 1.0, 0.07];
-    let mut x = (min.x / step).floor() * step;
+    // The axes through the blueprint's origin are drawn over the grid instead.
+    let mut x = ((min.x - ox) / sx).floor() * sx + ox;
     while x <= max.x {
-        o.line2([x, min.y], [x, max.y], if x == 0.0 { [0.9, 0.3, 0.3, 0.6] } else { c });
-        x += step;
+        if x.abs() > 1e-3 {
+            o.line2([x, min.y], [x, max.y], c);
+        }
+        x += sx;
     }
-    let mut y = (min.y / step).floor() * step;
+    let mut y = ((min.y - oy) / sy).floor() * sy + oy;
     while y <= max.y {
-        o.line2([min.x, y], [max.x, y], if y == 0.0 { [0.3, 0.9, 0.3, 0.6] } else { c });
-        y += step;
+        if y.abs() > 1e-3 {
+            o.line2([min.x, y], [max.x, y], c);
+        }
+        y += sy;
+    }
+    if min.x <= 0.0 && max.x >= 0.0 {
+        o.line2([0.0, min.y], [0.0, max.y], [0.9, 0.3, 0.3, 0.6]);
+    }
+    if min.y <= 0.0 && max.y >= 0.0 {
+        o.line2([min.x, 0.0], [max.x, 0.0], [0.3, 0.9, 0.3, 0.6]);
     }
 }
 
 fn grid_3d(o: &mut Overlay) {
-    for i in -20..=20 {
-        let f = i as f32;
+    let g = crate::view_tools::prefs().grid;
+    let s = g.size_3d.max(0.001);
+    let [ox, oy, oz] = g.offset;
+    let n = 20;
+    let (lo, hi) = (-(n as f32) * s, n as f32 * s);
+    for i in -n..=n {
+        let f = i as f32 * s;
         let c = if i == 0 { [0.6, 0.6, 0.6, 0.5] } else { [1.0, 1.0, 1.0, 0.09] };
-        o.line3(Vec3::new(f, 0.0, -20.0), Vec3::new(f, 0.0, 20.0), if i == 0 { [0.3, 0.3, 0.9, 0.8] } else { c });
-        o.line3(Vec3::new(-20.0, 0.0, f), Vec3::new(20.0, 0.0, f), if i == 0 { [0.9, 0.3, 0.3, 0.8] } else { c });
+        o.line3(Vec3::new(ox + f, oy, oz + lo), Vec3::new(ox + f, oy, oz + hi), if i == 0 { [0.3, 0.3, 0.9, 0.8] } else { c });
+        o.line3(Vec3::new(ox + lo, oy, oz + f), Vec3::new(ox + hi, oy, oz + f), if i == 0 { [0.9, 0.3, 0.3, 0.8] } else { c });
     }
 }
 

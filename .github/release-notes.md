@@ -10,6 +10,21 @@ New in 0.8.2:
   - A palette kept in the file; load any palette from lospec.com by its name.
   - Canvas size, scale ×2/×3/×½, flips, copy/cut/paste of a selection, undo and redo, and export to an animated GIF or a single frame.
   - The source is a .pixel file. Saving also writes the sprite sheet (.png) and its sprite settings, so it works anywhere a picture does.
+  - Aseprite files (.aseprite, .ase) open in it with their layers, frames, tags and palette (right-click → Edit in Sprite editor); double-clicking one still opens Aseprite if you have it.
+- Scripts:
+  - Ctrl+Z and Ctrl+Y undo and redo typing in a script (they used to undo the blueprint instead).
+  - Enter between brackets ({}, () or []) opens them up: the cursor goes on an indented line and the closing bracket on the line below.
+  - Each step of indenting has its own color, a thin line and a faint band (Appearance → Code → Colored indents to turn it off).
+  - Ctrl+wheel over a script makes its text bigger or smaller (Ctrl+0 puts it back).
+  - The empty line after a script's last line break no longer has a line number.
+  - Script windows: GEX Docs (was Commands) and the new JLB Docs, the whole .jlb language reference, searchable. The Vim button is gone (":vim" in the command line still switches Vim keys).
+  - Events → New script asks for the script's name first.
+- Interface size: GEX settings → Editor makes all of GEX bigger or smaller (Ctrl+plus and Ctrl+minus too, and they're remembered).
+- Grid: GEX settings → Editor sets the size of the grid's squares (x and y in 2D, and in 3D) and where it starts from the blueprint's origin (x, y, z).
+- Assets panel:
+  - Scripts attached to any object or blueprint aren't listed (open them from the object's Events); only scripts nothing uses are.
+  - Import files… (now on every system) and Find assets online (was Get free assets) are at the bottom of the panel. Open project folder is in the File menu, and undoing a file change is in the Edit menu.
+- Find assets online and Sprite settings are tabbed windows like the others.
 
 New in 0.8.1:
 - Achievements and score boards: Project settings → Online. Name your achievements and boards there, and they work in scripts at once: ACHIEVE("first_coin"), ACHIEVED, ACHIEVEMENTS, POST_SCORE("high_scores", score), BEST_SCORE, plus the events on_achievement(name) and on_online(service, what, ok, message). They're always kept on the player's computer.

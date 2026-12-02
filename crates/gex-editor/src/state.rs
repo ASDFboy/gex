@@ -1802,6 +1802,48 @@ impl EditorState {
         if base.is_empty() { "script".to_string() } else { base }
     }
 
+    /// The name a new script for an object starts as ("player", "player_2"...), for asking.
+    pub fn new_script_suggestion(&self, id: ObjectId, neo: bool) -> String {
+        let ext = if neo { "neo" } else { "jlb" };
+        let base = Self::script_base(&self.tree.objects[id].name);
+        let dir = self.script_dir();
+        let mut name = base.clone();
+        let mut i = 2;
+        while self.project.res_to_path(&format!("{}/{}.{}", dir, name, ext)).is_some_and(|p| p.exists()) {
+            name = format!("{}_{}", base, i);
+            i += 1;
+        }
+        name
+    }
+
+    /// Where new scripts for this blueprint's objects go: beside it.
+    fn script_dir(&self) -> String {
+        self.blueprint_res.as_deref().and_then(|r| r.rsplit_once('/')).map(|(d, _)| d.trim_end_matches('/').to_string()).filter(|d| d.len() > "res:/".len()).unwrap_or_else(|| "res:/".into())
+    }
+
+    /// A script with the name given (asked for in Events → New script), attached and opened.
+    pub fn new_script_called(&mut self, id: ObjectId, name: &str, neo: bool) -> Result<String, String> {
+        let ext = if neo { "neo" } else { "jlb" };
+        let name = name.trim().trim_end_matches(&format!(".{}", ext)).trim();
+        let clean: String = name.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+        if clean.is_empty() {
+            return Err("give it a name".into());
+        }
+        let res = format!("{}/{}.{}", self.script_dir(), clean, ext);
+        let p = self.project.res_to_path(&res).ok_or("not a project folder")?;
+        if p.exists() {
+            return Err(format!("there's already a {}.{} here", clean, ext));
+        }
+        let text = if neo { gex_core::neo::to_text(&gex_core::neo::new_sheet()) } else { format!(">> {}'s script. `self` is the object.\n", self.tree.objects[id].name) };
+        let _ = std::fs::create_dir_all(p.parent().ok_or("no folder")?);
+        std::fs::write(&p, text).map_err(|e| format!("couldn't make {}: {}", res, e))?;
+        self.will_change("script");
+        self.tree.objects[id].scripts.push(res.clone());
+        self.open_script(&res, None);
+        self.file_undo.push(FileOp::Created(vec![res.clone()]));
+        Ok(res)
+    }
+
     /// Makes a script for an object, attaches and opens it. `event`: the event it's for
     /// (part of its name), or "" for a general script.
     fn new_script_named(&mut self, id: ObjectId, event: &str, neo: bool) -> Option<String> {

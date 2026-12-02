@@ -49,8 +49,27 @@ pub enum Scope {
     Project,
 }
 
+/// The blueprint view's grid: its squares and where they start (GEX settings → Editor).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Grid {
+    /// A square's width and height in 2D (pixels).
+    pub size: [f32; 2],
+    /// A square's size in 3D (units).
+    pub size_3d: f32,
+    /// Where the grid starts, from the blueprint's origin: x and y in 2D (pixels); x, y
+    /// (height) and z in 3D (units).
+    pub offset: [f32; 3],
+}
+
+impl Default for Grid {
+    fn default() -> Self {
+        Grid { size: [16.0, 16.0], size_3d: 1.0, offset: [0.0; 3] }
+    }
+}
+
 /// GEX settings → Editor (this computer, every project).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
     pub scope: Scope,
@@ -60,6 +79,17 @@ pub struct Prefs {
     pub neo_scripts: bool,
     /// "+ Instance" offers the generic prefabs too (coins, chests, platforms...), not just players.
     pub more_prefabs: bool,
+    pub grid: Grid,
+    /// The whole editor bigger or smaller (1: as designed).
+    pub ui_zoom: f32,
+    /// Script text bigger or smaller (Ctrl+wheel over a script).
+    pub code_zoom: f32,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs { scope: Scope::default(), defaults: ViewTools::default(), neo_scripts: false, more_prefabs: false, grid: Grid::default(), ui_zoom: 1.0, code_zoom: 1.0 }
+    }
 }
 
 fn prefs_file() -> std::path::PathBuf {

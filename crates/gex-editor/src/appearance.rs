@@ -378,6 +378,7 @@ fn code_ui(ui: &mut egui::Ui, t: &mut Theme) {
         color_row(ui, "Line numbers", "The numbers down the left", &mut k.line_numbers);
         color_row(ui, "Line number strip", "Behind the line numbers (see-through for none)", &mut k.gutter);
         color_row(ui, "Cursor's line", "Behind the line being written (see-through for none)", &mut k.current_line);
+        ui.checkbox(&mut k.indent_colors, "Colored indents").tip("Each step of indenting gets its own color, as a thin line and a faint band, so blocks are easy to follow");
         ui.checkbox(&mut k.indent_guides, "Indent guides").tip("Faint lines down each step of indenting");
         if k.indent_guides {
             color_row(ui, "Indent guide color", "", &mut k.indent_guide);
@@ -479,12 +480,38 @@ fn fonts_ui(ui: &mut egui::Ui, t: &mut Theme) {
 }
 
 /// The system's file dialogs (Windows' own; elsewhere zenity or the Mac's).
-mod dialog {
+pub(crate) mod dialog {
     use std::path::PathBuf;
 
     #[cfg(windows)]
     pub fn open(name: &str, exts: &[&str]) -> Option<PathBuf> {
         rfd::FileDialog::new().add_filter(name, exts).pick_file()
+    }
+
+    /// Several files to bring in (none if cancelled).
+    #[cfg(windows)]
+    pub fn open_many() -> Vec<PathBuf> {
+        rfd::FileDialog::new().pick_files().unwrap_or_default()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn open_many() -> Vec<PathBuf> {
+        let script = "set fs to choose file with multiple selections allowed\nset out to \"\"\nrepeat with f in fs\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out";
+        lines("osascript", &["-e".into(), script.into()])
+    }
+
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    pub fn open_many() -> Vec<PathBuf> {
+        lines("zenity", &["--file-selection".into(), "--multiple".into(), "--separator=\n".into()])
+    }
+
+    #[cfg(not(windows))]
+    fn lines(cmd: &str, args: &[String]) -> Vec<PathBuf> {
+        let Ok(out) = std::process::Command::new(cmd).args(args).output() else { return Vec::new() };
+        if !out.status.success() {
+            return Vec::new();
+        }
+        String::from_utf8_lossy(&out.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).map(PathBuf::from).collect()
     }
 
     #[cfg(windows)]

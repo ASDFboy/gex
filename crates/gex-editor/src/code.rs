@@ -207,6 +207,95 @@ fn find_definition(st: &EditorState, res: &str, name: &str) -> Option<(String, u
     None
 }
 
+/// After a line break typed at `at` (just after the '\n'): the text with the new line indented,
+/// and where the cursor goes. None when nothing changes.
+fn indent_after_enter(c: &[char], at: usize) -> Option<(String, usize)> {
+    let ls = c[..at - 1].iter().rposition(|x| *x == '\n').map(|p| p + 1).unwrap_or(0);
+    let prev: String = c[ls..at - 1].iter().collect();
+    let base: String = prev.chars().take_while(|x| *x == ' ' || *x == '\t').collect();
+    // One step more: a tab, or four spaces where the line is indented with spaces.
+    let unit = if base.contains(' ') { "    " } else { "\t" };
+    let opener = prev.trim_end().chars().last().filter(|x| matches!(x, '{' | '(' | '['));
+    let mut indent = base.clone();
+    if opener.is_some() {
+        indent.push_str(unit);
+    }
+    // What follows the cursor on its line (spaces before it go).
+    let rest_start = at + c[at..].iter().take_while(|x| **x == ' ' || **x == '\t').count();
+    let closer = opener.map(|o| match o {
+        '{' => '}',
+        '(' => ')',
+        _ => ']',
+    });
+    let split = closer.is_some() && c.get(rest_start) == closer.as_ref();
+    if indent.is_empty() && !split {
+        return None;
+    }
+    let mut out: Vec<char> = c[..at].to_vec();
+    out.extend(indent.chars());
+    let cursor = out.len();
+    if split {
+        out.push('\n');
+        out.extend(base.chars());
+        out.extend(&c[rest_start..]);
+    } else {
+        out.extend(&c[at..]);
+    }
+    Some((out.into_iter().collect(), cursor))
+}
+
+/// Colored indent marks: each step of indenting (4 spaces or a tab) gets a thin line and a faint
+/// band in its own color. Blank lines inside a block keep its marks.
+fn indent_marks(ui: &egui::Ui, galley: &egui::Galley, origin: egui::Vec2, font: &FontId, out: &mut Vec<egui::Shape>) {
+    let clip = ui.clip_rect();
+    let step = ui.fonts_mut(|f| f.glyph_width(font, ' ')) * 4.0;
+    if step <= 0.0 {
+        return;
+    }
+    let colors = [theme::yellow(), theme::pink(), theme::purple(), theme::cyan(), theme::green(), theme::orange()];
+    let rows = &galley.rows;
+    // Each row's indent in steps; a blank row takes the smaller of its neighbours'.
+    let mut levels: Vec<Option<usize>> = rows
+        .iter()
+        .map(|r| {
+            let g = &r.row.glyphs;
+            let blank = g.iter().all(|g| g.chr == ' ' || g.chr == '\t');
+            let w: f32 = g.iter().take_while(|g| g.chr == ' ' || g.chr == '\t').map(|g| g.advance_width).sum();
+            (!blank).then(|| (w / step + 0.01).floor() as usize)
+        })
+        .collect();
+    let mut prev = vec![0usize; rows.len()];
+    let mut last = 0;
+    for (i, l) in levels.iter().enumerate() {
+        if let Some(l) = l {
+            last = *l;
+        }
+        prev[i] = last;
+    }
+    let mut next = 0;
+    for i in (0..rows.len()).rev() {
+        match levels[i] {
+            Some(l) => next = l,
+            None => levels[i] = Some(prev[i].min(next)),
+        }
+    }
+    for (row, level) in rows.iter().zip(levels) {
+        let y = row.pos.y + origin.y;
+        let h = row.row.size.y;
+        if y > clip.bottom() || y + h < clip.top() {
+            continue;
+        }
+        for n in 0..level.unwrap_or(0) {
+            let c = colors[n % colors.len()];
+            let x = row.pos.x + origin.x + n as f32 * step;
+            let band = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(step, h));
+            out.push(egui::Shape::rect_filled(band, 0.0, theme::alpha(c, 10)));
+            let gx = (x + 1.0).round() + 0.5;
+            out.push(egui::Shape::line_segment([egui::pos2(gx, y), egui::pos2(gx, y + h)], egui::Stroke::new(1.5, theme::alpha(c, 80))));
+        }
+    }
+}
+
 pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     if res.ends_with(gex_core::neo::EXT) {
         return crate::neo_ui::sheet_ui(ui, st, res);
@@ -242,6 +331,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     }
     let mut save = false;
     let mut f1_command: Option<String> = None;
+    let mut open_jlb = false;
     ui.horizontal(|ui| {
         if ui.add_enabled(s.dirty(), egui::Button::new("Save")).tip("Saves this script (Ctrl+S).").clicked() {
             save = true;
@@ -250,7 +340,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             s.find = if s.find.is_some() { None } else { Some((String::new(), String::new())) };
         }
         if ui.button("JLB Docs").tip("The .jlb language itself: syntax, values, operators, IF and loops, functions, tables, errors, built-in commands. Searchable").clicked() {
-            crate::jlb_docs::open(st);
+            open_jlb = true;
         }
         if ui.button("GEX Docs").tip("Every engine command, explained with examples (F1; F1 on a command opens its page)").clicked() {
             f1_command = Some(String::new());
@@ -425,7 +515,19 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
 
     let look = crate::themes::current();
     let k = &look.code;
-    let font = FontId::monospace(k.size);
+    // Ctrl+wheel over the script zooms its text (kept for every script); Ctrl+0 puts it back.
+    let mut zoom = crate::view_tools::prefs().code_zoom;
+    if ui.rect_contains_pointer(ui.available_rect_before_wrap()) {
+        let (z, reset) = ui.input(|i| (i.zoom_delta(), i.modifiers.command && i.key_pressed(egui::Key::Num0)));
+        let new = if reset { 1.0 } else { (zoom * z).clamp(0.5, 4.0) };
+        if (new - zoom).abs() > 1e-4 {
+            zoom = new;
+            let mut p = crate::view_tools::prefs();
+            p.code_zoom = zoom;
+            crate::view_tools::set_prefs(p);
+        }
+    }
+    let font = FontId::monospace((k.size * zoom).round().max(6.0));
     let row_h = ui.fonts_mut(|f| f.row_height(&font));
     let lines = s.text.lines().count().max(1) + usize::from(s.text.ends_with('\n'));
     let bad_lines: Vec<usize> = s.problems.iter().map(|p| p.0).collect();
@@ -458,7 +560,11 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             if k.gutter.c().a() > 0 {
                 painter.rect_filled(g_rect, 0.0, k.gutter.c());
             }
-            for n in 1..=lines {
+            // The empty line after a file's last line break gets no number unless the cursor is
+            // on it (there's nothing there).
+            let at_end = ui.memory(|m| m.has_focus(id)) && egui::TextEdit::load_state(ui.ctx(), id).and_then(|t| t.cursor.char_range()).is_some_and(|r| r.primary.index.0 >= s.text.chars().count());
+            let numbered = if s.text.ends_with('\n') && !at_end { lines.saturating_sub(1).max(1) } else { lines };
+            for n in 1..=numbered {
                 let y = g_rect.top() + (n - 1) as f32 * row_h;
                 let r = egui::Rect::from_min_size(egui::pos2(g_rect.left(), y), egui::vec2(gutter_w, row_h));
                 if paused_here == Some(n) {
@@ -511,6 +617,9 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                         let p = out.galley.pos_from_cursor(r.primary).translate(origin);
                         back.push(egui::Shape::rect_filled(egui::Rect::from_x_y_ranges(out.response.rect.x_range(), p.y_range()), 0.0, k.current_line.c()));
                     }
+                }
+                if k.indent_colors {
+                    indent_marks(ui, &out.galley, origin, &font, &mut back);
                 }
                 if k.indent_guides {
                     let clip = ui.clip_rect();
@@ -603,22 +712,19 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
 
     // Completion popup, from what's just been typed.
     let mut now_cursor = egui::TextEdit::load_state(ui.ctx(), id).and_then(|st| st.cursor.char_range()).map(|r| r.primary.index.0).unwrap_or(0);
-    // Enter keeps the indentation (one more level after a "{"). Only when a line break was just
-    // typed: Backspace that leaves the cursor at a line's start mustn't put the indent back.
+    // Enter keeps the indentation (one more level after a "{", "(" or "["). Between a pair
+    // ("{|}") the closing one goes on a line of its own below, back at the line's indent:
+    //     {
+    //         |
+    //     }
+    // Only when a line break was just typed: Backspace that leaves the cursor at a line's
+    // start mustn't put the indent back.
     if typed && grew > 0 && now_cursor > 0 {
         let c: Vec<char> = s.text.chars().collect();
         if c.get(now_cursor - 1) == Some(&'\n') {
-            let ls = c[..now_cursor - 1].iter().rposition(|x| *x == '\n').map(|p| p + 1).unwrap_or(0);
-            let prev: String = c[ls..now_cursor - 1].iter().collect();
-            let mut indent: String = prev.chars().take_while(|x| *x == ' ' || *x == '\t').collect();
-            if prev.trim_end().ends_with('{') {
-                indent.push('\t');
-            }
-            if !indent.is_empty() {
-                let mut nc = c.clone();
-                nc.splice(now_cursor..now_cursor, indent.chars());
-                s.text = nc.iter().collect();
-                now_cursor += indent.chars().count();
+            if let Some((text, cursor)) = indent_after_enter(&c, now_cursor) {
+                s.text = text;
+                now_cursor = cursor;
                 let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
                 state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(now_cursor))));
                 state.store(ui.ctx(), id);
@@ -673,6 +779,9 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     condition_window(ui.ctx(), st);
     if save {
         st.save_script(res);
+    }
+    if open_jlb {
+        crate::jlb_docs::open(st);
     }
     if ui.data(|d| d.get_temp::<bool>(egui::Id::new("vim wants command"))).unwrap_or(false) {
         ui.data_mut(|d| d.remove::<bool>(egui::Id::new("vim wants command")));
@@ -737,5 +846,38 @@ fn condition_window(ctx: &egui::Context, st: &mut EditorState) {
         }
         None if open => st.bp_edit = Some((res, line, text)),
         None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::indent_after_enter;
+
+    fn enter(text: &str) -> (String, usize) {
+        // `|` marks the cursor; a line break is typed there.
+        let at = text.find('|').unwrap();
+        let typed = format!("{}\n{}", &text[..at], &text[at + 1..]);
+        let c: Vec<char> = typed.chars().collect();
+        indent_after_enter(&c, at + 1).unwrap_or((typed.clone(), at + 1))
+    }
+
+    #[test]
+    fn enter_between_brackets_opens_a_block() {
+        let (t, cur) = enter("DEF f() {|}");
+        assert_eq!(t, "DEF f() {\n\t\n}");
+        assert_eq!(cur, "DEF f() {\n\t".chars().count());
+        // Indented with spaces: four more, and the closer back at the line's indent.
+        let (t, _) = enter("    IF a {|}");
+        assert_eq!(t, "    IF a {\n        \n    }");
+        let (t, _) = enter("x = foo(|)");
+        assert_eq!(t, "x = foo(\n\t\n)");
+        let (t, _) = enter("t = [|  ]");
+        assert_eq!(t, "t = [\n\t\n]");
+        // After an opener with no closer: just one more step.
+        let (t, _) = enter("IF a {|");
+        assert_eq!(t, "IF a {\n\t");
+        // Otherwise the line's own indent.
+        let (t, _) = enter("\tx = 1|");
+        assert_eq!(t, "\tx = 1\n\t");
     }
 }

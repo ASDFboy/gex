@@ -1182,8 +1182,8 @@ pub fn events(ui: &mut egui::Ui, st: &mut EditorState) {
         crate::docs::menu(ui, "New script", |ui| {
             crate::theme::fade_in(ui);
             for neo in script_kinds() {
-                if ui.button(if neo { "neoScript" } else { "JLB script" }).tip(script_kind_tip(neo)).clicked() {
-                    st.new_script_for(id, neo);
+                if ui.button(if neo { "neoScript…" } else { "JLB script…" }).tip(script_kind_tip(neo)).clicked() {
+                    set_dialog(ui.ctx(), AssetDialog::NewScript(id, neo, st.new_script_suggestion(id, neo)));
                     ui.close();
                 }
             }
@@ -1460,12 +1460,16 @@ fn project_files(ui: &egui::Ui, st: &EditorState) -> std::sync::Arc<Vec<(String,
             out.push((e.path, e.is_dir));
         }
     }
-    // A script that belongs to just one object isn't listed: it's opened from that object
-    // (Events). Counted over every blueprint file, with the open one as it is right now.
+    // A script attached to anything isn't listed: it's opened from its objects (Events). Only
+    // scripts no object or blueprint uses show here. Counted over every blueprint file, with
+    // the open one as it is right now.
     {
         type Uses = (u64, std::sync::Arc<Vec<String>>);
         let uid = egui::Id::new("blueprint texts");
-        let blueprints: Vec<&String> = out.iter().filter(|(p, d)| !d && p.ends_with(".jblueprint") && Some(p) != st.blueprint_res.as_ref()).map(|(p, _)| p).collect();
+        // Open blueprints count as they are now (changes not saved yet included), the rest
+        // as saved.
+        let open_docs: Vec<&String> = st.docs.iter().filter_map(|d| d.blueprint_res.as_ref()).collect();
+        let blueprints: Vec<&String> = out.iter().filter(|(p, d)| !d && p.ends_with(".jblueprint") && Some(p) != st.blueprint_res.as_ref() && !open_docs.contains(&p)).map(|(p, _)| p).collect();
         let stamp = blueprints.iter().fold(blueprints.len() as u64, |h, p| {
             let m = st.project.res_to_path(p).and_then(|f| std::fs::metadata(f).ok());
             let t = m.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64);
@@ -1479,13 +1483,14 @@ fn project_files(ui: &egui::Ui, st: &EditorState) -> std::sync::Arc<Vec<(String,
                 t
             }
         };
-        let here = |script: &str| st.tree.objects.iter().filter(|(_, n)| !n.from_instance && n.scripts.iter().any(|x| x == script)).count();
+        let uses = |t: &gex_core::BlueprintTree, script: &str| t.objects.iter().filter(|(_, n)| !n.from_instance && n.scripts.iter().any(|x| x == script)).count();
+        let here = |script: &str| uses(&st.tree, script) + st.docs.iter().map(|d| uses(&d.tree, script)).sum::<usize>();
         out.retain(|(p, d)| {
             if *d || !gex_core::neo::is_script(p) {
                 return true;
             }
             let quoted = format!("\"{}\"", p);
-            texts.iter().map(|t| t.matches(quoted.as_str()).count()).sum::<usize>() + here(p) != 1
+            here(p) == 0 && !texts.iter().any(|t| t.contains(quoted.as_str()))
         });
     }
     out.sort_by_key(|p| p.0.to_lowercase());
@@ -1878,32 +1883,6 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
                 let name = r.rsplit('/').next().unwrap_or("").to_string();
                 set_dialog(ui.ctx(), AssetDialog::Rename(r, name));
             }
-            crate::docs::menu(ui, "More", |ui| { crate::theme::fade_in(ui);
-                #[cfg(windows)]
-                if ui.button("Import files…").tip("Copies files from your computer into the selected folder.").clicked() {
-                    if let Some(files) = rfd::FileDialog::new().pick_files() {
-                        st.import_files(&files);
-                    }
-                    ui.close();
-                }
-                if ui.button("Get free assets…").tip("Browse Poly Haven and ambientCG (free CC0 textures, skies and models) and download into the project; links to Kenney, Quaternius and more").clicked() {
-                    crate::asset_store::open();
-                    ui.close();
-                }
-                if ui.button("Open project folder").tip("In the file manager. Files dropped on the GEX window are imported too").clicked() {
-                    crate::files::reveal(&st.project.dir);
-                    ui.close();
-                }
-                if let Some(last) = st.file_undo.last() {
-                    ui.separator();
-                    if ui.button(format!("Undo: {}", last.describe())).clicked() {
-                        st.undo_file_op();
-                        ui.close();
-                    }
-                }
-            })
-            .response
-            .tip("Get free assets, import files, open the project folder, undo the last file change");
         });
     }
     ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));
@@ -1911,7 +1890,23 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
     let needle = filter.trim().to_lowercase();
     let preview = st.asset_selected.clone().filter(|s| gex_assets::image_load::is_image(s) || gex_assets::model::is_model(s) || is_sound(s));
     let preview_h = if preview.is_some() { 190.0 } else { 0.0 };
-    egui::ScrollArea::vertical().id_salt("asset tree").max_height((ui.available_height() - preview_h).max(60.0)).auto_shrink([false, false]).show(ui, |ui| {
+    // At the very bottom: bringing files in.
+    let bottom_h = if st.playing.is_none() { 30.0 } else { 0.0 };
+    if bottom_h > 0.0 {
+        let panel = ui.max_rect();
+        let r = egui::Rect::from_min_max(egui::pos2(panel.left(), panel.bottom() - 24.0), panel.right_bottom());
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        if row.button("Import files…").tip(format!("Copies files from your computer into {}. Files dropped on the GEX window are imported too (a .zip is unpacked)", if st.asset_dir == "res://" { "the project's top folder".to_string() } else { st.asset_dir.trim_start_matches("res://").to_string() })).clicked() {
+            let files = crate::appearance::dialog::open_many();
+            if !files.is_empty() {
+                st.import_files(&files);
+            }
+        }
+        if row.button("Find assets online").tip("Browse Poly Haven and ambientCG (free CC0 textures, skies and models) and download them into the project; links to Kenney, Quaternius and more").clicked() {
+            crate::asset_store::open();
+        }
+    }
+    egui::ScrollArea::vertical().id_salt("asset tree").max_height((ui.available_height() - preview_h - bottom_h).max(60.0)).auto_shrink([false, false]).show(ui, |ui| {
         if !needle.is_empty() {
             // Searching: the matching files, flat.
             let found: Vec<&(String, bool)> = files.iter().filter(|(p, d)| !d && p.rsplit('/').next().unwrap_or(p).to_lowercase().contains(&needle)).collect();
@@ -2103,6 +2098,8 @@ pub fn console(ui: &mut egui::Ui, st: &mut EditorState) {
 enum AssetDialog {
     Rename(String, String),
     Delete(String),
+    /// A new script for an object: is it a neoScript, and its name so far.
+    NewScript(gex_core::ObjectId, bool, String),
 }
 
 fn dialog_id() -> egui::Id {
@@ -2124,6 +2121,7 @@ pub fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
     let title = match &d {
         AssetDialog::Rename(..) => "Rename",
         AssetDialog::Delete(_) => "Delete",
+        AssetDialog::NewScript(..) => "New script",
     };
     egui::Window::new(title).collapsible(false).resizable(false).open(&mut open).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(&ctx, |ui| {
         theme::fade_in(ui);
@@ -2158,6 +2156,34 @@ pub fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
                 }
             }
         }
+        AssetDialog::NewScript(id, neo, name) => {
+            if st.tree.objects.get(*id).is_none() {
+                done = true;
+                return;
+            }
+            ui.label(format!("A new {} for {}, named:", if *neo { "neoScript" } else { "JLB script" }, st.tree.objects[*id].name));
+            let mut out = egui::TextEdit::singleline(name).hint_text("player_move").show(ui);
+            let fresh = egui::Id::new("new script picked");
+            if !ui.data(|d| d.get_temp::<bool>(fresh).unwrap_or(false)) {
+                out.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(name.chars().count()))));
+                out.state.store(ui.ctx(), out.response.id);
+                ui.data_mut(|d| d.insert_temp(fresh, true));
+            }
+            out.response.request_focus();
+            ui.label(RichText::new(format!("It's made beside the blueprint, attached to the object and opened (.{}).", if *neo { "neo" } else { "jlb" })).small().color(theme::text_dim()));
+            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.horizontal(|ui| {
+                if ui.button("Make it").clicked() || enter {
+                    match st.new_script_called(*id, name, *neo) {
+                        Ok(_) => done = true,
+                        Err(e) => st.status = e,
+                    }
+                }
+                if ui.button("Cancel").clicked() {
+                    done = true;
+                }
+            });
+        }
         AssetDialog::Delete(res) => {
             ui.label(format!("Move {} to the trash?", res));
             // Looked up once per dialog, not every frame.
@@ -2189,6 +2215,7 @@ pub fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
         if let AssetDialog::Rename(res, _) = &d {
             ctx.data_mut(|m| m.remove::<bool>(egui::Id::new(("rename picked", res.as_str()))));
         }
+        ctx.data_mut(|m| m.remove::<bool>(egui::Id::new("new script picked")));
     }
     ctx.data_mut(|m| m.insert_temp(dialog_id(), if keep { Some(d) } else { None }));
 }

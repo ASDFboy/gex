@@ -467,6 +467,10 @@ impl EditorApp {
                         ui.close();
                     }
                 });
+                if ui.button("Open project folder").tip("Shows the project's folder in the file manager").clicked() {
+                    crate::files::reveal(&st.project.dir);
+                    ui.close();
+                }
                 if ui.button("Set as main blueprint").tip("The game starts in this blueprint").clicked() {
                     if let Some(r) = st.blueprint_res.clone() {
                         st.project.config.main_blueprint = r;
@@ -664,8 +668,9 @@ impl EditorApp {
                 i.key_pressed(egui::Key::F6),
                 i.modifiers.shift,
                 i.consume_key(egui::Modifiers::COMMAND, egui::Key::S),
-                i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z),
-                i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y),
+                // While typing, Ctrl+Z and Ctrl+Y are the text box's own undo and redo.
+                !typing && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z),
+                !typing && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y),
                 i.consume_key(egui::Modifiers::COMMAND, egui::Key::D),
                 i.key_pressed(egui::Key::Delete),
                 i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if t == ":")),
@@ -1099,6 +1104,30 @@ fn editor_settings_page(ui: &mut egui::Ui) {
     use crate::view_tools::{prefs, set_prefs, Scope};
     let mut p = prefs();
     let before = p;
+    theme::title(ui, "Interface size");
+    ui.horizontal(|ui| {
+        // Taken up when the slider is let go (everything resizing under the mouse mid-drag
+        // would move the slider away).
+        let id = egui::Id::new("ui zoom pending");
+        let mut pct: f32 = ui.data(|d| d.get_temp(id)).unwrap_or((p.ui_zoom * 100.0).round());
+        let r = ui.add(egui::Slider::new(&mut pct, 50.0..=250.0).step_by(5.0).suffix("%")).tip("Makes all of GEX bigger or smaller (also Ctrl+plus and Ctrl+minus)");
+        if r.dragged() {
+            ui.data_mut(|d| d.insert_temp(id, pct));
+        } else {
+            ui.data_mut(|d| d.remove::<f32>(id));
+            p.ui_zoom = pct / 100.0;
+        }
+        if ui.small_button("100%").clicked() {
+            p.ui_zoom = 1.0;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(format!("Script text: {}% (Ctrl+wheel over a script, Ctrl+0 resets)", (p.code_zoom * 100.0).round())).small().color(theme::text_dim()));
+        if p.code_zoom != 1.0 && ui.small_button("100%").clicked() {
+            p.code_zoom = 1.0;
+        }
+    });
+    ui.add_space(8.0);
     theme::title(ui, "New scripts");
     ui.radio_value(&mut p.neo_scripts, false, "JLB scripts (typed code)");
     ui.radio_value(&mut p.neo_scripts, true, "neoScripts (rows of conditions and actions)");
@@ -1129,6 +1158,35 @@ fn editor_settings_page(ui: &mut egui::Ui) {
         ui.end_row();
         ui.label("Colliders");
         ui.checkbox(&mut d.colliders, "outlined");
+        ui.end_row();
+    });
+    ui.add_space(8.0);
+    theme::title(ui, "Grid");
+    ui.label(RichText::new("The grid in the blueprint view: how big its squares are and where they start, from the blueprint's origin. (Far out, squares are shown doubled so the grid stays readable.)").small().color(theme::text_dim()));
+    egui::Grid::new("grid settings").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+        let g = &mut p.grid;
+        ui.label("Square size in 2D");
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut g.size[0]).range(1.0..=4096.0).speed(0.5).prefix("x ").suffix(" px"));
+            ui.add(egui::DragValue::new(&mut g.size[1]).range(1.0..=4096.0).speed(0.5).prefix("y ").suffix(" px"));
+        });
+        ui.end_row();
+        ui.label("Square size in 3D");
+        ui.add(egui::DragValue::new(&mut g.size_3d).range(0.01..=1000.0).speed(0.05).suffix(" m"));
+        ui.end_row();
+        ui.label("Offset");
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut g.offset[0]).speed(0.5).prefix("x "));
+            ui.add(egui::DragValue::new(&mut g.offset[1]).speed(0.5).prefix("y "));
+            ui.add(egui::DragValue::new(&mut g.offset[2]).speed(0.5).prefix("z ")).tip("3D only: the grid's z. In 3D, y is its height");
+        })
+        .response
+        .tip("Pixels in 2D, meters in 3D");
+        ui.end_row();
+        ui.label("");
+        if ui.small_button("Reset grid").clicked() {
+            *g = Default::default();
+        }
         ui.end_row();
     });
     if p != before {
@@ -1457,6 +1515,7 @@ impl eframe::App for EditorApp {
             self.windows(&ctx);
             return;
         }
+        apply_ui_zoom(&ctx);
         self.shortcuts(&ctx);
         self.error_icon(&ctx);
         // Middle-click documentation, for what the last frame drew under the pointer.
@@ -1705,5 +1764,34 @@ fn splash_and_installer(ui: &mut egui::Ui, cfg: &mut gex_core::project::ProjectC
         ui.checkbox(&mut o.desktop_shortcut, "\"Add a shortcut to the desktop\" starts ticked");
         ui.checkbox(&mut o.choose_folder, "Players can choose where it's installed");
         ui.checkbox(&mut o.offer_play, "A Play button when it's installed");
+    });
+}
+
+/// GEX settings → Interface size, kept in step with Ctrl+plus / Ctrl+minus (egui's own keys).
+fn apply_ui_zoom(ctx: &egui::Context) {
+    thread_local! {
+        static APPLIED: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+    }
+    let want = crate::view_tools::prefs().ui_zoom.clamp(0.5, 2.5);
+    let now = ctx.zoom_factor();
+    APPLIED.with(|a| match a.get() {
+        None => {
+            if (now - want).abs() > 1e-3 {
+                ctx.set_zoom_factor(want);
+            }
+            a.set(Some(want));
+        }
+        Some(last) if (now - last).abs() > 1e-3 => {
+            // Changed with the keys: that's the setting now.
+            let mut p = crate::view_tools::prefs();
+            p.ui_zoom = now;
+            crate::view_tools::set_prefs(p);
+            a.set(Some(now));
+        }
+        Some(last) if (want - last).abs() > 1e-3 => {
+            ctx.set_zoom_factor(want);
+            a.set(Some(want));
+        }
+        _ => {}
     });
 }

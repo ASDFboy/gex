@@ -249,6 +249,8 @@ pub struct CodeLook {
     pub current_line: Col,
     /// Faint lines at each indent.
     pub indent_guides: bool,
+    /// Each step of indenting marked in its own color (a thin line and a faint band).
+    pub indent_colors: bool,
     pub indent_guide: Col,
     pub cursor: Col,
     pub cursor_width: f32,
@@ -283,6 +285,7 @@ impl Default for CodeLook {
             gutter: Col::CLEAR,
             current_line: Col::CLEAR,
             indent_guides: false,
+            indent_colors: true,
             indent_guide: white(18),
             cursor: Col::rgb(192, 222, 255),
             cursor_width: 2.0,
