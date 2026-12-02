@@ -69,6 +69,7 @@ struct SettingsForm {
 
 impl EditorApp {
     pub fn new(cc: &eframe::CreationContext, project: Option<PathBuf>) -> EditorApp {
+        crate::themes::load_chosen();
         theme::apply(&cc.egui_ctx);
         gex_script::commands::register();
         // Left over from the assistant GEX used to have.
@@ -335,13 +336,17 @@ impl EditorApp {
         };
         let mut open = true;
         crate::docks::show(ctx, crate::docks::Pane::GexSettings, &mut open, |ui| {
-            theme::tab_row(ui, &["GitHub", "Updates", "Editor"], &mut tab);
+            theme::tab_row(ui, &["GitHub", "Updates", "Editor", "Appearance"], &mut tab);
             if tab == 0 {
                 self.github.account_page(ui);
                 return;
             }
             if tab == 2 {
                 editor_settings_page(ui);
+                return;
+            }
+            if tab == 3 {
+                crate::appearance::page(ui);
                 return;
             }
             let u = &mut self.updater;

@@ -418,7 +418,9 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         }
     }
 
-    let font = FontId::monospace(14.0);
+    let look = crate::themes::current();
+    let k = &look.code;
+    let font = FontId::monospace(k.size);
     let row_h = ui.fonts_mut(|f| f.row_height(&font));
     let lines = s.text.lines().count().max(1) + usize::from(s.text.ends_with('\n'));
     let bad_lines: Vec<usize> = s.problems.iter().map(|p| p.0).collect();
@@ -436,12 +438,21 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     let mut typed = false;
     // Characters added by this frame's typing (negative when deleting).
     let mut grew: i64 = 0;
+    if k.background.c().a() > 0 {
+        ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, k.background.c());
+    }
     scroll.show(ui, |ui| {
+        ui.visuals_mut().text_cursor.stroke = egui::Stroke::new(k.cursor_width, k.cursor.c());
+        ui.visuals_mut().text_cursor.blink = k.cursor_blink;
+        ui.visuals_mut().selection.bg_fill = k.selection.c();
         ui.horizontal_top(|ui| {
             // Gutter: line numbers; click one for a breakpoint.
             let gutter_w = ui.fonts_mut(|f| f.glyph_width(&font, '0')) * 6.0;
             let (g_rect, g_resp) = ui.allocate_exact_size(egui::vec2(gutter_w, row_h * lines.max(30) as f32), egui::Sense::click());
             let painter = ui.painter_at(g_rect);
+            if k.gutter.c().a() > 0 {
+                painter.rect_filled(g_rect, 0.0, k.gutter.c());
+            }
             for n in 1..=lines {
                 let y = g_rect.top() + (n - 1) as f32 * row_h;
                 let r = egui::Rect::from_min_size(egui::pos2(g_rect.left(), y), egui::vec2(gutter_w, row_h));
@@ -455,7 +466,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                         painter.text(c, egui::Align2::CENTER_CENTER, "?", egui::FontId::monospace(row_h * 0.55), Color32::WHITE);
                     }
                 }
-                let c = if bad_lines.contains(&n) { theme::bad() } else { theme::c_comment() };
+                let c = if bad_lines.contains(&n) { theme::bad() } else { k.line_numbers.c() };
                 painter.text(egui::pos2(r.right() - 6.0, r.center().y), egui::Align2::RIGHT_CENTER, n.to_string(), font.clone(), c);
             }
             if let Some(p) = g_resp.interact_pointer_pos().filter(|_| g_resp.clicked()) {
@@ -473,6 +484,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 let job = highlight(text.as_str(), font.clone());
                 ui.fonts_mut(|f| f.layout_job(job))
             };
+            let under = ui.painter().add(egui::Shape::Noop);
             let before = s.text.clone();
             let out = egui::TextEdit::multiline(&mut s.text)
                 .id(id)
@@ -485,6 +497,37 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 .layouter(&mut layouter)
                 .show(ui);
             typed = s.text != before;
+            // Behind the text: the cursor's line and indent guides (if the theme has them).
+            {
+                let mut back = Vec::new();
+                let origin = out.galley_pos.to_vec2();
+                if k.current_line.c().a() > 0 && out.response.has_focus() {
+                    if let Some(r) = out.cursor_range {
+                        let p = out.galley.pos_from_cursor(r.primary).translate(origin);
+                        back.push(egui::Shape::rect_filled(egui::Rect::from_x_y_ranges(out.response.rect.x_range(), p.y_range()), 0.0, k.current_line.c()));
+                    }
+                }
+                if k.indent_guides {
+                    let clip = ui.clip_rect();
+                    let space = ui.fonts_mut(|f| f.glyph_width(&font, ' ')) * 4.0;
+                    for row in out.galley.rows.iter() {
+                        let y = row.pos.y + origin.y;
+                        if y > clip.bottom() || y + row.row.size.y < clip.top() {
+                            continue;
+                        }
+                        let mut x = 0.0;
+                        let indent: f32 = row.row.glyphs.iter().take_while(|g| g.chr == ' ' || g.chr == '\t').map(|g| g.advance_width).sum();
+                        while x + 0.5 < indent && space > 0.0 {
+                            let gx = (row.pos.x + origin.x + x + 1.0).round() + 0.5;
+                            back.push(egui::Shape::line_segment([egui::pos2(gx, y), egui::pos2(gx, y + row.row.size.y)], egui::Stroke::new(1.0, k.indent_guide.c())));
+                            x += space;
+                        }
+                    }
+                }
+                if !back.is_empty() {
+                    ui.painter().set(under, egui::Shape::Vec(back));
+                }
+            }
             grew = s.text.chars().count() as i64 - before.chars().count() as i64;
             // Middle-click a word: what it is.
             if let (true, Some(p)) = (crate::docs::clicked(ui.ctx()) && out.response.contains_pointer(), ui.ctx().pointer_latest_pos()) {

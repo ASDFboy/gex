@@ -267,7 +267,7 @@ fn event_ui(ui: &mut egui::Ui, e: &mut Event, path: &[usize], ops: &mut Vec<Op>,
     let top = path.len() == 1;
     let problem = problems.iter().find(|(p, _)| p.as_slice() == path).map(|(_, m)| m.clone());
     let stroke = if problem.is_some() { Stroke::new(1.0, theme::bad()) } else { row_edge() };
-    let frame = egui::Frame::new().fill(if top { row_fill() } else { sub_fill() }).stroke(stroke).inner_margin(6.0);
+    let frame = egui::Frame::new().fill(if top { row_fill() } else { sub_fill() }).stroke(stroke).inner_margin(6.0).corner_radius(crate::themes::current().code.row_radius);
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         if e.off {
@@ -451,7 +451,7 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     let mut ops = Vec::new();
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("neo scroll", res)).show(ui, |ui| {
         if show_vars {
-            egui::Frame::new().fill(row_fill()).stroke(row_edge()).inner_margin(6.0).show(ui, |ui| {
+            egui::Frame::new().fill(row_fill()).stroke(row_edge()).inner_margin(6.0).corner_radius(crate::themes::current().code.row_radius).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new("Variables (each object with this script has its own)").small().color(theme::text_dim()));
                 let mut gone = None;

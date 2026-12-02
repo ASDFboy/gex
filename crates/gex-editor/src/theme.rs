@@ -119,14 +119,20 @@ pub fn apply_fonts(ctx: &egui::Context) {
     let defs = crate::themes::font_definitions(&t);
     crate::text::set_base_fonts(defs.clone());
     ctx.set_fonts(defs);
+    apply_text_sizes(ctx);
+}
+
+/// The theme's text sizes (and heading font).
+pub fn apply_text_sizes(ctx: &egui::Context) {
+    let t = crate::themes::current();
     let scale = t.fonts.scale;
     ctx.global_style_mut(|s| {
         let base = egui::Style::default().text_styles;
         for (k, f) in s.text_styles.iter_mut() {
             if let Some(b) = base.get(k) {
                 f.size = b.size * scale;
-                if *k == egui::TextStyle::Heading && !t.fonts.heading.is_empty() {
-                    f.family = egui::FontFamily::Name("gex heading".into());
+                if *k == egui::TextStyle::Heading {
+                    f.family = if t.fonts.heading.is_empty() { b.family.clone() } else { egui::FontFamily::Name("gex heading".into()) };
                 }
             }
         }
@@ -138,7 +144,7 @@ pub fn apply_visuals(ctx: &egui::Context) {
     let t = crate::themes::current();
     let (p, f) = (&t.colors, &t.form);
     let ew = f.edge_width;
-    let mut v = Visuals::dark();
+    let mut v = if t.light { Visuals::light() } else { Visuals::dark() };
     // See-through panels over the gradient backdrop.
     v.panel_fill = Color32::TRANSPARENT;
     v.window_fill = p.window.c();

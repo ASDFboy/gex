@@ -19,6 +19,7 @@ mod state;
 mod templates;
 mod theme;
 mod themes;
+mod appearance;
 mod timeline;
 mod tools;
 mod vim;
