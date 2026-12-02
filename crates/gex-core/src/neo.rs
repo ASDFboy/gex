@@ -94,7 +94,8 @@ pub fn trigger_inputs(trigger: &str) -> &'static [&'static str] {
         "on_mouse_wheel" => &["amount"],
         "on_clicked" | "on_click_held" | "on_click_released" => &["button"],
         "on_collide_start" | "on_collide" | "on_collide_end" => &["other"],
-        "on_timer" | "on_timeout" => &["name"],
+        "on_timer" | "on_timeout" | "on_achievement" => &["name"],
+        "on_online" => &["service", "what", "ok", "message"],
         "on_text_changed" | "on_text_submitted" => &["text"],
         "on_toggled" => &["checked"],
         "on_value_changed" => &["value"],
@@ -132,6 +133,8 @@ pub const TRIGGERS: &[(&str, &str, &str)] = &[
     ("on_pressed", "Button pressed", "on a Button: it was clicked"),
     ("on_tween_end", "Tween done", "a TWEEN on this object finished (property)"),
     ("on_animation_end", "Animation done", "a non-looping animation finished (name)"),
+    ("on_achievement", "Achievement", "an achievement was unlocked (name)"),
+    ("on_online", "Online reply", "an online service answered (service, what, ok, message)"),
 ];
 
 /// Reads a neoScript (an empty or unreadable one is an empty sheet, so a half-written file

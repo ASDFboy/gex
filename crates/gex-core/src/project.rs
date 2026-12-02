@@ -49,6 +49,10 @@ pub struct ProjectConfig {
     /// The Windows installer's (Setup.exe) words and choices.
     #[serde(skip_serializing_if = "InstallerOptions::is_default")]
     pub installer: InstallerOptions,
+    /// Achievements and score boards, and the online services they go to (Steam,
+    /// Newgrounds, Game Jolt). Their secret keys are kept in ONLINE_KEYS_FILE instead.
+    #[serde(skip_serializing_if = "Online::is_default")]
+    pub online: Online,
     /// Which version of the file this is (see migrate): 0 for files from before 0.5.6, which
     /// wrote down every setting, defaults too.
     #[serde(default)]
@@ -60,7 +64,7 @@ pub const PROJECT_FORMAT: u32 = 1;
 
 impl Default for ProjectConfig {
     fn default() -> Self {
-        ProjectConfig { name: "New Game".into(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), splash: Default::default(), installer: Default::default(), format: PROJECT_FORMAT }
+        ProjectConfig { name: "New Game".into(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), splash: Default::default(), installer: Default::default(), online: Default::default(), format: PROJECT_FORMAT }
     }
 }
 
@@ -93,6 +97,68 @@ impl Splash {
     pub fn is_default(&self) -> bool {
         *self == Splash::default()
     }
+}
+
+/// An achievement: its name in scripts (ACHIEVE("name")) and what it is on each service
+/// (0 or "" where it isn't).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Achievement {
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    /// The Newgrounds medal's id.
+    pub newgrounds: u32,
+    /// The Game Jolt trophy's id.
+    pub gamejolt: u32,
+    /// The Steam achievement's API name.
+    pub steam: String,
+}
+
+/// A score board (POST_SCORE("name", score)) and what it is on each service.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ScoreBoard {
+    pub name: String,
+    /// The Newgrounds scoreboard's id.
+    pub newgrounds: u32,
+    /// The Game Jolt score table's id (0: the game's main table).
+    pub gamejolt: u32,
+}
+
+/// Achievements, score boards and the online services they go to.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Online {
+    pub achievements: Vec<Achievement>,
+    pub boards: Vec<ScoreBoard>,
+    /// Newgrounds: the App ID ("12345:AbCdEfGh").
+    pub newgrounds_app: String,
+    /// Game Jolt: the game's id.
+    pub gamejolt_game: u32,
+    /// Steam: the app's id.
+    pub steam_app: u32,
+    /// Steam: the folder of the Steamworks SDK's steam_api library (copied into exports).
+    pub steam_lib_dir: String,
+}
+
+impl Online {
+    pub fn is_default(&self) -> bool {
+        *self == Online::default()
+    }
+}
+
+/// The online services' secret keys: a file of their own next to the project file, so they
+/// can stay out of a shared repository (exported games still carry them, as they must).
+pub const ONLINE_KEYS_FILE: &str = "online_keys.ron";
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct OnlineKeys {
+    /// Newgrounds: the encryption key (base64, for AES-128; "" when encryption is off).
+    pub newgrounds_key: String,
+    /// Game Jolt: the game's private key.
+    pub gamejolt_key: String,
 }
 
 /// The Windows installer's words and choices.

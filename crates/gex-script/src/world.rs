@@ -176,6 +176,8 @@ pub struct WorldState {
     pub(crate) timers: Vec<Timer>,
     pub physics: crate::physics::Physics,
     pub audio: crate::audio::Audio,
+    /// Achievements, score boards and online services (made on first use).
+    pub online: Option<crate::online::Online>,
     pub vfs: gex_assets::Vfs,
     pub axes: HashMap<String, f32>,
     pub wheel: f32,
@@ -365,6 +367,7 @@ impl Game {
             timers: Vec::new(),
             physics: crate::physics::Physics::new(project.config.physics.clone()),
             audio: Default::default(),
+            online: None,
             vfs: gex_assets::Vfs::new(&project.dir, &project.config),
             axes: HashMap::new(),
             wheel: 0.0,
@@ -414,6 +417,13 @@ impl Game {
         it.set_output(Box::new(LogWriter(st.clone(), Vec::new())));
         it.host = Some(Box::new(EngineHost { st: st.clone() }));
         it.cancel = cancel;
+        // Steam wants to be started with the game (its overlay, the player's account).
+        {
+            let mut w = st.borrow_mut();
+            if STANDALONE.load(std::sync::atomic::Ordering::Relaxed) && w.project.config.online.steam_app != 0 {
+                crate::commands::online(&mut w);
+            }
+        }
         Game { stats: FrameStats::default(), profile: None, it, st, scripts: HashMap::new(), physics_acc: 0.0,
             started: false, carried: HashSet::new(), hovered: HashSet::new(), handler_index: HashMap::new(), index_key: (u64::MAX, 0), scripts_rev: 0 }
     }
@@ -997,6 +1007,30 @@ impl Game {
     }
 
     /// Runs `handler` on every object that has it, parents first.
+    /// Replies from online services, as on_online(service, what, ok, message) on every object.
+    fn online_poll(&mut self) {
+        let (replies, notes) = {
+            let mut st = self.st.borrow_mut();
+            let Some(o) = st.online.as_mut() else { return };
+            let r = o.poll();
+            (r, std::mem::take(&mut o.notes))
+        };
+        {
+            let mut st = self.st.borrow_mut();
+            for n in notes {
+                st.log(LogKind::Info, n);
+            }
+            for r in &replies {
+                if !r.ok {
+                    st.log(LogKind::Info, format!("{} {}: {}", r.service, r.what, if r.message.is_empty() { "didn't work" } else { &r.message }));
+                }
+            }
+        }
+        for r in replies {
+            self.broadcast("on_online", vec![Value::Text(r.service.into()), Value::Text(r.what.as_str().into()), Value::Bool(r.ok), Value::Text(r.message.as_str().into())]);
+        }
+    }
+
     pub fn broadcast(&mut self, handler: &str, args: Vec<Value>) {
         let ids = self.with_handler(handler);
         for id in ids.iter() {
@@ -1065,6 +1099,7 @@ impl Game {
             st.canvas_clear.clear();
         }
         self.net_poll(real_dt);
+        self.online_poll();
         // UI first: a click belongs to the frame it happened in.
         for ev in input.ui {
             self.ui_event(ev);

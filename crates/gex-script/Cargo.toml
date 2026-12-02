@@ -19,6 +19,10 @@ symphonia = { version = "0.6", default-features = false, features = ["ogg", "iso
 symphonia-opus = "0.1"
 serde_json.workspace = true
 serde.workspace = true
+ron.workspace = true
+# Newgrounds' encrypted calls (AES-128-CBC).
+aes = "0.9.4"
+cbc = { version = "0.2.1", features = ["alloc"] }
 slotmap.workspace = true
 rapier2d = "0.36"
 rapier3d = "0.36"
@@ -27,6 +31,8 @@ glam = { version = "0.33" }
 # Video: Windows' own decoders (Media Foundation) on Windows; the browser's on the web;
 # OpenH264 (BSD) and an .mp4 reader (MIT) elsewhere (macOS, Linux, Android, iOS).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Steam's library, loaded only when a game has it (achievements).
+libloading = "0.8"
 # This computer's addresses (to tell other players).
 if-addrs = "0.13"
 # Games in a browser join a host with a WebSocket: its handshake.
@@ -43,4 +49,4 @@ mp4 = "0.14"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["Document", "Window", "Element", "HtmlMediaElement", "HtmlVideoElement", "HtmlCanvasElement", "CanvasRenderingContext2d", "ImageData", "Blob", "BlobPropertyBag", "Url", "WebSocket", "BinaryType", "MessageEvent", "Event"] }
+web-sys = { version = "0.3", features = ["Document", "Window", "Element", "HtmlMediaElement", "HtmlVideoElement", "HtmlCanvasElement", "CanvasRenderingContext2d", "ImageData", "Blob", "BlobPropertyBag", "Url", "WebSocket", "BinaryType", "MessageEvent", "Event", "Location", "XmlHttpRequest"] }

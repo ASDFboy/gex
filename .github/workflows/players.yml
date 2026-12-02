@@ -199,6 +199,7 @@ jobs:
             ! grep -q "ANR in gex" android-log.txt || { echo "the app stopped responding"; exit 1; }
             adb uninstall gex.game.gexcheck
             adb install -r universal.apk
+            sleep 8
             adb shell am start -n gex.game.gexcheck/android.app.NativeActivity
             sleep 25
             adb exec-out screencap -p > android-play.png

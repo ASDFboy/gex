@@ -305,6 +305,8 @@ impl Runner {
                         let st = game.st.borrow();
                         (st.fade.clone(), (st.window_title.clone(), st.window.clone()), st.project.config.graphics.clone(), st.project.config.display.clone(), st.physics.settings.clone(), st.input.actions.clone())
                     };
+                    // Achievements and online sign-ins carry on too.
+                    let online = game.st.borrow_mut().online.take();
                     // A multiplayer game carries on in the next blueprint.
                     let net = {
                         let mut st = game.st.borrow_mut();
@@ -330,6 +332,9 @@ impl Runner {
                             st.input.actions = actions;
                             st.blueprint = res.clone();
                             st.net = net;
+                            if online.is_some() {
+                                st.online = online;
+                            }
                             // The fade comes back in from its color.
                             st.fade = fade.map(|f| crate::world::Fade { to_blueprint: None, time: 0.0, ..f });
                         }

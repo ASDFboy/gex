@@ -537,7 +537,7 @@ fn stops_ui(ui: &mut egui::Ui, stops: &mut Vec<(f32, Col)>) {
                 *c = Col::rgba(r, g, b, a);
             }
             ui.add(egui::Slider::new(at, 0.0..=1.0).text("at"));
-            if ui.small_button("✕").tip("Remove this color").clicked() {
+            if ui.small_button("✖").tip("Remove this color").clicked() {
                 remove = Some(i);
             }
         });
@@ -774,7 +774,7 @@ fn effects_ui(ui: &mut egui::Ui, t: &mut Theme) {
                 });
                 ui.add(egui::Slider::new(&mut e.opacity, 0.0..=1.0).show_value(false)).tip("How strongly it shows");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("✕").tip("Remove this effect").clicked() {
+                    if ui.small_button("✖").tip("Remove this effect").clicked() {
                         action = Some((i, 0));
                     }
                     if ui.add_enabled(i + 1 < n, egui::Button::new("▼").small()).tip("Draw it later (over the ones below)").clicked() {

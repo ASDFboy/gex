@@ -29,6 +29,7 @@ pub mod convert;
 pub mod extras;
 pub mod hit;
 pub mod net;
+pub mod online;
 pub mod particles;
 pub mod tween;
 pub mod video;

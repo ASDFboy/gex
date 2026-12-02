@@ -2,6 +2,14 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.1:
+- Achievements and score boards: Project settings → Online. Name your achievements and boards there, and they work in scripts at once: ACHIEVE("first_coin"), ACHIEVED, ACHIEVEMENTS, POST_SCORE("high_scores", score), BEST_SCORE, plus the events on_achievement(name) and on_online(service, what, ok, message). They're always kept on the player's computer.
+  - Newgrounds (medals and scoreboards), Game Jolt (trophies and score tables) and Steam (achievements) get them too in Build and exported games: give each achievement its id there. ONLINE_LOGIN and ONLINE_USER sign players in and give their name; games played on Newgrounds' or Game Jolt's site are signed in already.
+  - Secret keys are kept in online_keys.ron beside the project, which GEX keeps off GitHub. Exports for Windows, macOS and Linux copy Steam's library next to the game.
+  - itch.io has no achievement or score service, so there they stay on the player's computer.
+- Free assets: Assets → More → Get free assets. Browse Poly Haven (textures, HDRI skies, 3D models) and ambientCG (materials, HDRI skies, decals) with pictures and search, and download one (1K, 2K or 4K) into the project's assets folder with a CREDITS.txt. All of them are CC0, free for any use. There are links to Kenney, Quaternius, OpenGameArt, itch.io's free assets, Freesound, Sonniss and Lospec too.
+- Dropping a .zip on GEX unpacks it into the open folder (for asset packs downloaded from those sites).
+
 New in 0.8.0:
 - Prefabs: "+ Instance" now starts with ready-made objects. Each one copies its blueprint and script into the project's prefabs folder (they're yours to change) and adds the input actions it needs.
   - Always there: Platformer player (with coyote time, jump buffering, short hops, hits and checkpoints), Top-down player, First-person player (mouse look, sprint), and a Score and health display.

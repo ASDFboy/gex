@@ -1446,7 +1446,8 @@ fn project_files(ui: &egui::Ui, st: &EditorState) -> std::sync::Arc<Vec<(String,
     while let Some(dir) = todo.pop() {
         for e in st.vfs.list(&dir) {
             // (A picture's sprite settings show as part of the picture, not as a file.)
-            if e.name.starts_with('.') || e.name == gex_core::project::PROJECT_FILE || e.name.ends_with(".sprite") || out.len() >= 20000 {
+            // (Nor are the online services' secret keys: they're set in Project settings → Online.)
+            if e.name.starts_with('.') || e.name == gex_core::project::PROJECT_FILE || e.name == gex_core::project::ONLINE_KEYS_FILE || e.name.ends_with(".sprite") || out.len() >= 20000 {
                 continue;
             }
             if e.is_dir {
@@ -1881,6 +1882,10 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
                     }
                     ui.close();
                 }
+                if ui.button("Get free assets…").tip("Browse Poly Haven and ambientCG (free CC0 textures, skies and models) and download into the project; links to Kenney, Quaternius and more").clicked() {
+                    crate::asset_store::open();
+                    ui.close();
+                }
                 if ui.button("Open project folder").tip("In the file manager. Files dropped on the GEX window are imported too").clicked() {
                     crate::files::reveal(&st.project.dir);
                     ui.close();
@@ -1894,7 +1899,7 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
                 }
             })
             .response
-            .tip("Import files, open the project folder, undo the last file change");
+            .tip("Get free assets, import files, open the project folder, undo the last file change");
         });
     }
     ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));

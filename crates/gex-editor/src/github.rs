@@ -289,12 +289,12 @@ fn git_as(dir: &Path, l: &Link, args: &[&str]) -> Result<String, String> {
     git(dir, &all)
 }
 
-/// What a project keeps out of the repository: GEX's per-computer state, builds, exports.
+/// What a project keeps out of the repository: GEX's per-computer state, builds, exports, secret keys.
 fn ignore_file(dir: &Path) {
     let p = dir.join(".gitignore");
     let have = std::fs::read_to_string(&p).unwrap_or_default();
     let mut add = String::new();
-    for l in [".gex/", "target/", "export/", "*.part"] {
+    for l in [".gex/", "target/", "export/", "*.part", "online_keys.ron"] {
         if !have.lines().any(|x| x.trim() == l) {
             add.push_str(l);
             add.push('\n');

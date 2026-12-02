@@ -46,6 +46,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("RAYCAST_3D", "(x, y, z, dx, dy, dz, length, ignore, layers)", "the same in 3D"),
     ("DISTANCE", "(a, b)", "how far apart two objects are"),
     ("PLAY_SOUND", "(file, volume, pitch, pan, echo)", "plays a sound file once (res:// or hl2://...); pan -1 left to 1 right, echo 0 to 1; gives its id"),
+    ("ACHIEVE", "(name)", "unlocks an achievement: kept on this computer and sent to Steam, Newgrounds and Game Jolt where it's set up (Project settings → Online); gives TRUE the first time, and runs on_achievement(name)"),
+    ("ACHIEVED", "(name)", "TRUE if an achievement has been unlocked (on this computer)"),
+    ("ACHIEVEMENTS", "()", "every achievement unlocked so far, as a table of names"),
+    ("POST_SCORE", "(board, score, shown)", "posts a score to a board: the best is kept on this computer and it goes to Newgrounds and Game Jolt where the board's set up; shown is how it reads (\"1:23\")"),
+    ("BEST_SCORE", "(board)", "the best score posted to a board on this computer, or NULL"),
+    ("ONLINE_LOGIN", "(service, name, token)", "signs in: \"newgrounds\" opens its sign-in page; \"gamejolt\" takes the player's name and game token; then on_online(service, \"login\", ok, message)"),
+    ("ONLINE_USER", "(service)", "the signed-in player's name on a service (newgrounds, gamejolt, steam), or NULL"),
     ("SFX", "(kind, seed, volume, pitch)", "plays a new retro sound effect made on the spot: coin, laser, explosion, powerup, hurt, jump, blip or random (a seed gives the same sound each time); or a .sfx file, a little different each time; gives its id"),
     ("STOP_SOUND", "(id)", "stops a sound from PLAY_SOUND (NULL stops every sound)"),
     ("PLAY", "(object)", "starts a Sound object, or starts a Timer over"),
@@ -822,6 +829,43 @@ impl Host for EngineHost {
                 let fx = crate::audio::SoundFx { pan: num_arg(&a, 3, 0.0) as f32, echo: (echo > 0.0).then_some((0.18, echo)) };
                 let r = st.audio.play_fx(&st.vfs, &f, num_arg(&a, 1, 1.0) as f32, num_arg(&a, 2, 1.0) as f32, false, fx);
                 Ok(num(r.map_err(jlb::value::fault)? as f64))
+            }
+            "ACHIEVE" => {
+                let n = text_arg(name, &a, 0)?;
+                let new = online(st).achieve(&n).map_err(|e| jlb::value::fault(format!("ACHIEVE: {}", e)))?;
+                if new {
+                    st.queue.push_back(Pending::Event { target: None, handler: "on_achievement".into(), args: vec![Value::Text(n.as_str().into())] });
+                }
+                Ok(Value::Bool(new))
+            }
+            "ACHIEVED" => {
+                let n = text_arg(name, &a, 0)?;
+                Ok(Value::Bool(online(st).achieved(&n)))
+            }
+            "ACHIEVEMENTS" => Ok(list_table(online(st).achievements().into_iter().map(|n| Value::Text(n.as_str().into())).collect())),
+            "POST_SCORE" => {
+                let board = text_arg(name, &a, 0)?;
+                let v = num_arg(&a, 1, 0.0);
+                let shown = match a.get(2) {
+                    Some(Value::Text(t)) => t.to_string(),
+                    _ => String::new(),
+                };
+                online(st).post_score(&board, v, &shown).map_err(|e| jlb::value::fault(format!("POST_SCORE: {}", e)))?;
+                Ok(Value::Null)
+            }
+            "BEST_SCORE" => {
+                let board = text_arg(name, &a, 0)?;
+                Ok(online(st).best(&board).map(|v| num(v)).unwrap_or(Value::Null))
+            }
+            "ONLINE_LOGIN" => {
+                let service = text_arg(name, &a, 0)?.to_ascii_lowercase();
+                let (u, t) = (match a.get(1) { Some(Value::Text(t)) => t.to_string(), _ => String::new() }, match a.get(2) { Some(Value::Text(t)) => t.to_string(), _ => String::new() });
+                online(st).login(&service, &u, &t).map_err(|e| jlb::value::fault(format!("ONLINE_LOGIN: {}", e)))?;
+                Ok(Value::Null)
+            }
+            "ONLINE_USER" => {
+                let service = text_arg(name, &a, 0)?.to_ascii_lowercase();
+                Ok(online(st).user(&service).map(|u| Value::Text(u.as_str().into())).unwrap_or(Value::Null))
             }
             "SFX" => {
                 let what = text_arg(name, &a, 0)?;
@@ -1714,4 +1758,14 @@ fn next_sfx_seed() -> u64 {
     let start = 0x1234_5678u64;
     let n = N.fetch_add(1, Ordering::Relaxed);
     start.wrapping_add(n.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+}
+
+/// The game's achievements and online services (started the first time they're used).
+pub(crate) fn online(st: &mut crate::world::WorldState) -> &mut crate::online::Online {
+    if st.online.is_none() {
+        let keys = st.project.read_text(&format!("res://{}", gex_core::project::ONLINE_KEYS_FILE)).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default();
+        let live = crate::world::STANDALONE.load(std::sync::atomic::Ordering::Relaxed);
+        st.online = Some(crate::online::Online::new(st.project.config.online.clone(), keys, &st.project.config.name, live));
+    }
+    st.online.as_mut().expect("made above")
 }

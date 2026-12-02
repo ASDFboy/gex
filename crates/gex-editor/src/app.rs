@@ -48,6 +48,7 @@ pub use gex_player::play::{lock_cursor, mouse_motion};
 
 /// Project settings' GitHub page.
 const GITHUB_TAB: usize = 6;
+const ONLINE_TAB: usize = 7;
 
 #[derive(Default)]
 struct SettingsForm {
@@ -869,7 +870,10 @@ impl EditorApp {
         let mut cancel = false;
         let mut save = false;
         crate::docks::show(ctx, crate::docks::Pane::ProjectSettings, &mut open, |ui| {
-            theme::tab_row(ui, &["General", "Display", "Graphics", "Physics", "Input", "Half-Life 2", "GitHub"], &mut f.tab);
+            theme::tab_row(ui, &["General", "Display", "Graphics", "Physics", "Input", "Half-Life 2", "GitHub", "Online"], &mut f.tab);
+            if f.tab == ONLINE_TAB {
+                crate::online_ui::page(ui, st);
+            }
             if f.tab == GITHUB_TAB {
                 gh.project_page(ui, st, syncer);
                 return;

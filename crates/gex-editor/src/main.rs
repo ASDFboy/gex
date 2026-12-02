@@ -43,6 +43,8 @@ mod docks;
 mod neo_ui;
 mod prefabs;
 mod sfx_ui;
+mod online_ui;
+mod asset_store;
 
 use std::path::PathBuf;
 

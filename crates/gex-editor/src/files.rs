@@ -86,6 +86,17 @@ pub fn import(p: &Project, dir: &str, files: &[PathBuf]) -> Result<Vec<String>, 
     }
     for f in files {
         let name = f.file_name().ok_or("no file name")?.to_string_lossy().into_owned();
+        // An asset pack's .zip is unpacked into a folder of its name.
+        if f.is_file() && name.to_lowercase().ends_with(".zip") {
+            let res = free_name(p, dir, &name[..name.len() - 4]).ok_or("no free name")?;
+            let to = p.res_to_path(&res).ok_or("not a project folder")?;
+            if let Err(e) = unzip(f, &to) {
+                let _ = std::fs::remove_dir_all(&to);
+                return Err(format!("{}: {}", f.display(), e));
+            }
+            made.push(res);
+            continue;
+        }
         let res = free_name(p, dir, &name).ok_or("no free name")?;
         let to = p.res_to_path(&res).ok_or("not a project folder")?;
         if to.starts_with(f) {
@@ -95,6 +106,38 @@ pub fn import(p: &Project, dir: &str, files: &[PathBuf]) -> Result<Vec<String>, 
         made.push(res);
     }
     Ok(made)
+}
+
+/// Unpacks a .zip into a folder; entries that would land outside it are skipped. A single
+/// top folder inside (as most packs have) is unwrapped, so files aren't a folder deeper.
+pub fn unzip(zip: &Path, to: &Path) -> Result<(), String> {
+    let f = std::fs::File::open(zip).map_err(|e| e.to_string())?;
+    let mut a = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| format!("not a zip file ({})", e))?;
+    let names: Vec<PathBuf> = (0..a.len()).filter_map(|i| a.by_index(i).ok().and_then(|e| e.enclosed_name())).collect();
+    let first = |p: &PathBuf| p.components().next().map(|c| c.as_os_str().to_owned());
+    let top = names.first().and_then(first).filter(|t| names.iter().all(|n| first(n).as_ref() == Some(t) && n.components().count() > 1 || n.as_os_str() == t.as_os_str()) && names.iter().any(|n| n.components().count() > 1));
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    for i in 0..a.len() {
+        let mut e = a.by_index(i).map_err(|e| e.to_string())?;
+        let Some(mut rel) = e.enclosed_name() else { continue };
+        if let Some(t) = &top {
+            rel = rel.strip_prefix(t).map(Path::to_path_buf).unwrap_or(rel);
+        }
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        let out = to.join(&rel);
+        if e.is_dir() {
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(d) = out.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        let mut w = std::fs::File::create(&out).map_err(|e| format!("{}: {}", out.display(), e))?;
+        std::io::copy(&mut e, &mut w).map_err(|e| format!("{}: {}", out.display(), e))?;
+    }
+    Ok(())
 }
 
 fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -246,6 +289,36 @@ mod tests {
         let t = r#"Res("res://art/hero.png") Res("res://artwork/x.png")"#;
         assert_eq!(replace_ref(t, "res://art", "res://gfx").unwrap(), r#"Res("res://gfx/hero.png") Res("res://artwork/x.png")"#);
         assert!(replace_ref("nothing here", "res://a", "res://b").is_none());
+    }
+
+    #[test]
+    fn zips_unpack_safely() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("gex-unzip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |name: &str, entries: &[&str]| {
+            let p = dir.join(name);
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+            for e in entries {
+                z.start_file(*e, zip::write::SimpleFileOptions::default()).unwrap();
+                z.write_all(b"x").unwrap();
+            }
+            z.finish().unwrap();
+            p
+        };
+        // One top folder is unwrapped.
+        unzip(&make("a.zip", &["pack/a.png", "pack/sub/b.png"]), &dir.join("a")).unwrap();
+        assert!(dir.join("a/a.png").exists() && dir.join("a/sub/b.png").exists());
+        // Loose files stay as they are; a single loose file too.
+        unzip(&make("b.zip", &["x.png", "y/z.png"]), &dir.join("b")).unwrap();
+        assert!(dir.join("b/x.png").exists() && dir.join("b/y/z.png").exists());
+        unzip(&make("c.zip", &["only.png"]), &dir.join("c")).unwrap();
+        assert!(dir.join("c/only.png").exists());
+        // Nothing escapes.
+        unzip(&make("d.zip", &["../escape.png", "ok.png"]), &dir.join("d")).unwrap();
+        assert!(!dir.join("escape.png").exists() && dir.join("d/ok.png").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -2159,6 +2159,24 @@ impl EditorState {
         }
         let (files, w) = self.stage_game(&game_dir, skip)?;
         warnings.extend(w);
+        // Steam's library goes next to the program (from the folder set in Project settings →
+        // Online: the Steamworks SDK's redistributable_bin, or a folder with just the file).
+        let online = &self.project.config.online;
+        if online.steam_app != 0 && !online.steam_lib_dir.trim().is_empty() {
+            let want = match platform {
+                Platform::Windows => "steam_api64.dll",
+                Platform::MacOs => "libsteam_api.dylib",
+                _ => "libsteam_api.so",
+            };
+            match find_file(Path::new(online.steam_lib_dir.trim()), want, 4) {
+                Some(f) => {
+                    if let Some(dir) = target.parent() {
+                        std::fs::copy(&f, dir.join(want)).map_err(|e| format!("couldn't copy {}: {}", want, e))?;
+                    }
+                }
+                None => warnings.push(format!("Steam: {} isn't in {} (Project settings → Online), so achievements won't reach Steam", want, online.steam_lib_dir)),
+            }
+        }
         self.status = format!("exported {} file(s) to {}", files, dest.display());
         Ok(warnings)
     }
@@ -2421,4 +2439,18 @@ mod hl2_mount_tests {
         assert_eq!(p.config.mounts, vec![m]);
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// A file by name somewhere in a folder (a few levels down), 64-bit folders first.
+fn find_file(dir: &Path, name: &str, depth: u32) -> Option<PathBuf> {
+    let direct = dir.join(name);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    if depth == 0 {
+        return None;
+    }
+    let mut subs: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    subs.sort_by_key(|p| !p.to_string_lossy().contains("64"));
+    subs.iter().find_map(|d| find_file(d, name, depth - 1))
 }
