@@ -222,16 +222,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: |
-          cargo build --release -p gex-editor --target aarch64-apple-darwin
-          cargo build --release -p gex-editor --target x86_64-apple-darwin
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release -p gex-editor --target $t
+            cargo build --profile game -p gex-game --target $t
+          done
           # One program for both kinds of Mac, signed ad hoc (Apple Silicon Macs only run signed programs).
           lipo -create -output gex-macos target/aarch64-apple-darwin/release/gex target/x86_64-apple-darwin/release/gex
+          lipo -create -output gex-game-macos target/aarch64-apple-darwin/game/gex-game target/x86_64-apple-darwin/game/gex-game
           codesign --force -s - gex-macos
-          ls -l gex-macos
+          codesign --force -s - gex-game-macos
+          # Next to gex-macos as gex-game: what its exports below use.
+          cp gex-game-macos gex-game
+          ls -l gex-macos gex-game-macos
       - uses: actions/upload-artifact@v4
         with:
           name: player-macos
-          path: gex-macos
+          path: |
+            gex-macos
+            gex-game-macos
       - name: Test
         if: env.TEST == 'true'
         run: cargo test --release --workspace --target aarch64-apple-darwin
@@ -331,7 +339,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install and run
         run: |
-          cargo build --release -p gex-editor
+          cargo build --release -p gex-editor -p gex-game
           ./target/release/gex --export .github/ci/check-game linux installer out
           ./target/release/gex --export .github/ci/check-game linux portable out
           ls -l out

@@ -623,7 +623,7 @@ fn live_transform(it: &Interp, st: &mut WorldState, id: ObjectId) -> Option<gex_
     let v = slot.borrow();
     let Value::Table(t, _) = &*v else { return None };
     let n = st.tree.get_mut(id)?;
-    let old = n.transform.clone();
+    let old = n.transform;
     for k in ["x", "y", "z", "rotation", "rotation_x", "rotation_y", "scale_x", "scale_y", "scale_z", "origin_x", "origin_y", "origin_z"] {
         if let Some(s) = t.named.get(k) {
             if let Value::Num(f) = &*s.borrow() {
@@ -866,7 +866,7 @@ impl Host for EngineHost {
             "DISTANCE" => {
                 let x = target(st, a.first())?;
                 let y = target(st, a.get(1))?;
-                let p = |i| st.tree.global_matrix(i).w_axis.truncate();
+                let p = |i| st.tree.pivot(i);
                 Ok(num(p(x).distance(p(y)) as f64))
             }
             "PLAY_SOUND" => {
@@ -901,7 +901,7 @@ impl Host for EngineHost {
             }
             "BEST_SCORE" => {
                 let board = text_arg(name, &a, 0)?;
-                Ok(online(st).best(&board).map(|v| num(v)).unwrap_or(Value::Null))
+                Ok(online(st).best(&board).map(num).unwrap_or(Value::Null))
             }
             "ONLINE_LOGIN" => {
                 let service = text_arg(name, &a, 0)?.to_ascii_lowercase();
@@ -1666,9 +1666,9 @@ impl Host for EngineHost {
                 let project = st.project.clone();
                 let id = blueprint::instance(&mut st.tree, parent, &res, &|p: &str| project.read_text(p)).map_err(|e| jlb::value::fault(e.0))?;
                 let t = &mut st.tree.objects[id].transform;
-                t.position.x = num_arg(&a, 1, t.position.x as f64) as f32;
-                t.position.y = num_arg(&a, 2, t.position.y as f64) as f32;
-                t.position.z = num_arg(&a, 3, t.position.z as f64) as f32;
+                t.position.x = num_arg(a, 1, t.position.x as f64) as f32;
+                t.position.y = num_arg(a, 2, t.position.y as f64) as f32;
+                t.position.z = num_arg(a, 3, t.position.z as f64) as f32;
                 crate::net::spawned(st, id, &res);
                 st.queue.push_back(Pending::Created(id, vars));
                 Ok(id_value(id))

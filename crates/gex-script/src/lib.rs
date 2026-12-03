@@ -26,6 +26,7 @@ pub mod audio;
 pub mod command_guide;
 pub mod commands;
 pub mod convert;
+pub mod errors;
 pub mod extras;
 pub mod hit;
 pub mod net;

@@ -124,7 +124,7 @@ fn svg(bytes: &[u8]) -> Result<Rgba, String> {
     resvg::render(&tree, tiny_skia::Transform::from_scale(k, k), &mut pixmap.as_mut());
     // tiny-skia keeps premultiplied colour; textures want it straight.
     let mut px = pixmap.take();
-    for p in px.chunks_exact_mut(4) {
+    for p in px.as_chunks_mut::<4>().0.iter_mut() {
         let a = p[3] as u32;
         if a > 0 && a < 255 {
             for c in &mut p[..3] {

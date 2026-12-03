@@ -1644,7 +1644,7 @@ fn sprite_videos_play_pause_and_end() {
     );
     std::fs::write(p.dir.join("clip.mp4"), video).unwrap();
     let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
-    let mut step = |g: &mut Game, n: usize| {
+    let step = |g: &mut Game, n: usize| {
         for _ in 0..n {
             g.frame(1.0 / 60.0, HashSet::new(), [0.0, 0.0], HashSet::new());
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1801,4 +1801,28 @@ fn project_data_are_globals_from_the_start() {
     assert_eq!(props.get("second"), Some(&Variant::Num(8.0)));
     assert_eq!(props.get("again"), Some(&Variant::Num(15.0)));
     assert!(matches!(props.get("copy"), Some(Variant::Table(e)) if e.len() == 3 && e[2].0 == "name"), "{:?}", props.get("copy"));
+}
+
+/// IMPORT takes res:// paths (from the project's folder), and errors read plainly: where,
+/// what, the line of code and a hint, with the call chain and variables apart.
+#[test]
+fn import_takes_res_paths_and_errors_read_plainly() {
+    let blueprint = r#"(root: (name: "R", kind: Some(Object2D), scripts: ["res://scripts/game/s.jlb"]))"#;
+    let helpers = "DEF dist(a, b) {\n    RETURN ABS(a - b)\n}\n";
+    let script = "IMPORT \"res://lib/helpers.jlb\"\n\nDEF on_create() {\n    self.d = dist(3, 10)\n    IF dist(1, 5) {\n        self.never = 1\n    }\n}\n";
+    let p = project("res-import", &[("main.jblueprint", blueprint), ("lib/helpers.jlb", helpers), ("scripts/game/s.jlb", script)]);
+    let text = p.read_text("res://main.jblueprint").unwrap();
+    let tree = gex_core::blueprint::load(&text, &|q: &str| p.read_text(q)).unwrap();
+    let mut g = Game::new(p, tree, None);
+    g.frame(0.016, HashSet::new(), [0.0; 2], HashSet::new());
+    let logs = g.take_logs();
+    let t = g.tree();
+    let r = t.root.unwrap();
+    assert_eq!(t.objects[r].props.get("d"), Some(&Variant::Num(7.0)), "the res:// import worked: {:?}", logs);
+    let e = logs.iter().find(|l| l.kind == LogKind::Error).expect("the IF on a number fails");
+    assert!(e.text.starts_with("s.jlb, line 5: "), "{}", e.text);
+    assert!(e.text.contains("IF dist(1, 5) {"), "shows the line: {}", e.text);
+    assert!(e.text.contains("compare it"), "with a hint: {}", e.text);
+    assert!(e.details.contains("Called from:") && e.details.contains("on_create()"), "{}", e.details);
+    assert_eq!(e.line, 5);
 }

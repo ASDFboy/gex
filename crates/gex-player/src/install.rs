@@ -10,21 +10,21 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
-use gex_export::windows::SetupInfo;
+use crate::setup::SetupInfo;
 
 /// The file kept in the install folder, telling --uninstall what to take away.
-const INSTALLED: &str = "installed.json";
+pub const INSTALLED: &str = "installed.json";
 
 /// This program, when it's an installer.
 pub fn setup_here() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    gex_export::windows::find_setup(&exe).map(|_| exe)
+    crate::setup::find_setup(&exe).map(|_| exe)
 }
 
 /// Where a game installs by default.
 pub fn default_dir(info: &SetupInfo) -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| gex_core::user_data_dir().join("Programs"));
-    base.join("Programs").join(crate::export::program_name(&info.name))
+    base.join("Programs").join(crate::desktop::program_name(&info.name))
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -43,14 +43,14 @@ pub fn install_dir(dir: &Path, info: &SetupInfo) -> PathBuf {
     if ours || empty {
         dir.to_path_buf()
     } else {
-        dir.join(crate::export::program_name(&info.name))
+        dir.join(crate::desktop::program_name(&info.name))
     }
 }
 
 /// Installs from `setup` into `dir` (see install_dir); the installed program's path.
 pub fn install(setup: &Path, dir: &Path, desktop: bool, progress: &mut dyn FnMut(f32)) -> Result<PathBuf, String> {
-    let (program_len, _, _) = gex_export::windows::find_setup(setup).ok_or("this isn't an installer")?;
-    let (info, mut zip) = gex_export::windows::open_setup(setup)?;
+    let (program_len, _, _) = crate::setup::find_setup(setup).ok_or("this isn't an installer")?;
+    let (info, mut zip) = crate::setup::open_setup(setup)?;
     let dir = &install_dir(dir, &info);
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
     // An update: the old game goes first (files it no longer has would linger).
@@ -62,14 +62,14 @@ pub fn install(setup: &Path, dir: &Path, desktop: bool, progress: &mut dyn FnMut
         let mut out = std::fs::File::create(&exe).map_err(|e| format!("{}: {} (is the game running?)", exe.display(), e))?;
         std::io::copy(&mut f.take(program_len), &mut out).map_err(|e| e.to_string())?;
     }
-    gex_export::windows::unpack_game(&mut zip, dir, progress)?;
+    crate::setup::unpack_game(&mut zip, dir, progress)?;
     let mut shortcuts = Vec::new();
     if let Some(menu) = start_menu() {
-        shortcuts.push(menu.join(format!("{}.lnk", crate::export::program_name(&info.name))));
+        shortcuts.push(menu.join(format!("{}.lnk", crate::desktop::program_name(&info.name))));
     }
     if desktop {
         if let Some(d) = desktop_dir() {
-            shortcuts.push(d.join(format!("{}.lnk", crate::export::program_name(&info.name))));
+            shortcuts.push(d.join(format!("{}.lnk", crate::desktop::program_name(&info.name))));
         }
     }
     for s in &shortcuts {
@@ -235,8 +235,8 @@ pub struct InstallerApp {
 
 impl InstallerApp {
     pub fn new(setup: PathBuf) -> Result<InstallerApp, String> {
-        let (info, mut z) = gex_export::windows::open_setup(&setup)?;
-        let icon_png = gex_export::windows::setup_icon(&mut z);
+        let (info, mut z) = crate::setup::open_setup(&setup)?;
+        let icon_png = crate::setup::setup_icon(&mut z);
         let dir = default_dir(&info).to_string_lossy().into_owned();
         let desktop = info.options.desktop_shortcut;
         Ok(InstallerApp { setup, info, dir, desktop, agreed: false, stage: Stage::Ready, icon_png, icon: None })
@@ -248,7 +248,7 @@ impl InstallerApp {
         let o = &self.info.options;
         let h = 300.0 + if o.welcome.trim().is_empty() { 0.0 } else { 20.0 + 16.0 * (o.welcome.trim().len() as f32 / 70.0).ceil().min(6.0) } + if o.license.trim().is_empty() { 0.0 } else { 150.0 };
         let mut vp = egui::ViewportBuilder::default().with_title(format!("{} Setup", self.info.name)).with_inner_size([480.0, h]).with_resizable(false);
-        if let Some(i) = self.icon_png.as_deref().and_then(crate::png_icon) {
+        if let Some(i) = self.icon_png.as_deref().and_then(crate::desktop::png_icon) {
             vp = vp.with_icon(i);
         }
         vp
@@ -260,7 +260,7 @@ impl eframe::App for InstallerApp {
         crate::startup::mark_running();
         let ctx = &ui.ctx().clone();
         if self.icon.is_none() {
-            if let Some(i) = self.icon_png.as_deref().and_then(crate::png_icon).or_else(|| crate::png_icon(crate::GAME_ICON)) {
+            if let Some(i) = self.icon_png.as_deref().and_then(crate::desktop::png_icon).or_else(|| crate::desktop::png_icon(crate::desktop::GAME_ICON)) {
                 let img = egui::ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.rgba);
                 self.icon = Some(ctx.load_texture("icon", img, Default::default()));
             }
@@ -401,66 +401,5 @@ impl eframe::App for UninstallApp {
                 }
             }
         });
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn installs_and_uninstalls() {
-        let dir = std::env::temp_dir().join(format!("gex-install-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("game")).unwrap();
-        std::fs::write(dir.join("game/project.jproj"), "p").unwrap();
-        let info = gex_export::windows::SetupInfo { name: "Dash".into(), id: "gex.game.dash".into(), version: "1.0.1".into(), exe: "Dash.exe".into(), options: Default::default() };
-        let setup = dir.join("Dash Setup.exe");
-        gex_export::windows::setup(b"MZthe program", &dir.join("game"), &info, b"png", &setup).unwrap();
-        let to = dir.join("Programs/Dash");
-        let exe = super::install(&setup, &to, false, &mut |_| {}).unwrap();
-        assert_eq!(std::fs::read(&exe).unwrap(), b"MZthe program");
-        assert!(to.join("game/project.jproj").is_file() && to.join(super::INSTALLED).is_file());
-        // Installing again (an update) works over it.
-        super::install(&setup, &to, false, &mut |_| {}).unwrap();
-        super::uninstall(&to).unwrap();
-        // (On Windows the folder goes a moment later, once nothing in it is running.)
-        for _ in 0..100 {
-            if !to.exists() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-        assert!(!to.exists());
-        // Into a folder that has other things in it (Documents, say): the game gets a folder of
-        // its own there, and uninstalling takes only that.
-        let docs = dir.join("Documents");
-        std::fs::create_dir_all(docs.join("game")).unwrap();
-        std::fs::write(docs.join("letter.txt"), "mine").unwrap();
-        std::fs::write(docs.join("game/save.txt"), "mine too").unwrap();
-        let exe = super::install(&setup, &docs, false, &mut |_| {}).unwrap();
-        assert_eq!(exe, docs.join("Dash/Dash.exe"));
-        assert_eq!(std::fs::read_to_string(docs.join("game/save.txt")).unwrap(), "mine too");
-        super::uninstall(&docs.join("Dash")).unwrap();
-        for _ in 0..100 {
-            if !docs.join("Dash").exists() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-        assert!(!docs.join("Dash").exists());
-        assert!(docs.join("letter.txt").is_file() && docs.join("game/save.txt").is_file());
-        // A file of the player's own put in the game's folder stays (and so does the folder).
-        let to = dir.join("Programs/Dash2");
-        super::install(&setup, &to, false, &mut |_| {}).unwrap();
-        std::fs::write(to.join("notes.txt"), "keep").unwrap();
-        super::uninstall(&to).unwrap();
-        for _ in 0..100 {
-            if !to.join("Dash.exe").exists() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        assert!(to.join("notes.txt").is_file() && !to.join("game").exists() && !to.join("Dash.exe").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

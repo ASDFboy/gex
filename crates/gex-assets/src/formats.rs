@@ -75,7 +75,7 @@ pub fn load(vfs: &Vfs, path: &str) -> Option<Result<ModelData, String>> {
 /// A text file in UTF-8 or (with its byte-order mark) UTF-16.
 fn text_of(b: &[u8]) -> String {
     let utf16 = |be: bool| {
-        let units: Vec<u16> = b[2..].chunks_exact(2).map(|c| if be { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) }).collect();
+        let units: Vec<u16> = b[2..].as_chunks::<2>().0.iter().map(|c| if be { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) }).collect();
         String::from_utf16_lossy(&units)
     };
     match b {
@@ -197,7 +197,7 @@ fn stl(bytes: &[u8]) -> Result<ModelData, String> {
     }
     // z_up mirrors one axis: put the winding back.
     for p in &mut b.parts {
-        for t in p.indices.chunks_exact_mut(3) {
+        for t in p.indices.as_chunks_mut::<3>().0.iter_mut() {
             t.swap(1, 2);
         }
     }
@@ -496,7 +496,7 @@ fn vox(bytes: &[u8], path: &str) -> Result<ModelData, String> {
         }
     }
     // z_up flips one axis: put the winding back.
-    for t in part.indices.chunks_exact_mut(3) {
+    for t in part.indices.as_chunks_mut::<3>().0.iter_mut() {
         t.swap(1, 2);
     }
     Ok(ModelData { parts: vec![part], ..Default::default() })
@@ -1070,10 +1070,10 @@ impl FbxReader<'_> {
                     return Err("an array shorter than it says".into());
                 }
                 let prop = match t {
-                    b'f' => Prop::Floats(bytes.chunks_exact(4).take(count).map(|c| f32::from_le_bytes(c.try_into().unwrap()) as f64).collect()),
-                    b'd' => Prop::Floats(bytes.chunks_exact(8).take(count).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect()),
-                    b'i' => Prop::Ints(bytes.chunks_exact(4).take(count).map(|c| i32::from_le_bytes(c.try_into().unwrap()) as i64).collect()),
-                    b'l' => Prop::Ints(bytes.chunks_exact(8).take(count).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect()),
+                    b'f' => Prop::Floats(bytes.as_chunks::<4>().0.iter().take(count).map(|c| f32::from_le_bytes(*c) as f64).collect()),
+                    b'd' => Prop::Floats(bytes.as_chunks::<8>().0.iter().take(count).map(|c| f64::from_le_bytes(*c)).collect()),
+                    b'i' => Prop::Ints(bytes.as_chunks::<4>().0.iter().take(count).map(|c| i32::from_le_bytes(*c) as i64).collect()),
+                    b'l' => Prop::Ints(bytes.as_chunks::<8>().0.iter().take(count).map(|c| i64::from_le_bytes(*c)).collect()),
                     _ => Prop::Ints(bytes.iter().take(count).map(|&c| c as i64).collect()),
                 };
                 (prop, p + 12 + len)

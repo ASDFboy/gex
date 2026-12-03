@@ -329,7 +329,7 @@ fn lookup(topic: &str) -> (String, &'static str, String) {
                 ("START", "START task_name()", "Starts a function running alongside the rest (it can WAIT without holding anything up)."),
             ];
             if let Some((n, example, what)) = WORDS.iter().find(|w| w.0 == name) {
-                return (n.to_string(), "JLB keyword", format!("{}\n\n    {}", what, example.replace("\n    ", "\n    ")));
+                return (n.to_string(), "JLB keyword", format!("{}\n\n    {}", what, example.replace('\n', "\n    ")));
             }
             if jlb::lexer::KEYWORDS.contains(&name) {
                 return (name.to_string(), "JLB keyword", "Part of the JLB language itself (flow control, definitions). See the language reference in docs/SCRIPTING.md.".into());

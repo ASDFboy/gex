@@ -400,7 +400,10 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
         if st.playing.is_none() && !is_special_tab(&tab) {
             script_windows(ui, l, st, &tab, view);
         }
-        tool_windows(ui, l, st);
+        // The blueprint's tools (Timeline, Profiler, Sprite) float over its tab only: over a
+        // script or another window's tab they step aside (and come back with the blueprint).
+        let on_blueprint = !tab.is_empty() && !is_special_tab(&tab) && script_of_tab(&tab).is_none() && !crate::docks::is_pane_tab(&tab);
+        tool_windows(ui, l, st, on_blueprint);
         crate::panels::asset_dialogs(ui, st);
         crate::asset_store::show(ui.ctx(), st);
         crate::docks::show(ui.ctx(), crate::docks::Pane::JlbDocs, &mut st.jlb_docs_open, crate::jlb_docs::page);
@@ -714,11 +717,17 @@ fn floating(ctx: &egui::Context, title: &str, width: f32, frame: egui::Frame, ad
 }
 
 /// The Timeline, the Profiler and the Sprite panel: windows (see docks.rs).
-fn tool_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
+fn tool_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, on_blueprint: bool) {
     let ctx = ui.ctx().clone();
     let mut close = Vec::new();
+    let main = crate::docks::main_panes();
     for name in l.tools.clone() {
         let Some(pane) = crate::docks::Pane::tool(&name) else { continue };
+        // (Kept as a tab at the top, it shows when its tab does.)
+        if !on_blueprint && !main.contains(&pane) {
+            crate::docks::keep_hidden(pane);
+            continue;
+        }
         // The Sprite panel steps aside while the game runs (it edits the blueprint).
         if pane == crate::docks::Pane::Sprite && st.playing.is_some() {
             continue;

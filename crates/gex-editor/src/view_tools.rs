@@ -18,17 +18,20 @@ pub struct ViewTools {
     pub snap_angle: f32,
     pub grid: bool,
     pub colliders: bool,
+    /// Particles play in the blueprint view (off: they hold still, and the view isn't redrawn
+    /// for them).
+    pub particles: bool,
 }
 
 impl Default for ViewTools {
     fn default() -> Self {
-        ViewTools { snap2: 0.0, snap3: 0.0, snap_angle: 0.0, grid: true, colliders: true }
+        ViewTools { snap2: 0.0, snap3: 0.0, snap_angle: 0.0, grid: true, colliders: true, particles: true }
     }
 }
 
 impl ViewTools {
     pub fn of(st: &EditorState) -> ViewTools {
-        ViewTools { snap2: st.snap2, snap3: st.snap3, snap_angle: st.snap_angle, grid: st.show_grid, colliders: st.show_colliders }
+        ViewTools { snap2: st.snap2, snap3: st.snap3, snap_angle: st.snap_angle, grid: st.show_grid, colliders: st.show_colliders, particles: st.animate_particles }
     }
     pub fn apply(&self, st: &mut EditorState) {
         st.snap2 = self.snap2;
@@ -36,6 +39,7 @@ impl ViewTools {
         st.snap_angle = self.snap_angle;
         st.show_grid = self.grid;
         st.show_colliders = self.colliders;
+        st.animate_particles = self.particles;
     }
 }
 

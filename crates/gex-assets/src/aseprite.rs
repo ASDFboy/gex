@@ -87,11 +87,11 @@ pub fn read(bytes: &[u8]) -> Result<Sprite, String> {
                     // off, so the layer keeps its own opacity (and saving doesn't fade it more).
                     let op = a.layer(*l).opacity() as u32;
                     if op > 0 && op < 255 {
-                        for p in px.chunks_exact_mut(4) {
+                        for p in px.as_chunks_mut::<4>().0.iter_mut() {
                             p[3] = ((p[3] as u32 * 255 + op / 2) / op).min(255) as u8;
                         }
                     }
-                    px.chunks_exact(4).any(|p| p[3] > 0).then_some(px)
+                    px.as_chunks::<4>().0.iter().any(|p| p[3] > 0).then_some(px)
                 })
                 .collect();
             Frame { ms: fr.duration().min(u16::MAX as u32) as u16, cels }

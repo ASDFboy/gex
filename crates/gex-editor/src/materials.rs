@@ -114,7 +114,7 @@ pub fn asset_menu(ui: &mut eframe::egui::Ui, st: &mut EditorState, path: &str, i
     if is_dir {
         let maps = found(st, path);
         if !maps.is_empty() {
-            let r = ui.add_enabled(any, eframe::egui::Button::new("Use as material on the selected Mesh3D")).tip(&format!(
+            let r = ui.add_enabled(any, eframe::egui::Button::new("Use as material on the selected Mesh3D")).tip(format!(
                 "Sets the selected Mesh3D's pictures from this folder, by their names: {}. Change or clear any of them in the inspector after.",
                 maps.iter().map(|(s, p)| format!("{} ← {}", s, p.rsplit('/').next().unwrap_or(p))).collect::<Vec<_>>().join(", ")
             ));

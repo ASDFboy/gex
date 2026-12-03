@@ -1,0 +1,271 @@
+//! Small helpers for the graphics card: samplers, pipelines, shadow maps, uploads.
+
+use super::*;
+
+pub(crate) fn make_linear(device: &wgpu::Device, anisotropy: u32) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        address_mode_w: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        // Anisotropic filtering needs linear filtering everywhere, and 1, 2, 4, 8 or 16.
+        anisotropy_clamp: anisotropy.clamp(1, 16).next_power_of_two().min(16) as u16,
+        ..Default::default()
+    })
+}
+
+/// Blocky 3D textures that still repeat across surfaces.
+/// A project's sprite shader (its fn sprite(...)) as a pipeline for one blend. Free of the
+/// renderer so the warm-up thread can build them too.
+pub(crate) fn build_sprite_pipeline(device: &wgpu::Device, globals_layout: &wgpu::BindGroupLayout, tex_layout: &wgpu::BindGroupLayout, path: &str, user: &str, blend: Blend) -> Result<wgpu::RenderPipeline, String> {
+    let src = format!(
+        "{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_sprite_custom(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    if (c.a < 0.004) {{\n        discard;\n    }}\n    return c;\n}}\n\n@fragment\nfn fs_sprite_custom_mul(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    return vec4<f32>(c.rgb * c.a, c.a);\n}}\n",
+        include_str!("shaders.wgsl"),
+        path,
+        user
+    );
+    let module = wgpu::naga::front::wgsl::parse_str(&src).map_err(|e| e.emit_to_string(&src))?;
+    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+        .validate(&module)
+        .map_err(|e| e.emit_to_string(&src))?;
+    let sm = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(path), source: wgpu::ShaderSource::Wgsl(src.into()) });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("gex sprite shader"),
+        bind_group_layouts: &[Some(globals_layout), Some(tex_layout)],
+        immediate_size: 0,
+    });
+    let sprite_attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2];
+    let bufs = [
+        Some(wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Vertex, attributes: &sprite_attrs }),
+        Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Instance>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &INSTANCE_ATTRS }),
+    ];
+    let (state, fs) = match blend {
+        Blend::Normal => (wgpu::BlendState::ALPHA_BLENDING, "fs_sprite_custom"),
+        Blend::Add => (
+            wgpu::BlendState {
+                color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+                alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            },
+            "fs_sprite_custom",
+        ),
+        Blend::Multiply => (
+            wgpu::BlendState {
+                color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Dst, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+                alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            },
+            "fs_sprite_custom_mul",
+        ),
+    };
+    let targets = [Some(wgpu::ColorTargetState { format: COLOR_FORMAT, blend: Some(state), write_mask: wgpu::ColorWrites::ALL })];
+    Ok(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(path),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState { module: &sm, entry_point: Some("vs_sprite"), compilation_options: Default::default(), buffers: &bufs },
+        primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
+        depth_stencil: Some(wgpu::DepthStencilState { format: DEPTH_FORMAT, depth_write_enabled: Some(false), depth_compare: Some(wgpu::CompareFunction::Always), stencil: Default::default(), bias: Default::default() }),
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState { module: &sm, entry_point: Some(fs), compilation_options: Default::default(), targets: &targets }),
+        multiview_mask: None,
+        cache: None,
+    }))
+}
+
+/// The warm-up's work (see Renderer::start_warm): lists the project's pictures (as many as fit
+/// in `room`) and builds its sprite shaders, handing them over through `tx`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn warm_up(root: std::path::PathBuf, device: wgpu::Device, globals: wgpu::BindGroupLayout, tex: wgpu::BindGroupLayout, mips: bool, packed: bool, mut room: u64, tx: std::sync::mpsc::Sender<Warm>) {
+    let (mut pictures, mut shaders) = (Vec::new(), Vec::new());
+    let mut stack = vec![(root, String::from("res://"))];
+    while let Some((dir, res)) = stack.pop() {
+        let Ok(rd) = gex_core::fs::read_dir(&dir) else { continue };
+        let mut names: Vec<_> = rd;
+        names.sort_by_key(|e| e.file_name());
+        for e in names {
+            let name = e.file_name().to_string_lossy().to_string();
+            // Hidden folders (.git, .gex, .trash) and builds aren't the game's.
+            if name.starts_with('.') || name == "target" {
+                continue;
+            }
+            let r = format!("{}{}", res, name);
+            if e.is_dir() {
+                stack.push((e.path(), r + "/"));
+            } else if gex_assets::image_load::is_image(&r) {
+                pictures.push((r, e.path()));
+            } else if name.ends_with(".wgsl") {
+                shaders.push((r, e.path()));
+            }
+        }
+    }
+    for (r, path) in pictures {
+        let Some([w, h]) = gex_assets::image_load::file_image_size(&path) else { continue };
+        let mut bytes = w as u64 * h as u64 * 4 * if mips { 4 } else { 3 } / 3;
+        // Kept compressed: a quarter of that.
+        if packed && w as u64 * h as u64 >= 256 * 256 {
+            bytes /= 4;
+        }
+        if bytes <= room {
+            room -= bytes;
+            if tx.send(Warm::Picture(r)).is_err() {
+                return;
+            }
+        }
+    }
+    // (Listed: the renderer tells the game once it has asked for them all.)
+    let _ = tx.send(Warm::Listed);
+    for (r, path) in shaders {
+        let Ok(src) = gex_core::fs::read_to_string(&path) else { continue };
+        if src.contains("fn sprite(") {
+            if let Ok(p) = build_sprite_pipeline(&device, &globals, &tex, &r, &src, Blend::Normal) {
+                if tx.send(Warm::Shader(r, p)).is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn make_nearest_repeat(device: &wgpu::Device) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        address_mode_w: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Nearest,
+        min_filter: wgpu::FilterMode::Nearest,
+        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+        ..Default::default()
+    })
+}
+
+/// The shadow atlas (two cascades of `size` side by side) and the globals bind group that reads it.
+pub(crate) fn make_shadow_map(device: &wgpu::Device, size: u32, layout: &wgpu::BindGroupLayout, globals: &wgpu::Buffer, samp: &wgpu::Sampler) -> (wgpu::TextureView, wgpu::BindGroup, u32) {
+    let max = device.limits().max_texture_dimension_2d;
+    let size = size.clamp(64, max / 2);
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("shadow map"),
+        size: wgpu::Extent3d { width: size * 2, height: size, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: DEPTH_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let view = tex.create_view(&Default::default());
+    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("globals"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(samp) },
+        ],
+    });
+    (view, bg, size)
+}
+
+/// A custom material shader's whole source: GEX's shaders, the user's material() and the
+/// fragment entry that uses it.
+pub(crate) fn custom_source(path: &str, user: &str) -> String {
+    format!(
+        "{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_custom(o0: MeshOut) -> @location(0) vec4<f32> {{\n    let o = with_parallax(o0);\n    var base = textureSample(tex, samp, o.uv) * o.color;\n    let nm = textureSample(normal_tex, samp, o.uv);\n    let lm = textureSample(lightmap_tex, samp, o.uv2);\n    base = material(base, o.uv, o.world, normalize(o.normal), g.post.z);\n    if (base.a < 0.01) {{\n        discard;\n    }}\n    return encode(finish3(shade(o, base, nm, lm)));\n}}\n",
+        include_str!("shaders.wgsl"),
+        path,
+        user
+    )
+}
+
+/// A Mesh3D whose mesh is "terrain" (ground from its heightmap).
+pub fn is_terrain(mesh: &str) -> bool {
+    mesh.eq_ignore_ascii_case("terrain")
+}
+
+pub(crate) fn upload_mesh(device: &wgpu::Device, m: &mesh::MeshData) -> GpuMesh {
+    let verts: &[u8] = if m.vertices.is_empty() { &[0u8; 32] } else { bytemuck::cast_slice(&m.vertices) };
+    let idx: &[u8] = if m.indices.is_empty() { &[0u8; 4] } else { bytemuck::cast_slice(&m.indices) };
+    GpuMesh {
+        vb: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: verts, usage: wgpu::BufferUsages::VERTEX }),
+        ib: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: idx, usage: wgpu::BufferUsages::INDEX }),
+        count: m.indices.len() as u32,
+    }
+}
+
+/// Writes `data` into a growable buffer.
+pub(crate) fn upload(device: &wgpu::Device, queue: &wgpu::Queue, buf: &mut Option<wgpu::Buffer>, data: &[u8], usage: wgpu::BufferUsages) {
+    let need = data.len() as u64;
+    if buf.as_ref().is_none_or(|b| b.size() < need) {
+        let size = need.next_power_of_two().max(4096);
+        *buf = Some(device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }));
+    }
+    queue.write_buffer(buf.as_ref().unwrap(), 0, data);
+}
+
+/// The texture rectangle for a sprite region.
+pub(crate) fn region_uv(r: gex_core::render::Region, tex: [u32; 2]) -> [f32; 4] {
+    use gex_core::render::Region;
+    match r {
+        Region::Whole => [0.0, 0.0, 1.0, 1.0],
+        Region::Frame { h, v, frame } => {
+            let f = frame % (h * v).max(1);
+            let (c, r) = ((f % h) as f32, (f / h) as f32);
+            [c / h as f32, r / v as f32, (c + 1.0) / h as f32, (r + 1.0) / v as f32]
+        }
+        Region::Tile { w, h, id } => {
+            let (tw, th) = (tex[0].max(1) as f32, tex[1].max(1) as f32);
+            let cols = (tw / w.max(1.0)).floor().max(1.0) as u32;
+            let (c, r) = ((id % cols) as f32, (id / cols) as f32);
+            // A hair inside the tile, so neighbours don't bleed in.
+            let e = 0.01;
+            [(c * w + e) / tw, (r * h + e) / th, ((c + 1.0) * w - e) / tw, ((r + 1.0) * h - e) / th]
+        }
+        Region::Rect { x, y, w, h } => {
+            let (tw, th) = (tex[0].max(1) as f32, tex[1].max(1) as f32);
+            [x / tw, y / th, (x + w) / tw, (y + h) / th]
+        }
+    }
+}
+
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn make_tex(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, w: u32, h: u32, rgba: &[u8], mips: bool, format: wgpu::TextureFormat) -> Tex {
+    make_tex_levels(device, queue, layout, sampler, &loader::decoded(w, h, rgba.to_vec(), mips), format)
+}
+
+/// A texture from a picture and its mip levels.
+pub(crate) fn make_tex_levels(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, d: &loader::Decoded, format: wgpu::TextureFormat) -> Tex {
+    let (w, h) = (d.w, d.h);
+    let levels = d.levels.len() as u32;
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: levels,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let (mut cw, mut ch) = (w, h);
+    for (level, data) in d.levels.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            data,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(cw * 4), rows_per_image: Some(ch) },
+            wgpu::Extent3d { width: cw, height: ch, depth_or_array_layers: 1 },
+        );
+        cw = (cw / 2).max(1);
+        ch = (ch / 2).max(1);
+    }
+    let view = tex.create_view(&Default::default());
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+        ],
+    });
+    let bytes = d.levels.iter().map(|l| l.len() as u64).sum();
+    Tex { bind, view, size: [w, h], bytes, used: std::cell::Cell::new(NEVER), uv_k: [1.0, 1.0] }
+}

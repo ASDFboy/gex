@@ -90,11 +90,11 @@ pub fn signing_key(file: &Path) -> Result<String, String> {
 pub fn new_key(name: &str) -> Result<String, String> {
     use p256::ecdsa::signature::Signer as _;
     use p256::pkcs8::{EncodePrivateKey, LineEnding};
-    let secret = p256::SecretKey::random(&mut rand_core::OsRng);
+    let secret = <p256::SecretKey as p256::elliptic_curve::Generate>::try_generate_from_rng(&mut getrandom::SysRng).map_err(|e| e.to_string())?;
     let signing = p256::ecdsa::SigningKey::from(&secret);
-    let point = p256::ecdsa::VerifyingKey::from(&signing).to_encoded_point(false);
+    let point = p256::ecdsa::VerifyingKey::from(&signing).to_sec1_point(false);
     let mut serial = [0u8; 8];
-    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut serial);
+    getrandom::fill(&mut serial).map_err(|e| e.to_string())?;
     serial[0] = (serial[0] & 0x7f) | 0x10;
     let ecdsa_sha256 = der(0x30, &der(0x06, &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]));
     let cn = der(0x30, &der(0x31, &der(0x30, &[der(0x06, &[0x55, 0x04, 0x03]), der(0x0c, name.as_bytes())].concat())));

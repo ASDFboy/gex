@@ -30,11 +30,12 @@ cargo run --release -p gex-editor              # the editor
 cargo test --workspace                         # everything's tests
 ```
 
-Exporting needs a player for each system. The one for the system GEX runs on is GEX itself;
-the others (`gex-windows.exe`, `gex-linux`, `gex-macos`, `gex-web.zip`, `gex-android.zip`,
+Exporting needs a player for each system. Desktop games run `gex-game` (crates/gex-game: the
+player without the editor), found next to `gex` when it's there; the players
+(`gex-game-windows.exe`, `gex-game-linux`, `gex-game-macos`, `gex-web.zip`, `gex-android.zip`,
 `gex-ios.zip`) are attached to each release and downloaded by Export the first time they're
-needed, checked against the release's SHA-256 list. A `players` folder next to `gex` with
-`gex-windows.exe`, `gex-linux` or `gex-macos` in it is used first. See
+needed, checked against the release's SHA-256 list. A `players` folder next to `gex` with any of
+them in it is used first. See
 [docs/EXPORT.md](docs/EXPORT.md); the players' own builds are in `.github/workflows/players.yml`.
 
 GEX keeps itself up to date: when the editor starts (and every 6 hours) it checks this
@@ -59,7 +60,8 @@ Half-Life 2 and asset-folder locations.
 
 New releases are built by GitHub: raise the version in `Cargo.toml` and push to `main` (or push the
 `release` branch, or run Actions → Release) and it builds Windows and Linux, runs the tests, and
-publishes `GEX.zip`, `gex-windows.exe`, `gex-linux` and `SHA256SUMS` under that version.
+publishes `GEX.zip`, `gex-windows.exe`, `gex-linux`, `gex-macos`, the players and `SHA256SUMS`
+under that version.
 
 If the window stays blank or GEX closes straight away, the graphics driver may not like the
 default graphics API: set the `WGPU_BACKEND` environment variable to `vulkan`, `dx12` or `gl`

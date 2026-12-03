@@ -175,7 +175,7 @@ fn writer() -> &'static std::sync::mpsc::Sender<PathBuf> {
         let _ = std::thread::Builder::new().name("saves".into()).spawn(move || {
             while let Ok(p) = rx.recv() {
                 // The newest text for this file (later saves of it replace earlier ones).
-                let text = PENDING.lock().unwrap().as_ref().and_then(|m| m.get(&p).cloned());
+                let text = PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().and_then(|m| m.get(&p).cloned());
                 let Some(text) = text else { continue };
                 match &text {
                     Some(t) => {
@@ -185,7 +185,7 @@ fn writer() -> &'static std::sync::mpsc::Sender<PathBuf> {
                         let _ = gex_core::fs::remove_file(&p);
                     }
                 }
-                let mut g = PENDING.lock().unwrap();
+                let mut g = PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some(m) = g.as_mut() {
                     if m.get(&p) == Some(&text) {
                         m.remove(&p);
@@ -219,14 +219,14 @@ fn queue_write(p: PathBuf, text: Option<String>) {
         }
         return;
     }
-    PENDING.lock().unwrap().get_or_insert_with(Default::default).insert(p.clone(), text);
+    PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(Default::default).insert(p.clone(), text);
     let _ = writer().send(p);
 }
 
 /// Waits (up to a few seconds) until every save is on disk: when a game stops.
 pub fn flush_saves() {
     for _ in 0..300 {
-        if PENDING.lock().unwrap().as_ref().is_none_or(|m| m.is_empty()) {
+        if PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_none_or(|m| m.is_empty()) {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -242,7 +242,7 @@ pub fn save(game: &str, name: &str, v: &Value) -> Result<(), String> {
 
 pub fn load(game: &str, name: &str) -> Result<Value, String> {
     let p = slot_path(game, name)?;
-    let pending = PENDING.lock().unwrap().as_ref().and_then(|m| m.get(&p).cloned());
+    let pending = PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().and_then(|m| m.get(&p).cloned());
     let text = match pending {
         Some(Some(t)) => Ok(t),
         Some(None) => return Ok(Value::Null),

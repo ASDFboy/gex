@@ -17,11 +17,13 @@ move it):
 
 | Tab | What it's for |
 |---|---|
-| A blueprint (`main`) | the blueprint itself, like a room. On the left: **Blueprint** (the object tree; drag to re-parent, right-click for more) and under it the selected one's **Properties** and **Events**. In the middle: the view. Scripts open as small windows over the view, each wired to its object; an object's scripts share one window as tabs |
+| A blueprint (`main`) | the blueprint itself, like a room. On the left: **Blueprint** (the object tree; drag to re-parent, right-click for more) and under it the selected one's **Properties** and **Events**. In the middle: the view. Scripts open as small windows over the view, each wired to its object (an object's scripts share one window as tabs), or as tabs at the top (double-click one in Assets, or right-click it in Events → Open in new tab) |
 
 **Assets** on the right lists what the project has, grouped by kind (blueprints, scripts, sprites,
-sounds...). **+Blueprint**, **+Script** and **+Folder** make one, double-click opens one, right-click has
-the rest (rename, a highlight color, delete), and files dropped on the window are imported. The
+sounds...). **+ Asset** makes a blueprint, script, sprite or sound (or imports files) and **+ Folder**
+a folder; double-click opens one in a tab at the top, right-click has the rest (rename, a highlight
+color, delete), and files dropped on the window are imported. **Import files…** and **Find assets
+online** sit at the bottom. Its **Data** tab holds variables the whole game shares (`GLOBAL.name`). The
 Console (messages and errors) comes up along the bottom when something is printed; double-click
 it to fold it down to a bar.
 
@@ -159,7 +161,7 @@ DEF on_timer_spawn() {
 
 ## 8. A menu and a second blueprint
 
-1. In Assets, **+ → New blueprint → UI / menu**, and name it `menu`.
+1. In Assets, **+ Asset → UI Blueprint**, and name it `menu`.
 2. Add a **Button** (UI) named `Play`, and a script on the root:
 
 ```

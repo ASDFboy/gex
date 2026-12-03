@@ -85,11 +85,11 @@ mod imp {
         io::Error::new(io::ErrorKind::NotFound, format!("{} isn't there", p.display()))
     }
     pub fn read(p: &Path) -> io::Result<Vec<u8>> {
-        FILES.lock().unwrap().get(&norm(p)).cloned().ok_or_else(|| missing(p))
+        FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&norm(p)).cloned().ok_or_else(|| missing(p))
     }
     pub fn write(p: &Path, b: &[u8]) -> io::Result<()> {
-        FILES.lock().unwrap().insert(norm(p), b.to_vec());
-        if let Some(f) = *ON_WRITE.lock().unwrap() {
+        FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(norm(p), b.to_vec());
+        if let Some(f) = *ON_WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
             f(&norm(p), Some(b));
         }
         Ok(())
@@ -98,22 +98,22 @@ mod imp {
         Ok(())
     }
     pub fn rename(a: &Path, b: &Path) -> io::Result<()> {
-        let data = FILES.lock().unwrap().remove(&norm(a)).ok_or_else(|| missing(a))?;
-        if let Some(f) = *ON_WRITE.lock().unwrap() {
+        let data = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&norm(a)).ok_or_else(|| missing(a))?;
+        if let Some(f) = *ON_WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
             f(&norm(a), None);
         }
         write(b, &data)
     }
     pub fn remove_file(p: &Path) -> io::Result<()> {
-        FILES.lock().unwrap().remove(&norm(p)).ok_or_else(|| missing(p))?;
-        if let Some(f) = *ON_WRITE.lock().unwrap() {
+        FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&norm(p)).ok_or_else(|| missing(p))?;
+        if let Some(f) = *ON_WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
             f(&norm(p), None);
         }
         Ok(())
     }
     pub fn metadata(p: &Path) -> io::Result<Meta> {
         let p = norm(p);
-        let files = FILES.lock().unwrap();
+        let files = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(b) = files.get(&p) {
             return Ok(Meta { len: b.len() as u64, is_dir: false, modified: None });
         }
@@ -124,7 +124,7 @@ mod imp {
     }
     pub fn read_dir(p: &Path) -> io::Result<Vec<Entry>> {
         let p = norm(p);
-        let files = FILES.lock().unwrap();
+        let files = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut seen = std::collections::BTreeSet::new();
         let mut out = Vec::new();
         for k in files.range(p.clone()..).map(|(k, _)| k).take_while(|k| k.starts_with(&p)) {
@@ -143,11 +143,11 @@ mod imp {
     }
     /// Puts a file in (the game's pack, or saves the page kept).
     pub fn add(p: &Path, b: Vec<u8>) {
-        FILES.lock().unwrap().insert(norm(p), b);
+        FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(norm(p), b);
     }
     /// Called with each write (None: removed), to keep saves.
     pub fn on_write(f: fn(&Path, Option<&[u8]>)) {
-        *ON_WRITE.lock().unwrap() = Some(f);
+        *ON_WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
     }
 }
 

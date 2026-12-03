@@ -43,6 +43,15 @@ fn page_inner(ui: &mut egui::Ui) {
     let before = t.clone();
     let mut message: Option<String> = ui.data(|d| d.get_temp(egui::Id::new("appearance message")));
 
+    let steps_id = egui::Id::new("appearance steps");
+    let can = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<Theme>| s.can_undo());
+    let undo = ui
+        .horizontal(|ui| {
+            let r = ui.add_enabled(can, egui::Button::new("⟲ Undo")).tip("Puts back the last change to the look (changes are kept as you make them)").clicked();
+            ui.label(RichText::new("Kept as you change them").small().color(theme::text_dim()));
+            r
+        })
+        .inner;
     theme::title(ui, "Theme");
     ui.label(RichText::new("How GEX itself looks (your games aren't changed). Click one to use it.").small().color(theme::text_dim()));
     ui.add_space(4.0);
@@ -148,7 +157,13 @@ fn page_inner(ui: &mut egui::Ui) {
         Section::Layout => layout_ui(ui, &mut t),
     }
 
-    if let Some(p) = pick {
+    if undo {
+        if let Some(back) = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<Theme>| s.undo()) {
+            themes::choose(&back.name);
+            themes::set(ui.ctx(), back);
+            ui.data_mut(|d| d.insert_temp(egui::Id::new("appearance dirty"), true));
+        }
+    } else if let Some(p) = pick {
         themes::choose(&p.name);
         themes::set(ui.ctx(), p);
     } else if t != before {
@@ -169,6 +184,11 @@ fn page_inner(ui: &mut egui::Ui) {
             message = Some(format!("Couldn't save the theme: {}", e));
         }
         ui.data_mut(|d| d.insert_temp(egui::Id::new("appearance dirty"), false));
+    }
+    if !undo {
+        let now = ui.input(|i| i.time);
+        let cur = (*themes::current()).clone();
+        crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<Theme>| s.track(&cur, now));
     }
     ui.data_mut(|d| d.insert_temp(egui::Id::new("appearance message"), message));
 }

@@ -638,7 +638,7 @@ fn font_names(path: &std::path::Path) -> Option<(String, bool)> {
     let n = u16::from_be_bytes([head[4], head[5]]) as usize;
     let mut dir = vec![0u8; n.min(64) * 16];
     f.read_exact(&mut dir).ok()?;
-    let rec = dir.chunks_exact(16).find(|r| &r[0..4] == b"name")?;
+    let rec = dir.as_chunks::<16>().0.iter().find(|r| &r[0..4] == b"name")?;
     let off = u32::from_be_bytes([rec[8], rec[9], rec[10], rec[11]]) as u64;
     let len = (u32::from_be_bytes([rec[12], rec[13], rec[14], rec[15]]) as usize).min(1 << 20);
     f.seek(SeekFrom::Start(off)).ok()?;

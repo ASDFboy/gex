@@ -104,7 +104,7 @@ impl Images {
         self.masks
             .entry(path.to_string())
             .or_insert_with(|| {
-                gex_assets::load_image(vfs, path).ok().map(|i| Rc::new(AlphaMask { w: i.width, h: i.height, a: i.pixels.chunks_exact(4).map(|p| p[3]).collect() }))
+                gex_assets::load_image(vfs, path).ok().map(|i| Rc::new(AlphaMask { w: i.width, h: i.height, a: i.pixels.as_chunks::<4>().0.iter().map(|p| p[3]).collect() }))
             })
             .clone()
     }

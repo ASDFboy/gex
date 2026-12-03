@@ -102,19 +102,19 @@ pub fn cached(vfs: &Vfs, heightmap: &str, detail: u32) -> Result<Arc<Terrain>, S
     let detail = detail.clamp(1, 1024);
     let key = (heightmap.to_string(), detail);
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(t) = cache.lock().unwrap().get(&key) {
+    if let Some(t) = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
         return Ok(t.clone());
     }
     let img = if heightmap.is_empty() { None } else { Some(crate::load_image(vfs, heightmap)?) };
     let t = Arc::new(build(heights(img.as_ref(), detail), detail));
-    cache.lock().unwrap().insert(key, t.clone());
+    cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, t.clone());
     Ok(t)
 }
 
 /// Forgets made terrains (after files change).
 pub fn clear_cache() {
     if let Some(c) = CACHE.get() {
-        c.lock().unwrap().clear();
+        c.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 }
 

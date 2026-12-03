@@ -892,8 +892,7 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
         if !vis {
             continue;
         }
-        // What it draws sits with its origin at its position.
-        let mut model = if n.transform.origin == Vec3::ZERO { world } else { world * n.transform.origin_offset() };
+        let mut model = world;
         // 2D things are flat: their z (with their parents') is the order they draw in,
         // higher on top.
         let z = if n.kind.is_2d() {

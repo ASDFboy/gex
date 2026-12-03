@@ -243,20 +243,6 @@ pub fn find_in_files(dir: &std::path::Path, query: &str, case: bool) -> Vec<(Str
     out
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn finds_across_files() {
-        let dir = std::env::temp_dir().join(format!("gex-find-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        crate::templates::create_demo(&dir).unwrap();
-        let r = super::find_in_files(&dir, "change_blueprint", false);
-        assert!(r.iter().any(|(f, _, _)| f == "res://scripts/menu.jlb"));
-        assert!(r.iter().all(|(_, l, t)| *l > 0 && t.to_lowercase().contains("change_blueprint")));
-        assert!(super::find_in_files(&dir, "change_blueprint", true).is_empty(), "case matters when asked");
-    }
-}
-
 /// The Command reference (View → Commands, F1), shown in a tab of its own: every engine
 /// command with how to use it and an example, the events, and the basics. The list of
 /// commands (searchable) on the left and the picked one's page.
@@ -369,4 +355,18 @@ pub fn command_page(ui: &mut egui::Ui, st: &mut EditorState) {
         });
     });
     ui.data_mut(|d| d.insert_temp(id, (filter, pick)));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn finds_across_files() {
+        let dir = std::env::temp_dir().join(format!("gex-find-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        crate::templates::create_demo(&dir).unwrap();
+        let r = super::find_in_files(&dir, "change_blueprint", false);
+        assert!(r.iter().any(|(f, _, _)| f == "res://scripts/menu.jlb"));
+        assert!(r.iter().all(|(_, l, t)| *l > 0 && t.to_lowercase().contains("change_blueprint")));
+        assert!(super::find_in_files(&dir, "change_blueprint", true).is_empty(), "case matters when asked");
+    }
 }

@@ -98,7 +98,7 @@ impl Loader {
     pub fn pump(&self, budget: std::time::Duration) {
         let start = gex_core::time::Instant::now();
         while start.elapsed() < budget {
-            let Some(job) = self.queue.jobs.lock().unwrap().pop_front() else { return };
+            let Some(job) = self.queue.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front() else { return };
             if !do_job(&self.queue, job, &self.tx) {
                 return;
             }
@@ -108,7 +108,7 @@ impl Loader {
     /// Asks for a picture: `urgent` ones (needed for this frame) go first in line.
     pub fn ask(&self, mut job: Job, urgent: bool) {
         job.urgent = urgent;
-        let mut q = self.queue.jobs.lock().unwrap();
+        let mut q = self.queue.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if urgent {
             q.push_front(job);
         } else {
@@ -119,7 +119,7 @@ impl Loader {
 
     /// Moves a picture asked for earlier (as a preload) to the front of the line.
     pub fn hurry(&self, key: &(String, bool)) {
-        let mut q = self.queue.jobs.lock().unwrap();
+        let mut q = self.queue.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(i) = q.iter().position(|j| &j.key == key) {
             let mut j = q.remove(i).unwrap();
             j.urgent = true;
@@ -138,7 +138,7 @@ impl Loader {
 
     /// Forgets pictures not started yet (a reload).
     pub fn clear(&self) {
-        self.queue.jobs.lock().unwrap().clear();
+        self.queue.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 
     /// Forgets the backlog too (everything decoded was dropped).
@@ -148,10 +148,16 @@ impl Loader {
     }
 }
 
+impl Default for Loader {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 fn work(q: Arc<Queue>, tx: Sender<Done>) {
     loop {
         let job = {
-            let mut jobs = q.jobs.lock().unwrap();
+            let mut jobs = q.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             loop {
                 // Preloads wait while plenty is decoded already (so they don't pile up in memory).
                 let full = q.backlog.load(Ordering::Relaxed) >= BACKLOG;
@@ -159,14 +165,14 @@ fn work(q: Arc<Queue>, tx: Sender<Done>) {
                     break Some(jobs.pop_front().unwrap());
                 }
                 if jobs.is_empty() && !full {
-                    if let Some(l) = q.later.lock().unwrap().pop() {
+                    if let Some(l) = q.later.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop() {
                         drop(jobs);
                         cache_later(l);
-                        jobs = q.jobs.lock().unwrap();
+                        jobs = q.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                         continue;
                     }
                 }
-                jobs = if full { q.ready.wait_timeout(jobs, std::time::Duration::from_millis(20)).unwrap().0 } else { q.ready.wait(jobs).unwrap() };
+                jobs = if full { q.ready.wait_timeout(jobs, std::time::Duration::from_millis(20)).unwrap_or_else(std::sync::PoisonError::into_inner).0 } else { q.ready.wait(jobs).unwrap_or_else(std::sync::PoisonError::into_inner) };
             }
         };
         let Some(job) = job else { continue };
@@ -198,7 +204,7 @@ fn do_job(q: &Queue, job: Job, tx: &Sender<Done>) -> bool {
             if let Some((c, f)) = compress.filter(|(c, _)| img.width as u64 * img.height as u64 >= c.min_pixels as u64) {
                 if job.urgent {
                     // On screen now: shown as it is, compressed for next time.
-                    q.later.lock().unwrap().push((f.clone(), job.path.clone(), job.mips, c.clone()));
+                    q.later.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((f.clone(), job.path.clone(), job.mips, c.clone()));
                 } else {
                     let d = bc7(img.width, img.height, img.pixels, job.mips);
                     cache_write(c, f, &d, job.mips);
@@ -361,10 +367,9 @@ pub fn half(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
             for c in 0..3 {
                 // Weighted by alpha: see-through pixels' colors (often black) don't darken the
                 // edges of a shrunk picture.
-                o[x * 4 + c] = if a == 0 {
-                    ((p[0][c] as u32 + p[1][c] as u32 + p[2][c] as u32 + p[3][c] as u32) / 4) as u8
-                } else {
-                    ((p.iter().map(|q| q[c] as u32 * q[3] as u32).sum::<u32>() + a / 2) / a) as u8
+                o[x * 4 + c] = match (p.iter().map(|q| q[c] as u32 * q[3] as u32).sum::<u32>() + a / 2).checked_div(a) {
+                    Some(v) => v as u8,
+                    None => ((p[0][c] as u32 + p[1][c] as u32 + p[2][c] as u32 + p[3][c] as u32) / 4) as u8,
                 };
             }
         }

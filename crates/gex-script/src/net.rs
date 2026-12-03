@@ -504,8 +504,7 @@ fn apply(n: &mut Net, st: &mut WorldState, m: Msg, actions: &mut Vec<Action>) {
                     }
                 }
             }
-            let net = net;
-            if n.local.get(&net).is_none() {
+            if !n.local.contains_key(&net) {
                 if let Some(i) = placed(st, &net) {
                     actions.push(Action::Destroy(i));
                     return;

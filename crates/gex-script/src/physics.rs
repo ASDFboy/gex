@@ -218,9 +218,7 @@ fn pose2(tree: &BlueprintTree, id: ObjectId) -> (Vec2, f32, Vec3) {
 impl World2 {
     fn new(settings: &PhysicsSettings) -> World2 {
         let world = d2::PhysicsWorld::new();
-        let mut controller = d2::KinematicCharacterController::default();
-        controller.up = d2::Vector::new(0.0, -1.0);
-        controller.offset = d2::CharacterLength::Absolute(0.01);
+        let controller = d2::KinematicCharacterController { up: d2::Vector::new(0.0, -1.0), offset: d2::CharacterLength::Absolute(0.01), ..Default::default() };
         let mut w = World2 { world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller };
         w.configure(settings);
         w
@@ -287,8 +285,6 @@ impl World2 {
             "capsule" => d2::ColliderBuilder::capsule_y((h / 2.0 - r).max(0.001), r),
             _ => d2::ColliderBuilder::cuboid(w / 2.0, h / 2.0),
         }
-        // Its shape sits with its origin at its position.
-        .translation(d2::Vector::new(-n.transform.origin.x * scale.x, -n.transform.origin.y * scale.y) / PIXELS_PER_METRE)
         .collision_groups(groups2(layers.of(tree, id)));
         let mass = num(tree, id, "mass", 0.0);
         let col = if mass > 0.0 { col.mass(mass) } else { col.density(num(tree, id, "density", 1.0).max(0.001)) };
@@ -389,12 +385,14 @@ impl World2 {
             if let Some(col) = self.world.colliders.get(collider) {
                 let filter = d2::QueryFilter::default().exclude_rigid_body(body).exclude_sensors().groups(col.collision_groups());
                 let qp = self.world.query_pipeline_with_filter(filter);
-                let mut plain = d2::KinematicCharacterController::default();
-                plain.offset = d2::CharacterLength::Absolute(0.01);
-                plain.snap_to_ground = None;
-                plain.autostep = None;
-                plain.max_slope_climb_angle = std::f32::consts::PI;
-                plain.min_slope_slide_angle = std::f32::consts::PI;
+                let plain = d2::KinematicCharacterController {
+                    offset: d2::CharacterLength::Absolute(0.01),
+                    snap_to_ground: None,
+                    autostep: None,
+                    max_slope_climb_angle: std::f32::consts::PI,
+                    min_slope_slide_angle: std::f32::consts::PI,
+                    ..Default::default()
+                };
                 let m = plain.move_shape(self.world.integration_parameters.dt, &qp, col.shape(), &cur, d2::Vector::new(delta.x, delta.y), |_| {});
                 new_pose = d2::Pose::new(cur.translation + m.translation, turned);
                 nudged = true;
@@ -634,8 +632,7 @@ pub struct StaticBox3 {
 impl World3 {
     fn new(settings: &PhysicsSettings) -> World3 {
         let world = d3::PhysicsWorld::new();
-        let mut controller = d3::KinematicCharacterController::default();
-        controller.offset = d3::CharacterLength::Absolute(0.01);
+        let controller = d3::KinematicCharacterController { offset: d3::CharacterLength::Absolute(0.01), ..Default::default() };
         let mut w = World3 { ragdolls: HashMap::new(), static_meshes: HashMap::new(), world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller };
         w.configure(settings);
         w
@@ -702,8 +699,6 @@ impl World3 {
             }
             _ => d3::ColliderBuilder::cuboid(half.x, half.y, half.z),
         }
-        // Its shape sits with its origin at its position.
-        .translation(-n.transform.origin * scale)
         .collision_groups(groups3(layers.of(tree, id)));
         let mass = num(tree, id, "mass", 0.0);
         let col = if mass > 0.0 { col.mass(mass) } else { col.density(num(tree, id, "density", 1.0).max(0.001)) };
@@ -820,12 +815,14 @@ impl World3 {
             if let Some(col) = self.world.colliders.get(collider) {
                 let filter = d3::QueryFilter::default().exclude_rigid_body(body).exclude_sensors().groups(col.collision_groups());
                 let qp = self.world.query_pipeline_with_filter(filter);
-                let mut plain = d3::KinematicCharacterController::default();
-                plain.offset = d3::CharacterLength::Absolute(0.01);
-                plain.snap_to_ground = None;
-                plain.autostep = None;
-                plain.max_slope_climb_angle = std::f32::consts::PI;
-                plain.min_slope_slide_angle = std::f32::consts::PI;
+                let plain = d3::KinematicCharacterController {
+                    offset: d3::CharacterLength::Absolute(0.01),
+                    snap_to_ground: None,
+                    autostep: None,
+                    max_slope_climb_angle: std::f32::consts::PI,
+                    min_slope_slide_angle: std::f32::consts::PI,
+                    ..Default::default()
+                };
                 let m = plain.move_shape(self.world.integration_parameters.dt, &qp, col.shape(), &cur, delta, |_| {});
                 new_pose = d3::Pose::from_parts(cur.translation + m.translation, turned);
                 nudged = true;
@@ -851,7 +848,8 @@ impl World3 {
         let (_, lr, lt) = local.to_scale_rotation_translation();
         let (y, x, z) = lr.to_euler(EulerRot::YXZ);
         let n = &mut tree.objects[id];
-        n.transform.position = lt;
+        // (The body is where the object's matrix puts its own 0, 0: turned around its origin.)
+        n.transform.position = n.transform.position_for(lt, lr);
         n.transform.rotation = Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees());
     }
 
@@ -1209,8 +1207,8 @@ impl Physics {
             let w = self.w3.as_mut().ok_or("no 3D physics")?;
             w.move_body(id, delta).ok_or("that body isn't in the physics world")?
         };
-        let local = pm.inverse().transform_point3(world_pos);
         let n = &mut tree.objects[id];
+        let local = n.transform.position_for(pm.inverse().transform_point3(world_pos), n.transform.quat());
         if kind == ObjectKind::Body2D {
             n.transform.position.x = local.x;
             n.transform.position.y = local.y;

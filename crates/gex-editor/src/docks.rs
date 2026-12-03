@@ -349,6 +349,11 @@ pub fn show(ctx: &egui::Context, pane: Pane, open: &mut bool, add: impl FnOnce(&
     }
 }
 
+/// Keeps a window that's open but not drawn this frame (it isn't closed, and comes back where it was).
+pub fn keep_hidden(p: Pane) {
+    with(|d| d.shown.push(p));
+}
+
 /// Brings a window to the front (asked for again from a menu while it's open). One at the
 /// top of GEX gets its tab picked by the workspace (see `wants_main`).
 pub fn focus(p: Pane) {

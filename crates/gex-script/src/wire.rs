@@ -251,7 +251,7 @@ impl Conn {
             }
             at += i + len;
             match op {
-                0 | 1 | 2 => self.inbuf.extend_from_slice(&payload),
+                0..=2 => self.inbuf.extend_from_slice(&payload),
                 8 => self.closed = true,
                 9 => {
                     ws_header(&mut self.out, 10, payload.len());

@@ -1,0 +1,509 @@
+//! The Properties panel: an object's transform, built-in and custom properties.
+
+use super::*;
+
+// ---------------------------------------------------------------- inspector
+
+/// A number as people write it: up to 3 decimals, no trailing zeros ("320", "0.5", "1.25").
+pub fn num_text(n: f64) -> String {
+    let s = format!("{:.3}", n);
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.to_string() }
+}
+
+pub(crate) fn fmt(n: f64, _: std::ops::RangeInclusive<usize>) -> String {
+    num_text(n)
+}
+
+/// A built-in property's name as words: border_color → "Border color" (UV, FPS... stay capitals).
+pub fn prop_label(k: &str) -> String {
+    let words: Vec<String> = k
+        .split('_')
+        .filter(|w| !w.is_empty())
+        .map(|w| match w {
+            "uv" | "fps" | "fov" | "ui" | "hl2" => w.to_ascii_uppercase(),
+            _ => w.to_string(),
+        })
+        .collect();
+    let mut s = words.join(" ");
+    if let Some(c) = s.get(0..1) {
+        if c.chars().all(|c| c.is_ascii_lowercase()) {
+            s.replace_range(0..1, &c.to_ascii_uppercase());
+        }
+    }
+    s
+}
+
+pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId) {
+    let kind = st.tree.objects[id].kind;
+    let mut t = st.tree.objects[id].transform;
+    let before = t;
+    let drag = |ui: &mut egui::Ui, v: &mut f32, speed: f64, label: &str| {
+        let d = egui::DragValue::new(v).speed(speed).max_decimals(3).custom_formatter(fmt);
+        // Degrees: "45°"; the rest: "x 12".
+        ui.add(if label == "°" { d.suffix("°") } else { d.prefix(label) });
+    };
+    egui::Grid::new("xform").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+        let flat = kind.is_2d();
+        // Menus and buttons are placed by x and y only (their size is their width and height).
+        let origin_tip = "Moves everything in the object (what it draws, its shape and what's inside it) this far from its position, in its own pixels or metres: -45, -45 moves it 45 left and up. The position stays where the move, turn and scale handles are, and it turns and scales around that point: give a 90 px character -45, -45 and it turns around its middle. Scripts: self.origin_x, origin_y, origin_z.";
+        if kind.is_ui() {
+            ui.label("Position");
+            ui.horizontal(|ui| {
+                drag(ui, &mut t.position.x, 1.0, "x ");
+                drag(ui, &mut t.position.y, 1.0, "y ");
+            });
+            ui.end_row();
+            ui.label("Origin").tip(origin_tip);
+            ui.horizontal(|ui| {
+                drag(ui, &mut t.origin.x, 1.0, "x ");
+                drag(ui, &mut t.origin.y, 1.0, "y ");
+            });
+            ui.end_row();
+            return;
+        }
+        let speed = if flat { 1.0 } else { 0.05 };
+        ui.label("Position");
+        ui.horizontal(|ui| {
+            drag(ui, &mut t.position.x, speed, "x ");
+            drag(ui, &mut t.position.y, speed, "y ");
+            // In 2D, z is the drawing order: higher draws on top.
+            drag(ui, &mut t.position.z, speed, "z ");
+        });
+        ui.end_row();
+        ui.label("Rotation");
+        ui.horizontal(|ui| {
+            if flat {
+                drag(ui, &mut t.rotation.z, 1.0, "°");
+            } else {
+                drag(ui, &mut t.rotation.x, 1.0, "x ");
+                drag(ui, &mut t.rotation.y, 1.0, "y ");
+                drag(ui, &mut t.rotation.z, 1.0, "z ");
+            }
+        });
+        ui.end_row();
+        ui.label("Scale");
+        ui.horizontal(|ui| {
+            drag(ui, &mut t.scale.x, 0.01, "x ");
+            drag(ui, &mut t.scale.y, 0.01, "y ");
+            if !flat {
+                drag(ui, &mut t.scale.z, 0.01, "z ");
+            }
+        });
+        ui.end_row();
+        ui.label("Origin").tip(origin_tip);
+        ui.horizontal(|ui| {
+            drag(ui, &mut t.origin.x, speed, "x ");
+            drag(ui, &mut t.origin.y, speed, "y ");
+            drag(ui, &mut t.origin.z, speed, "z ");
+        });
+        ui.end_row();
+    });
+    if t != before {
+        st.will_change(&format!("xform {:?}", id));
+        st.tree.objects[id].transform = t;
+    }
+}
+
+/// Edits a property value; true when it changed.
+/// A built-in property's editor: a list for choices, a slider for numbers with a range,
+/// otherwise the plain editor for its type.
+pub(crate) fn prop_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str, info: &gex_core::props::PropInfo) -> bool {
+    // A mesh is a built-in shape or a model file: a list of shapes, and a field that takes a
+    // typed path or a model dropped from the assets (yours or a mounted game's).
+    if let (true, Variant::Text(cur)) = (key == "mesh", &mut *v) {
+        let mut changed = false;
+        // Anything that isn't a shape's name is a model path (maybe still being typed).
+        let model = !info.choices.contains(&cur.as_str());
+        ui.horizontal(|ui| {
+            let combo = egui::ComboBox::from_id_salt(("choice", key)).width(70.0).selected_text(if model { "model" } else { cur.as_str() }).show_ui(ui, |ui| {
+                for c in info.choices {
+                    if ui.selectable_label(cur == c, *c).clicked() && cur != c {
+                        *cur = c.to_string();
+                        changed = true;
+                    }
+                }
+            });
+            let mut path = if model { cur.clone() } else { String::new() };
+            let field = ui.add(egui::TextEdit::singleline(&mut path).hint_text("or drop a model here").desired_width(f32::INFINITY));
+            if field.changed() {
+                *cur = if path.is_empty() { "cube".into() } else { path };
+                changed = true;
+            }
+            for r in [&combo.response, &field] {
+                if r.dnd_hover_payload::<AssetPath>().is_some_and(|p| gex_assets::model::is_model(&p.0)) {
+                    ui.painter().rect_stroke(r.rect, 0.0, egui::Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
+                }
+                if let Some(p) = r.dnd_release_payload::<AssetPath>().filter(|p| gex_assets::model::is_model(&p.0)) {
+                    *cur = p.0.clone();
+                    changed = true;
+                }
+            }
+        });
+        return changed;
+    }
+    if !info.choices.is_empty() {
+        if let Variant::Text(cur) = v {
+            let mut changed = false;
+            egui::ComboBox::from_id_salt(("choice", key)).selected_text(cur.as_str()).show_ui(ui, |ui| {
+                for c in info.choices {
+                    if ui.selectable_label(cur == c, *c).clicked() && cur != c {
+                        *cur = c.to_string();
+                        changed = true;
+                    }
+                }
+            });
+            return changed;
+        }
+    }
+    if let (Some((lo, hi)), Variant::Num(n)) = (info.range, &mut *v) {
+        return ui.add(egui::Slider::new(n, lo..=hi).clamping(egui::SliderClamping::Never).max_decimals(3).custom_formatter(fmt)).changed();
+    }
+    variant_ui(ui, v, key)
+}
+
+pub fn variant_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str) -> bool {
+    match v {
+        Variant::Null => {
+            ui.label(RichText::new("NULL").color(theme::text_dim()));
+            false
+        }
+        Variant::Bool(b) => ui.checkbox(b, "").changed(),
+        Variant::Num(n) => ui.add(egui::DragValue::new(n).speed(if key == "zoom" || key == "energy" { 0.01 } else { 0.5 }).max_decimals(3).custom_formatter(fmt)).changed(),
+        Variant::Text(s) if key == "tiles" || key == "animations" || key == "text" && s.contains('\n') => {
+            ui.add(egui::TextEdit::multiline(s).code_editor().desired_rows(3).desired_width(f32::INFINITY)).changed()
+        }
+        Variant::Text(s) => ui.add(egui::TextEdit::singleline(s).desired_width(f32::INFINITY)).changed(),
+        Variant::Res(s) => {
+            let r = ui.add(egui::TextEdit::singleline(s).hint_text("drop an asset here").desired_width(f32::INFINITY));
+            let mut changed = r.changed();
+            if let Some(p) = r.dnd_release_payload::<AssetPath>() {
+                *s = p.0.clone();
+                changed = true;
+            }
+            changed
+        }
+        Variant::Color(c) => {
+            let mut c32 = Color32::from_rgba_unmultiplied((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, (c[3] * 255.0) as u8);
+            let r = ui.horizontal(|ui| {
+                let r = egui::color_picker::color_edit_button_srgba(ui, &mut c32, egui::color_picker::Alpha::OnlyBlend);
+                // An edge, so dark colors show against the panel, and the color as text.
+                ui.painter().rect_stroke(r.rect, 0.0, egui::Stroke::new(1.0, Color32::from_gray(110)), egui::StrokeKind::Outside);
+                let [rr, g, b, a] = c32.to_srgba_unmultiplied();
+                let alpha = if a < 255 { format!(" {}%", (a as f32 / 2.55).round()) } else { String::new() };
+                ui.label(RichText::new(format!("#{:02x}{:02x}{:02x}{}", rr, g, b, alpha)).small().color(theme::text_dim()));
+                r
+            }).inner;
+            if r.changed() {
+                let [rr, g, b, a] = c32.to_srgba_unmultiplied();
+                *c = [rr as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a as f32 / 255.0];
+            }
+            r.changed()
+        }
+        Variant::Vec2(p) => {
+            let mut ch = false;
+            ui.horizontal(|ui| {
+                ch |= ui.add(egui::DragValue::new(&mut p[0]).prefix("x ").custom_formatter(fmt)).changed();
+                ch |= ui.add(egui::DragValue::new(&mut p[1]).prefix("y ").custom_formatter(fmt)).changed();
+            });
+            ch
+        }
+        Variant::Vec3(p) => {
+            let mut ch = false;
+            ui.horizontal(|ui| {
+                for (k, l) in ["x ", "y ", "z "].iter().enumerate() {
+                    ch |= ui.add(egui::DragValue::new(&mut p[k]).prefix(*l).custom_formatter(fmt)).changed();
+                }
+            });
+            ch
+        }
+        Variant::List(_) | Variant::Table(_) => {
+            let salt = key.to_string();
+            ui.vertical(|ui| crate::values::table_ui(ui, salt, v, &mut |ui, v, k| variant_ui(ui, v, k))).inner
+        }
+    }
+}
+
+/// A value as plain text (for read-only views).
+pub(crate) fn show_variant(v: &Variant) -> String {
+    let n = num_text;
+    match v {
+        Variant::Null => "NULL".into(),
+        Variant::Bool(b) => if *b { "TRUE" } else { "FALSE" }.into(),
+        Variant::Num(x) => n(*x),
+        Variant::Text(s) | Variant::Res(s) => s.clone(),
+        Variant::Color(c) => format!("#{:02x}{:02x}{:02x}{}", (c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, if c[3] < 0.999 { format!(" {}%", (c[3] * 100.0).round()) } else { String::new() }),
+        Variant::Vec2(p) => format!("{}, {}", n(p[0]), n(p[1])),
+        Variant::Vec3(p) => format!("{}, {}, {}", n(p[0]), n(p[1]), n(p[2])),
+        Variant::List(l) => format!("list of {}", l.len()),
+        Variant::Table(t) => format!("table of {}", t.len()),
+    }
+}
+
+/// An asset dragged from the asset browser.
+#[derive(Clone)]
+pub struct AssetPath(pub String);
+
+pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
+    crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:properties");
+    let Some(id) = st.selected else {
+        ui.label("Select an object to see its properties.");
+        return;
+    };
+    if let Some(p) = &st.playing {
+        // Live, read-only view of the running game.
+        let Some(n) = p.tree.get(id) else {
+            ui.label("This object isn't in the running game (it was destroyed).");
+            return;
+        };
+        ui.label(RichText::new(&n.name).strong());
+        ui.label(RichText::new("Live values from the running game").small().color(theme::good()));
+        ui.separator();
+        let t = n.transform;
+        egui::Grid::new("live").num_columns(2).show(ui, |ui| {
+            let v3 = |v: gex_core::glam::Vec3| format!("{}, {}, {}", num_text(v.x as f64), num_text(v.y as f64), num_text(v.z as f64));
+            ui.label("Position");
+            ui.label(v3(t.position));
+            ui.end_row();
+            ui.label("Rotation");
+            ui.label(v3(t.rotation));
+            ui.end_row();
+            // The object's own look settings (editor_icon...) aren't shown.
+            for (k, v) in n.props.iter().filter(|(k, _)| !k.starts_with("editor_")) {
+                ui.label(prop_label(k)).tip(format!("In scripts: self.{}", k));
+                ui.label(show_variant(v));
+                ui.end_row();
+            }
+        });
+        return;
+    }
+    if !st.tree.contains(id) {
+        st.selected = st.tree.root;
+        return;
+    }
+    let kind = st.tree.objects[id].kind;
+    ui.horizontal(|ui| {
+        // The object's icon; click to pick another.
+        let icon = crate::icons::object(&st.tree, id);
+        let (rect, r) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
+        if r.hovered() {
+            ui.painter().rect_filled(rect, 0.0, theme::gray_light());
+        }
+        crate::icons::paint(ui, st, &icon, rect.shrink(3.0));
+        let r = crate::docs::on(r.tip("Icon: click to change"), ui, "ui:icon");
+        let current = st.tree.objects[id].text(crate::icons::PROP).to_string();
+        egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            theme::fade_in(ui);
+            if let Some(pick) = crate::icons::picker(ui, st, &current) {
+                st.will_change("icon");
+                if pick.is_empty() {
+                    st.tree.objects[id].props.remove(crate::icons::PROP);
+                } else {
+                    st.tree.objects[id].props.insert(crate::icons::PROP.into(), Variant::Text(pick));
+                }
+                ui.close();
+            }
+        });
+        let mut name = st.tree.objects[id].name.clone();
+        let renamable = !st.tree.objects[id].from_instance;
+        if ui.add_enabled(renamable, egui::TextEdit::singleline(&mut name).desired_width(160.0)).named("Name", "The object's name: what shows in Instances and what scripts find it by, as in OBJECT(\"../Player\"). Names inside an instance belong to its blueprint.").changed() && !name.is_empty() && !name.contains('/') {
+            st.will_change(&format!("name {:?}", id));
+            st.tree.objects[id].name = name;
+        }
+        let mut vis = st.tree.objects[id].visible;
+        if ui.checkbox(&mut vis, "Visible").tip("Whether it's drawn. Hiding an object hides everything inside it too. Scripts: self.visible.").changed() {
+            st.will_change("visible");
+            st.tree.objects[id].visible = vis;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(kind.name()).color(theme::text_dim()));
+        ui.add_space(8.0);
+        let mut keep = st.tree.objects[id].prop("persistent").is_some_and(|v| v.as_bool());
+        if ui.checkbox(&mut keep, "Persistent").tip("Comes along when the game moves to another blueprint (CHANGE_BLUEPRINT), with everything inside it, like GameMaker's persistent: its scripts keep their variables and on_create doesn't run again. Scripts: self.persistent.").changed() {
+            st.will_change("persistent");
+            if keep {
+                st.tree.objects[id].props.insert("persistent".into(), gex_core::Variant::Bool(true));
+            } else {
+                st.tree.objects[id].props.remove("persistent");
+            }
+        }
+    });
+    if let Some(p) = st.tree.objects[id].instance_of.clone() {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("Instance of {}", p.trim_start_matches("res://"))).color(theme::accent()));
+            if ui.small_button("Open").clicked() {
+                st.open_blueprint(&p);
+            }
+        });
+    }
+    if st.tree.objects[id].from_instance {
+        ui.label(RichText::new("Inside an instanced blueprint: changes here are saved as overrides for this instance only.").small().color(theme::warn()));
+    }
+    let n_sel = st.selected_roots().len();
+    if n_sel > 1 {
+        ui.label(RichText::new(format!("{} objects selected (editing this one; drag in the view moves them all)", n_sel)).small().color(theme::accent()));
+    }
+    ui.separator();
+    if kind == ObjectKind::Sprite2D && ui.button("Sprite sheet & animations…").tip("Cut the picture into frames and make named animations by clicking them, with a preview").clicked() {
+        st.open_sprite = true;
+    }
+    if kind == ObjectKind::Animator && ui.button("Edit clips in the Timeline").tip("Opens the Timeline for this Animator: clips that change properties over time.").clicked() {
+        st.open_timeline = true;
+    }
+    // Every section starts open; each object (and instance) remembers which ones were folded.
+    let okey = inspector_key(st, id);
+    let now = ui.input(|i| i.time);
+    let dir = st.project.dir.clone();
+    st.inspector_mem.for_project(&dir).tick(now);
+    let defaults: Vec<&str> = kind.default_props().iter().map(|p| p.0).collect();
+    // $variables its scripts declare: set here, for this instance.
+    let mut vars: Vec<String> = Vec::new();
+    for res in st.tree.objects[id].scripts.clone() {
+        for v in script_vars_of(ui, st, &res) {
+            if !vars.contains(&v) && !defaults.contains(&v.as_str()) {
+                vars.push(v);
+            }
+        }
+    }
+    let custom = egui::CollapsingHeader::new("Custom properties").id_salt(("insp", &okey, "Custom properties")).default_open(st.inspector_mem.is_open(&okey, "Custom properties")).show(ui, |ui| {
+        let keys: Vec<String> = st.tree.objects[id].props.keys().filter(|k| !defaults.contains(&k.as_str()) && k.as_str() != crate::icons::PROP && k.as_str() != COLOR_PROP && !vars.contains(k)).cloned().collect();
+        let mut remove = None;
+        // (No grid at all when there are none: an empty one leaves a gap.)
+        if !keys.is_empty() {
+        egui::Grid::new("custom props").num_columns(3).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
+            for k in keys {
+                ui.label(RichText::new(&k).color(theme::c_event()));
+                let mut v = st.tree.objects[id].props[&k].clone();
+                if variant_ui(ui, &mut v, &k) {
+                    st.will_change(&format!("prop {:?} {}", id, k));
+                    st.tree.objects[id].props.insert(k.clone(), v);
+                }
+                if ui.small_button("✖").tip("remove this property").clicked() {
+                    remove = Some(k.clone());
+                }
+                ui.end_row();
+            }
+        });
+        }
+        if let Some(k) = remove {
+            st.will_change("remove prop");
+            st.tree.objects[id].props.remove(&k);
+        }
+        // Custom properties: what scripts see as self.<name>.
+        let mem_id = egui::Id::new("new prop name");
+        let mut name: String = ui.data_mut(|d| d.get_temp(mem_id).unwrap_or_default());
+        ui.horizontal_wrapped(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut name).hint_text("new_property").desired_width(120.0)).tip("Its name (scripts: self.<name>). Left empty, it gets one you can see in the list");
+            let taken = |n: &str| st.tree.objects[id].props.contains_key(n) || defaults.contains(&n);
+            let ok = name.is_empty() || (jlb::value::is_ident(&name) && !taken(&name));
+            let r = ui.add_enabled_ui(ok, |ui| ui.menu_button("+ Property", crate::values::type_menu)).inner;
+            r.response.clone().tip(if ok { "Adds a property of the type you pick: Number, Text, Switch, Color, Vector 2, Vector 3, Asset or Table" } else { "That name is taken (or isn't a name scripts can use)" });
+            if let Some(Some(v)) = r.inner {
+                let n = if name.is_empty() { crate::values::free_name("property", |n| taken(n)) } else { name.clone() };
+                st.will_change("add prop");
+                st.tree.objects[id].props.insert(n, v);
+                name.clear();
+            }
+        });
+        ui.data_mut(|d| d.insert_temp(mem_id, name));
+    });
+    remember(st, &okey, "Custom properties", custom.openness, now);
+    crate::docs::mark(ui, custom.header_response.rect.union(custom.body_response.map_or(custom.header_response.rect, |b| b.rect)), "ui:custom_props");
+    // An instance is always placed by its own transform, whatever its blueprint's root is.
+    if (kind != ObjectKind::Object && kind != ObjectKind::Animator) || st.tree.objects[id].instance_of.is_some() {
+        let h = egui::CollapsingHeader::new("Transform").id_salt(("insp", &okey, "Transform")).default_open(st.inspector_mem.is_open(&okey, "Transform")).show(ui, |ui| transform_ui(ui, st, id));
+        remember(st, &okey, "Transform", h.openness, now);
+        crate::docs::mark(ui, h.header_response.rect.union(h.body_response.map_or(h.header_response.rect, |b| b.rect)), "ui:transform");
+    }
+    let keys: Vec<String> = st.tree.objects[id].props.keys().cloned().collect();
+    let order: Vec<String> = defaults.iter().map(|d| d.to_string()).filter(|d| keys.contains(d)).collect();
+    for group in gex_core::props::groups(kind) {
+        let in_group: Vec<&String> = order.iter().filter(|k| gex_core::props::info(kind, k).group == group).collect();
+        // Faces of their own are a cube's.
+        if in_group.is_empty() || (group == "Advanced texture settings" && st.tree.objects[id].text("mesh") != "cube") {
+            continue;
+        }
+        let title = if group == "Main" { "Properties".to_string() } else { group.to_string() };
+        let h = egui::CollapsingHeader::new(title).id_salt(("insp", &okey, group)).default_open(st.inspector_mem.is_open(&okey, group)).show(ui, |ui| {
+            egui::Grid::new(("props grid", group)).num_columns(2).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
+                for k in in_group {
+                    let info = gex_core::props::info(kind, k);
+                    let label = ui.label(prop_label(k));
+                    let row = label.rect;
+                    // The help, and the name scripts use for it.
+                    let script = format!("In scripts: self.{}", k);
+                    label.tip(if info.doc.is_empty() { script } else { format!("{}\n\n{}", info.doc, script) });
+                    let mut v = st.tree.objects[id].props[k].clone();
+                    if prop_ui(ui, &mut v, k, &info) {
+                        st.will_change(&format!("prop {:?} {}", id, k));
+                        st.tree.objects[id].props.insert(k.clone(), v);
+                    }
+                    crate::docs::mark(ui, row.union(ui.min_rect().intersect(egui::Rect::everything_below(row.top())).intersect(egui::Rect::everything_above(row.bottom() + 4.0))), format!("prop:{}.{}", kind.name(), k));
+                    ui.end_row();
+                }
+            });
+        });
+        remember(st, &okey, group, h.openness, now);
+    }
+    if !vars.is_empty() {
+        let h = egui::CollapsingHeader::new("Script variables").id_salt(("insp", &okey, "Script variables")).default_open(st.inspector_mem.is_open(&okey, "Script variables")).show(ui, |ui| {
+            egui::Grid::new("script vars").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
+                for k in &vars {
+                    ui.label(RichText::new(format!("${}", k)).color(theme::c_event())).tip("Declared in this object's script; the value here is this instance's");
+                    let mut v = st.tree.objects[id].props.get(k).cloned().unwrap_or(Variant::Num(0.0));
+                    let mut changed = variant_ui(ui, &mut v, k);
+                    let kind = match &v {
+                        Variant::Num(_) => "Number",
+                        Variant::Bool(_) => "Switch",
+                        Variant::Color(_) => "Color",
+                        _ => "Text",
+                    };
+                    egui::ComboBox::from_id_salt(("var type", k)).width(64.0).selected_text(kind).show_ui(ui, |ui| {
+                        for (label, nv) in [("Number", Variant::Num(0.0)), ("Text", Variant::Text(String::new())), ("Switch", Variant::Bool(false)), ("Color", Variant::Color([1.0; 4]))] {
+                            if ui.selectable_label(kind == label, label).clicked() && kind != label {
+                                v = nv;
+                                changed = true;
+                            }
+                        }
+                    });
+                    if changed {
+                        st.will_change(&format!("prop {:?} {}", id, k));
+                        st.tree.objects[id].props.insert(k.clone(), v);
+                    }
+                    ui.end_row();
+                }
+            });
+        });
+        remember(st, &okey, "Script variables", h.openness, now);
+        crate::docs::mark(ui, h.header_response.rect.union(h.body_response.map_or(h.header_response.rect, |b| b.rect)), "ui:script_vars");
+    }
+    if kind == ObjectKind::TileMap2D {
+        let h = egui::CollapsingHeader::new("Tiles").id_salt(("insp", &okey, "Tiles")).default_open(st.inspector_mem.is_open(&okey, "Tiles")).show(ui, |ui| tile_palette(ui, st, id));
+        remember(st, &okey, "Tiles", h.openness, now);
+    }
+    let h = egui::CollapsingHeader::new("Groups").id_salt(("insp", &okey, "Groups")).default_open(st.inspector_mem.is_open(&okey, "Groups")).show(ui, |ui| {
+        crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:groups");
+        let mut groups = st.tree.objects[id].groups.join(", ");
+        if ui.add(egui::TextEdit::singleline(&mut groups).hint_text("enemies, pickups").desired_width(f32::INFINITY)).changed() {
+            st.will_change("groups");
+            st.tree.objects[id].groups = groups.split(',').map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect();
+        }
+    });
+    remember(st, &okey, "Groups", h.openness, now);
+}
+
+/// The name the Properties panel remembers an object under: its blueprint and its path in it
+/// (an instance's objects have the instance in their path, so each instance has its own).
+pub fn inspector_key(st: &EditorState, id: ObjectId) -> String {
+    format!("{}|{}", st.blueprint_res.as_deref().unwrap_or(""), st.tree.path_of(id))
+}
+
+/// Keeps a section's folding once it has finished opening or closing.
+pub(crate) fn remember(st: &mut EditorState, key: &str, section: &str, openness: f32, now: f64) {
+    if openness >= 1.0 {
+        st.inspector_mem.set_open(key, section, true, now);
+    } else if openness <= 0.0 {
+        st.inspector_mem.set_open(key, section, false, now);
+    }
+}

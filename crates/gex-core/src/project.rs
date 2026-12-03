@@ -57,10 +57,18 @@ pub struct ProjectConfig {
     /// as GLOBAL.name, in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub data: Vec<(String, crate::Variant)>,
+    /// A script error shows on the game's screen for a few seconds (games in a window of their
+    /// own: Build and exports), so a player can tell why something stopped working.
+    #[serde(skip_serializing_if = "is_true")]
+    pub error_notices: bool,
     /// Which version of the file this is (see migrate): 0 for files from before 0.5.6, which
     /// wrote down every setting, defaults too.
     #[serde(default)]
     pub format: u32,
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
 }
 
 /// The project file's current version.
@@ -68,7 +76,7 @@ pub const PROJECT_FORMAT: u32 = 1;
 
 impl Default for ProjectConfig {
     fn default() -> Self {
-        ProjectConfig { name: "New Game".into(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), splash: Default::default(), installer: Default::default(), online: Default::default(), data: Vec::new(), format: PROJECT_FORMAT }
+        ProjectConfig { name: "New Game".into(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), splash: Default::default(), installer: Default::default(), online: Default::default(), data: Vec::new(), error_notices: true, format: PROJECT_FORMAT }
     }
 }
 

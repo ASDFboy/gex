@@ -1,0 +1,13 @@
+[package]
+name = "gex-game"
+description = "A GEX game's own program on Windows, Linux and macOS: just the player, without the editor"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "gex-game"
+path = "src/main.rs"
+
+[dependencies]
+gex-player.workspace = true

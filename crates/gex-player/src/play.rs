@@ -75,6 +75,9 @@ pub struct PlayerApp {
     report_full: Option<bool>,
     /// Called each frame (the editor notes that its window is up).
     pub on_frame: Option<Box<dyn Fn()>>,
+    /// Script errors on the game's screen (project setting error_notices): what, and since when.
+    notices: Vec<(String, f64)>,
+    show_notices: bool,
 }
 
 impl PlayerApp {
@@ -85,13 +88,14 @@ impl PlayerApp {
         let tree = gex_core::blueprint::load(&text, &|p: &str| project.read_text(p)).map_err(|e| e.0)?;
         let vfs = gex_assets::Vfs::new(&project.dir, &project.config);
         let (splash, game_name) = (project.config.splash.clone(), project.config.name.clone());
+        let show_notices = project.config.error_notices;
         let mut list = gex_core::render::extract(&tree);
         list.graphics = project.config.graphics.clone();
         list.display = project.config.display.clone();
         if list.display.transparent {
             list.clear = [0.0; 4];
         }
-        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0) })
+        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices })
     }
 }
 
@@ -293,15 +297,17 @@ impl eframe::App for PlayerApp {
         for m in self.handle.poll() {
             match m {
                 gex_script::thread::FromGame::Frame { list, logs, stats, .. } => {
-                    self.list = list;
+                    self.list = *list;
                     if self.list.display.transparent {
                         // (A see-through window: nothing behind the game but the desktop.)
                         self.list.clear = [0.0; 4];
                     }
                     self.step = Some(stats);
+                    self.note_errors(&logs, ctx.input(|i| i.time));
                     print_logs(logs);
                 }
                 gex_script::thread::FromGame::Stopped { logs } => {
+                    self.note_errors(&logs, ctx.input(|i| i.time));
                     print_logs(logs);
                     self.ended = true;
                 }
@@ -420,8 +426,53 @@ impl eframe::App for PlayerApp {
             let ev = crate::ui_layer::paint_ui(&mut child, &self.list.ui, design, &map, scale, true, &mut self.ui_images, &self.vfs);
             self.ui_events.extend(ev);
             viewport::paint_fade(ui, rect, self.list.fade);
+            self.paint_notices(ui, view);
         });
         repaint_capped(&ctx, self.list.graphics.fps_cap, frame_start);
+    }
+}
+
+/// How long a script error stays on the game's screen.
+const NOTICE_SECONDS: f64 = 8.0;
+
+impl PlayerApp {
+    fn note_errors(&mut self, logs: &[gex_script::LogLine], now: f64) {
+        if !self.show_notices {
+            return;
+        }
+        for l in logs.iter().filter(|l| l.kind == gex_script::LogKind::Error) {
+            self.notices.push((l.text.clone(), now));
+        }
+        // The newest few.
+        let extra = self.notices.len().saturating_sub(3);
+        self.notices.drain(..extra);
+    }
+
+    /// Script errors in a corner of the game, fading after a while (a click closes one).
+    fn paint_notices(&mut self, ui: &mut egui::Ui, view: egui::Rect) {
+        if self.notices.is_empty() {
+            return;
+        }
+        let now = ui.ctx().input(|i| i.time);
+        self.notices.retain(|(_, t)| now - t < NOTICE_SECONDS);
+        let mut y = view.top() + 8.0;
+        let mut close = None;
+        for (i, (text, t)) in self.notices.iter().enumerate() {
+            let fade = ((NOTICE_SECONDS - (now - t)) as f32).clamp(0.0, 1.0);
+            let width = (view.width() - 16.0).clamp(120.0, 560.0);
+            let galley = ui.painter().layout(text.clone(), egui::FontId::monospace(12.0), egui::Color32::from_white_alpha((235.0 * fade) as u8), width - 16.0);
+            let r = egui::Rect::from_min_size(egui::pos2(view.left() + 8.0, y), galley.size() + egui::vec2(16.0, 12.0));
+            ui.painter().rect_filled(r, 6.0, egui::Color32::from_rgba_unmultiplied(120, 20, 24, (215.0 * fade) as u8));
+            ui.painter().galley(r.min + egui::vec2(8.0, 6.0), galley, egui::Color32::WHITE);
+            if ui.interact(r, ui.id().with(("notice", i)), egui::Sense::click()).clicked() {
+                close = Some(i);
+            }
+            y = r.bottom() + 6.0;
+        }
+        if let Some(i) = close {
+            self.notices.remove(i);
+        }
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
     }
 }
 
@@ -438,7 +489,8 @@ fn print_logs(logs: Vec<gex_script::LogLine>) {
             continue;
         }
         match l.kind {
-            gex_script::LogKind::Error => eprintln!("ERROR: {}", l.text),
+            // (Later lines of an error carry on the one before: "ERROR| ".)
+            gex_script::LogKind::Error => eprintln!("ERROR: {}", l.text.replace('\n', "\nERROR| ")),
             _ => eprintln!("{}", l.text),
         }
     }

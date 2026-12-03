@@ -521,7 +521,7 @@ pub fn system_fonts() -> Vec<(String, String)> {
     for d in dirs {
         walk(&d, 0, &mut out);
     }
-    out.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    out.sort_by_key(|a| a.0.to_lowercase());
     out.dedup_by(|a, b| a.0 == b.0);
     out
 }
@@ -885,7 +885,7 @@ pub fn saved() -> Vec<Theme> {
         .filter(|e| e.path().extension().is_some_and(|x| x == EXT))
         .filter_map(|e| parse(&std::fs::read_to_string(e.path()).ok()?).ok())
         .collect();
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 

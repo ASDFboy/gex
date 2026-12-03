@@ -30,9 +30,7 @@ pub fn key_name(k: egui::Key) -> Option<String> {
         PageDown => "pagedown".into(),
         _ => {
             let n = k.name();
-            if n.len() == 1 && n.chars().all(|c| c.is_ascii_alphanumeric()) {
-                n.to_ascii_lowercase()
-            } else if n.starts_with('F') && n[1..].parse::<u32>().is_ok() {
+            if (n.len() == 1 && n.chars().all(|c| c.is_ascii_alphanumeric())) || (n.starts_with('F') && n[1..].parse::<u32>().is_ok()) {
                 n.to_ascii_lowercase()
             } else {
                 return None;

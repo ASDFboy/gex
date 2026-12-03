@@ -74,7 +74,7 @@ pub fn paint_ui(
                     _ => rect.min,
                 };
                 // A Label given a width wraps its lines to fit it.
-                let wrap = it.props.contains_key("width").then(|| it.size.x * scale);
+                let wrap = it.props.contains_key("width").then_some(it.size.x * scale);
                 crate::text::paint_wrapped(&painter, at, align, it.text("text"), font(it.num("size", 18.0)), c32(it.color("color")), scale, wrap);
             }
             ObjectKind::Button => {

@@ -200,7 +200,7 @@ impl Doc {
                 continue;
             }
             let Some(src) = self.cels.get(f).and_then(|r| r.get(l)) else { continue };
-            for (d, s) in out.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+            for (d, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0.iter()) {
                 let a = s[3] as u32 * layer.opacity as u32 / 255;
                 if a == 0 {
                     continue;
@@ -297,7 +297,7 @@ impl Doc {
                 .enumerate()
                 .map(|(f, row)| ase::Frame {
                     ms: if own { self.durations[f] } else { uniform },
-                    cels: row.iter().map(|px| px.chunks_exact(4).any(|p| p[3] > 0).then(|| px.clone())).collect(),
+                    cels: row.iter().map(|px| px.as_chunks::<4>().0.iter().any(|p| p[3] > 0).then(|| px.clone())).collect(),
                 })
                 .collect(),
             tags: self.tags.iter().map(|t| ase::Tag { name: t.name.clone(), from: t.from as u16, to: t.to as u16 }).collect(),
@@ -387,8 +387,8 @@ impl Doc {
     pub fn replace(&mut self, l: usize, from: [u8; 4], to: [u8; 4]) -> usize {
         let mut n = 0;
         for row in &mut self.cels {
-            for p in row[l].chunks_exact_mut(4) {
-                if p == from || (p[3] == 0 && from[3] == 0) {
+            for p in row[l].as_chunks_mut::<4>().0.iter_mut() {
+                if *p == from || (p[3] == 0 && from[3] == 0) {
                     p.copy_from_slice(&to);
                     n += 1;
                 }
@@ -1774,7 +1774,7 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
         let mut px = ed.doc.blank();
         for (f, tint) in [(ed.frame.checked_sub(1), [255u8, 60, 60]), (Some(ed.frame + 1).filter(|f| *f < ed.doc.frames()), [60, 120, 255])] {
             let Some(f) = f else { continue };
-            for (d, s) in px.chunks_exact_mut(4).zip(ed.doc.composite(f).chunks_exact(4)) {
+            for (d, s) in px.as_chunks_mut::<4>().0.iter_mut().zip(ed.doc.composite(f).as_chunks::<4>().0.iter()) {
                 if s[3] > 0 {
                     blend(d, [((s[0] as u16 + tint[0] as u16) / 2) as u8, ((s[1] as u16 + tint[1] as u16) / 2) as u8, ((s[2] as u16 + tint[2] as u16) / 2) as u8, (s[3] as u16 * 80 / 255) as u8]);
                 }
@@ -2224,7 +2224,7 @@ fn timeline_ui(ui: &mut egui::Ui, ed: &mut Ed) {
             let (l, op) = (ed.layer, ed.doc.layers[ed.layer].opacity);
             for row in &mut ed.doc.cels {
                 let top = row.remove(l);
-                for (d, s) in row[l - 1].chunks_exact_mut(4).zip(top.chunks_exact(4)) {
+                for (d, s) in row[l - 1].as_chunks_mut::<4>().0.iter_mut().zip(top.as_chunks::<4>().0.iter()) {
                     let a = s[3] as u32 * op as u32 / 255;
                     if a > 0 {
                         blend(d, [s[0], s[1], s[2], a as u8]);
@@ -2474,7 +2474,7 @@ mod tests {
         assert_eq!((d.w, d.h), (4, 4));
         assert_eq!(&d.cels[0][0][4..8], &[1, 2, 3, 255]);
         d.resize(6, 6, true);
-        assert_eq!(&d.cels[0][0][((1 * 6 + 1) * 4) as usize..((1 * 6 + 1) * 4 + 4) as usize], &[1, 2, 3, 255]);
+        assert_eq!(&d.cels[0][0][((6 + 1) * 4) as usize..((6 + 1) * 4 + 4) as usize], &[1, 2, 3, 255]);
         d.scale(-2);
         assert_eq!((d.w, d.h), (3, 3));
     }

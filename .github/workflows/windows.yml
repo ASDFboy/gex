@@ -38,7 +38,7 @@ jobs:
         run: |
           # A font the check game names, installed for this user so the export bundles it.
           .github/ci/get-font.sh "$(cygpath -u "$LOCALAPPDATA")/Microsoft/Windows/Fonts"
-          cargo build --release -p gex-editor
+          cargo build --release -p gex-editor -p gex-game
           ./target/release/gex.exe --export .github/ci/check-game windows installer out
           ./target/release/gex.exe --export .github/ci/check-game windows portable out
           ls -l out

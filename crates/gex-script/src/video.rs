@@ -128,7 +128,7 @@ impl VideoPlayer {
     pub fn seek(&self, t: f64) {
         self.ctl.ended.store(false, Relaxed);
         self.ctl.reported.store(false, Relaxed);
-        *self.ctl.seek.lock().unwrap() = Some(t.max(0.0));
+        *self.ctl.seek.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(t.max(0.0));
         self.ctl.time.store(t.max(0.0).to_bits(), Relaxed);
     }
 
@@ -171,7 +171,7 @@ fn run(mut src: Box<dyn Frames>, ctl: Arc<Ctl>, shared: Arc<gex_core::video::Sha
     let mut seq = 0u64;
     let publish = |seq: &mut u64, w: u32, h: u32, rgba: Vec<u8>| {
         *seq += 1;
-        *shared.frame.lock().unwrap() = Some(gex_core::video::Frame { w, h, rgba, seq: *seq });
+        *shared.frame.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(gex_core::video::Frame { w, h, rgba, seq: *seq });
     };
     // The clock: video time `t0` at the instant `base`.
     let (mut base, mut t0) = (Instant::now(), 0.0f64);
@@ -186,7 +186,7 @@ fn run(mut src: Box<dyn Frames>, ctl: Arc<Ctl>, shared: Arc<gex_core::video::Sha
         if ctl.stop.load(Relaxed) {
             return;
         }
-        if let Some(t) = ctl.seek.lock().unwrap().take() {
+        if let Some(t) = ctl.seek.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
             src.seek(t);
             next = None;
             (base, t0) = (Instant::now(), t);
@@ -358,7 +358,7 @@ mod web {
             let Ok(img) = self.ctx.get_image_data(0.0, 0.0, w as f64, h as f64) else { return };
             self.shown = t;
             self.seq += 1;
-            *self.shared.frame.lock().unwrap() = Some(gex_core::video::Frame { w, h, rgba: img.data().0, seq: self.seq });
+            *self.shared.frame.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(gex_core::video::Frame { w, h, rgba: img.data().0, seq: self.seq });
         }
 
         pub fn set_playing(&self, on: bool) {

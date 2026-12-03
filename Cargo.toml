@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["third_party/jlb", "third_party/egui", "third_party/epaint", "third_party/egui-wgpu"]
 
 [workspace.package]
-version = "0.8.7"
+version = "0.8.8"
 edition = "2021"
 authors = ["ASDFboy"]
 
@@ -53,3 +53,9 @@ strip = true
 egui = { path = "third_party/egui" }
 epaint = { path = "third_party/epaint" }
 egui-wgpu = { path = "third_party/egui-wgpu" }
+
+# A game's own program (gex-game): smaller, at the cost of a longer build.
+[profile.game]
+inherits = "release"
+lto = "fat"
+codegen-units = 1

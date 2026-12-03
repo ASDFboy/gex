@@ -42,6 +42,8 @@ pub struct EditorApp {
     /// looked for in.
     syncer: Option<crate::github::Syncer>,
     sync_looked: Option<std::path::PathBuf>,
+    /// Looks for open files changed by other programs (see outside.rs).
+    outside: Option<crate::outside::Watcher>,
 }
 
 pub use gex_player::play::{lock_cursor, mouse_motion};
@@ -66,6 +68,64 @@ struct SettingsForm {
     icon: String,
     /// The settings as they were when the window opened (Cancel puts them back).
     before: Option<gex_core::project::ProjectConfig>,
+}
+
+impl SettingsForm {
+    /// The form's fields from the project's settings.
+    fn load(&mut self, cfg: &gex_core::project::ProjectConfig) {
+        self.name = cfg.name.clone();
+        self.main_blueprint = cfg.main_blueprint.clone();
+        self.actions = cfg.actions.iter().map(|(k, v)| (k.clone(), v.join(", "))).collect();
+        self.icon = cfg.icon.clone();
+        self.hl2_on = false;
+        self.hl2_games = "ep2, episodic, hl2".into();
+        self.hl2_path.clear();
+        for m in &cfg.mounts {
+            if let (true, MountKind::SourceGame { install, games }) = (m.scheme == "hl2", &m.kind) {
+                self.hl2_on = true;
+                self.hl2_path = install.to_string_lossy().into_owned();
+                if !games.is_empty() {
+                    self.hl2_games = games.join(", ");
+                }
+            }
+        }
+    }
+
+    /// The form's fields into the project's settings. `mounts`: Half-Life 2's mount too (not
+    /// while its folder is being typed).
+    fn apply(&self, cfg: &mut gex_core::project::ProjectConfig, mounts: bool) {
+        cfg.name = self.name.clone();
+        cfg.main_blueprint = self.main_blueprint.clone();
+        cfg.icon = self.icon.trim().to_string();
+        cfg.actions = self
+            .actions
+            .iter()
+            .map(|(n, k)| (n.trim().to_lowercase().replace(' ', "_"), k.split([',', ' ']).map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect::<Vec<_>>()))
+            .filter(|(n, k)| !n.is_empty() && !k.is_empty())
+            .collect();
+        if mounts {
+            let hl2 = (self.hl2_on && !self.hl2_path.trim().is_empty()).then(|| {
+                let games = self.hl2_games.split(',').map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect();
+                MountConfig { scheme: "hl2".into(), kind: MountKind::SourceGame { install: PathBuf::from(self.hl2_path.trim()), games } }
+            });
+            if cfg.mounts.iter().find(|m| m.scheme == "hl2") != hl2.as_ref() {
+                cfg.mounts.retain(|m| m.scheme != "hl2");
+                cfg.mounts.extend(hl2);
+            }
+        }
+    }
+}
+
+/// Project settings' Undo buttons.
+fn undo_row(ui: &mut egui::Ui, steps_id: egui::Id, undo: &mut bool, undo_all: &mut bool) {
+    let can = ui.data_mut(|d| d.get_temp_mut_or_default::<crate::undo_steps::Steps<String>>(steps_id).can_undo());
+    if ui.add_enabled(can, egui::Button::new("⟲ Undo")).tip("Puts back the last change (settings are kept as you change them)").clicked() {
+        *undo = true;
+    }
+    if ui.add_enabled(can, egui::Button::new("Undo all")).tip("Puts every setting back as it was when this window opened").clicked() {
+        *undo_all = true;
+    }
+    ui.label(RichText::new("Kept as you change them").small().color(theme::text_dim()));
 }
 
 impl EditorApp {
@@ -96,6 +156,7 @@ impl EditorApp {
             gex_settings: None,
             syncer: None,
             sync_looked: None,
+            outside: None,
         };
         if let Some(p) = project {
             app.open_project(&p);
@@ -135,9 +196,15 @@ impl EditorApp {
             let joined = st.collab.as_ref().is_some_and(|c| !c.host);
             self.syncer = crate::github::link_of(&st.project.dir).filter(|_| !joined).map(|l| crate::github::Syncer::start(ctx, &st.project.dir, l));
         }
-        // Open files changed by another program are noticed (checked every couple of seconds).
-        st.check_outside_changes();
-        ctx.request_repaint_after(std::time::Duration::from_secs(2));
+        // Open files changed by another program are noticed: a thread looks every couple of
+        // seconds and wakes the editor only when one did (no redrawing while nothing happens).
+        let outside = self.outside.get_or_insert_with(|| crate::outside::Watcher::start(ctx));
+        if outside.take_changed() {
+            st.outside_checked = None;
+        }
+        if st.check_outside_changes() {
+            outside.watch(st.watched_files());
+        }
         if let Some(s) = &mut self.syncer {
             s.tick(ctx, st);
         }
@@ -879,27 +946,13 @@ impl EditorApp {
         if !f.loaded {
             f.loaded = true;
             f.before = Some(st.project.config.clone());
-            f.name = st.project.config.name.clone();
-            f.main_blueprint = st.project.config.main_blueprint.clone();
             f.message.clear();
-            f.actions = st.project.config.actions.iter().map(|(k, v)| (k.clone(), v.join(", "))).collect();
-            f.icon = st.project.config.icon.clone();
-            f.hl2_on = false;
-            f.hl2_games = "ep2, episodic, hl2".into();
-            f.hl2_path.clear();
-            for m in &st.project.config.mounts {
-                if let (true, MountKind::SourceGame { install, games }) = (m.scheme == "hl2", &m.kind) {
-                    f.hl2_on = true;
-                    f.hl2_path = install.to_string_lossy().into_owned();
-                    if !games.is_empty() {
-                        f.hl2_games = games.join(", ");
-                    }
-                }
-            }
+            f.load(&st.project.config);
         }
         let mut open = true;
-        let mut cancel = false;
-        let mut save = false;
+        let mut undo = false;
+        let mut undo_all = false;
+        let steps_id = egui::Id::new(("project config steps", st.project.dir.clone()));
         crate::docks::show(ctx, crate::docks::Pane::ProjectSettings, &mut open, |ui| {
             theme::tab_row(ui, &["General", "Display", "Graphics", "Physics", "Input", "Half-Life 2", "GitHub", "Online"], &mut f.tab);
             if f.tab == ONLINE_TAB {
@@ -913,11 +966,11 @@ impl EditorApp {
                 let (display, graphics) = (f.tab == 1, f.tab == 2);
                 ui.label(
                     RichText::new(if display {
-                        "The game window: its resolution and how the picture fills the window or screen. Save keeps changes. Scripts change them while playing with SET_DISPLAY(\"name\", value)."
+                        "The game window: its resolution and how the picture fills the window or screen. Changes are kept as you make them (Undo puts them back). Scripts change them while playing with SET_DISPLAY(\"name\", value)."
                     } else if graphics {
-                        "How the game looks. Changes show in the view at once; Save keeps them. Scripts change them while playing with SET_GRAPHICS(\"name\", value)."
+                        "How the game looks. Changes show in the view at once and are kept (Undo puts them back). Scripts change them while playing with SET_GRAPHICS(\"name\", value)."
                     } else {
-                        "How physics works. Save keeps changes. Scripts change them while playing with SET_PHYSICS(\"name\", value)."
+                        "How physics works. Changes are kept as you make them (Undo puts them back). Scripts change them while playing with SET_PHYSICS(\"name\", value)."
                     })
                     .small()
                     .color(theme::text_dim()),
@@ -957,7 +1010,7 @@ impl EditorApp {
                 });
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.button("Reset to defaults").tip("Every setting on this page (Save keeps it, Cancel takes it back)").clicked() {
+                    if ui.button("Reset to defaults").tip("Every setting on this page (Undo takes it back)").clicked() {
                         if display {
                             st.project.config.display = Default::default();
                         } else if graphics {
@@ -966,9 +1019,7 @@ impl EditorApp {
                             st.project.config.physics = Default::default();
                         }
                     }
-                    if !f.message.is_empty() {
-                        ui.colored_label(theme::good(), &f.message);
-                    }
+                    undo_row(ui, steps_id, &mut undo, &mut undo_all);
                 });
                 return;
             }
@@ -993,6 +1044,7 @@ impl EditorApp {
                 ui.end_row();
             });
             splash_and_installer(ui, &mut st.project.config);
+            ui.checkbox(&mut st.project.config.error_notices, "Show script errors in the game").tip("A script error shows for a few seconds in a corner of the game (Build and exported games), so players can tell why something stopped working");
             }
             if f.tab == 4 {
             theme::title(ui, "Input actions");
@@ -1050,66 +1102,57 @@ impl EditorApp {
                 ui.colored_label(theme::warn(), &f.message);
             }
             ui.separator();
-            ui.horizontal(|ui| {
-                save = theme::primary_button(ui, "Save", theme::accent_dim()).tip("Keeps the changes on every page").clicked();
-                if ui.button("Cancel").tip("Puts every setting back as it was when this window opened").clicked() {
-                    if let Some(b) = f.before.clone() {
-                        st.project.config = b;
-                    }
-                    cancel = true;
-                }
-            });
+            ui.horizontal(|ui| undo_row(ui, steps_id, &mut undo, &mut undo_all));
         });
-        // Closing the window keeps the changes, as Save does (they show at once, so closing
-        // used to leave them in use but never written to the project file).
-        let closed = !open && !cancel;
-        if closed {
-            save = true;
-        }
-        if save {
-            st.project.config.name = f.name.clone();
-            st.project.config.main_blueprint = f.main_blueprint.clone();
-            st.project.config.icon = f.icon.trim().to_string();
-            st.project.config.actions = f
-                .actions
-                .iter()
-                .map(|(n, k)| (n.trim().to_lowercase().replace(' ', "_"), k.split([',', ' ']).map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect::<Vec<_>>()))
-                .filter(|(n, k)| !n.is_empty() && !k.is_empty())
-                .collect();
-            let before: Vec<MountConfig> = st.project.config.mounts.iter().filter(|m| m.scheme == "hl2").cloned().collect();
-            st.project.config.mounts.retain(|m| m.scheme != "hl2");
-            let mut hl2 = None;
-            if f.hl2_on && !f.hl2_path.trim().is_empty() {
-                let games = f.hl2_games.split(',').map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect();
-                let m = MountConfig { scheme: "hl2".into(), kind: MountKind::SourceGame { install: PathBuf::from(f.hl2_path.trim()), games } };
-                st.project.config.mounts.push(m.clone());
-                hl2 = Some(m);
+        // Kept as they change: the form's fields go into the project's settings (Half-Life 2's
+        // folder once it's typed, not letter by letter), which are written when a change is
+        // let go of (not on every step of a drag). Undo goes back a step.
+        if undo || undo_all {
+            let back = if undo_all { f.before.clone() } else { ctx.data_mut(|d| d.get_temp_mut_or_default::<crate::undo_steps::Steps<String>>(steps_id).undo()).and_then(|t| ron::from_str(&t).ok()) };
+            if let Some(cfg) = back {
+                st.project.config = cfg;
+                f.load(&st.project.config);
+                f.message = "Put back.".into();
             }
+        } else {
+            f.apply(&mut st.project.config, ctx.memory(|m| m.focused().is_none()));
+        }
+        let text = ron::to_string(&st.project.config).unwrap_or_default();
+        let saved_id = steps_id.with("saved");
+        let saved: Option<String> = ctx.data(|d| d.get_temp(saved_id));
+        if saved.as_deref() != Some(text.as_str()) && !ctx.input(|i| i.pointer.any_down()) {
+            let mounts_before = saved.as_deref().and_then(|t| ron::from_str::<gex_core::project::ProjectConfig>(t).ok()).map(|c| c.mounts);
+            let hl2 = st.project.config.mounts.iter().find(|m| m.scheme == "hl2").cloned();
             // Mounting (or unmounting) Half-Life 2 counts for every project on this computer.
-            if before.first() != hl2.as_ref() || state::shared_hl2().is_none() && hl2.is_some() {
+            if mounts_before.as_ref().is_some_and(|m| m.iter().find(|m| m.scheme == "hl2") != hl2.as_ref()) || state::shared_hl2().is_none() && hl2.is_some() {
                 state::set_shared_hl2(hl2.as_ref());
             }
             match st.project.save() {
                 Ok(()) => {
-                    st.remount();
-                    let files: usize = st
-                        .vfs
-                        .mounts
-                        .iter()
-                        .map(|m| match &m.imp {
-                            gex_assets::vfs::MountImpl::Source(s) => s.file_count(),
-                            _ => 0,
-                        })
-                        .sum();
-                    f.message = if f.hl2_on && f.tab == 5 { format!("Mounted: {} files in archives. Browse them in Assets → hl2://", files) } else { "Saved.".into() };
+                    if mounts_before.is_some_and(|m| m != st.project.config.mounts) {
+                        st.remount();
+                        if hl2.is_some() {
+                            let files: usize = st.vfs.mounts.iter().map(|m| match &m.imp { gex_assets::vfs::MountImpl::Source(s) => s.file_count(), _ => 0 }).sum();
+                            f.message = format!("Mounted: {} files in archives. Browse them in Assets → hl2://", files);
+                        }
+                    }
+                    ctx.data_mut(|d| d.insert_temp(saved_id, text.clone()));
                 }
                 Err(e) => f.message = e,
             }
         }
-        if closed {
-            st.status = "Project settings saved".into();
-        }
-        if !open || cancel {
+        let now = ctx.input(|i| i.time);
+        ctx.data_mut(|d| {
+            let steps = d.get_temp_mut_or_default::<crate::undo_steps::Steps<String>>(steps_id);
+            if undo || undo_all {
+                if undo_all {
+                    steps.reset(&text);
+                }
+            } else {
+                steps.track(&text, now);
+            }
+        });
+        if !open {
             st.show_settings = false;
         }
     }
@@ -1121,6 +1164,15 @@ fn editor_settings_page(ui: &mut egui::Ui) {
     use crate::view_tools::{prefs, set_prefs, Scope};
     let mut p = prefs();
     let before = p;
+    let steps_id = egui::Id::new("editor prefs steps");
+    let can = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<crate::view_tools::Prefs>| s.can_undo());
+    let undo = ui
+        .horizontal(|ui| {
+            let r = ui.add_enabled(can, egui::Button::new("⟲ Undo")).tip("Puts back the last change on this page (settings are kept as you change them)").clicked();
+            ui.label(RichText::new("Kept as you change them").small().color(theme::text_dim()));
+            r
+        })
+        .inner;
     theme::title(ui, "Interface size");
     ui.horizontal(|ui| {
         // Taken up when the slider is let go (everything resizing under the mouse mid-drag
@@ -1206,6 +1258,20 @@ fn editor_settings_page(ui: &mut egui::Ui) {
         }
         ui.end_row();
     });
+    // (Panel sizes are kept here too, but they're changed by dragging panels, not on this page.)
+    let page = |mut x: crate::view_tools::Prefs| {
+        x.panels = Default::default();
+        x
+    };
+    if undo {
+        if let Some(mut back) = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<crate::view_tools::Prefs>| s.undo()) {
+            back.panels = p.panels;
+            p = back;
+        }
+    } else {
+        let now = ui.input(|i| i.time);
+        crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<crate::view_tools::Prefs>| s.track(&page(p), now));
+    }
     if p != before {
         set_prefs(p);
     }
@@ -1230,11 +1296,13 @@ impl EditorApp {
         // A player being downloaded: which one, and its result when it's done.
         let mut fetch: Option<(Platform, Fetch)> = ctx.data(|d| d.get_temp(mem.with("fetch")));
         let mut go = false;
+        let mut fetched = None;
         if let Some((p, f)) = &fetch {
             let done = f.lock().ok().and_then(|mut g| g.take());
             match done {
-                Some(Ok(_)) => {
+                Some(Ok(path)) => {
                     go = *p == pick;
+                    fetched = Some(path);
                     fetch = None;
                 }
                 Some(Err(e)) => {
@@ -1335,7 +1403,7 @@ impl EditorApp {
             }
             if go {
                 let dest = std::path::Path::new(&folder);
-                result = Some(match crate::export::local_player(pick) {
+                result = Some(match fetched.or_else(|| crate::export::local_player(pick)) {
                     None => Err(format!("the {} player isn't here", pick.label())),
                     Some(player) => st.export(dest, pick, kind, &player, &name),
                 });
@@ -1611,7 +1679,7 @@ impl eframe::App for EditorApp {
     }
 }
 
-pub use gex_player::play::{repaint_capped, PlayerApp};
+pub use gex_player::play::repaint_capped;
 
 /// Editors for a list of settings, in their sections. Gives back the ones changed.
 fn settings_rows(ui: &mut egui::Ui, fields: &[gex_core::settings::FieldInfo], get: &dyn Fn(&str) -> Option<gex_core::Variant>) -> Vec<(String, gex_core::Variant)> {

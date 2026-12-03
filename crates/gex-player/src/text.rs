@@ -30,7 +30,7 @@ pub fn family(ctx: &egui::Context, vfs: &gex_assets::Vfs, path: &str) -> FontFam
         return name;
     }
     let st = store(ctx);
-    let mut st = st.lock().unwrap();
+    let mut st = st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if st.data.contains_key(path) {
         return FontFamily::Proportional;
     }
@@ -55,21 +55,21 @@ static BASE: Mutex<Option<egui::FontDefinitions>> = Mutex::new(None);
 
 /// Replaces the fonts everything starts from (the editor's theme sets its own).
 pub fn set_base_fonts(defs: egui::FontDefinitions) {
-    *BASE.lock().unwrap() = Some(defs);
+    *BASE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(defs);
 }
 
 /// The fonts everything starts from before any set_base_fonts.
 pub fn builtin_fonts() -> egui::FontDefinitions {
-    let saved = BASE.lock().unwrap().take();
+    let saved = BASE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     let d = base_fonts();
-    *BASE.lock().unwrap() = saved;
+    *BASE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = saved;
     d
 }
 
 /// egui's own fonts, with the monospace one behind the others for the symbols they lack (arrows
 /// like →, ▸, ■): text never shows empty boxes.
 pub fn base_fonts() -> egui::FontDefinitions {
-    if let Some(d) = BASE.lock().unwrap().clone() {
+    if let Some(d) = BASE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
         return d;
     }
     let mut defs = egui::FontDefinitions::default();

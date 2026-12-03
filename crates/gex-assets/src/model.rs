@@ -199,7 +199,7 @@ impl ModelData {
         for p in &self.parts {
             let base = v.len() as u32;
             v.extend_from_slice(&p.positions);
-            for tri in p.indices.chunks_exact(3) {
+            for tri in p.indices.as_chunks::<3>().0.iter() {
                 t.push([base + tri[0], base + tri[1], base + tri[2]]);
             }
         }
@@ -221,7 +221,7 @@ fn sample_index(times: &[f32], t: f32) -> (usize, f32) {
 
 fn flat_normals(pos: &[Vec3], idx: &[u32]) -> Vec<Vec3> {
     let mut n = vec![Vec3::ZERO; pos.len()];
-    for t in idx.chunks_exact(3) {
+    for t in idx.as_chunks::<3>().0.iter() {
         let (a, b, c) = (pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]);
         let f = (b - a).cross(c - a);
         for k in t {
@@ -242,7 +242,7 @@ static MAPS: OnceLock<Mutex<HashMap<String, Arc<ParsedMap>>>> = OnceLock::new();
 
 fn parsed_map(vfs: &Vfs, path: &str) -> Result<Arc<ParsedMap>, String> {
     let maps = MAPS.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(m) = maps.lock().unwrap().get(path) {
+    if let Some(m) = maps.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path) {
         return Ok(m.clone());
     }
     let data = vfs.read(path)?;
@@ -253,28 +253,28 @@ fn parsed_map(vfs: &Vfs, path: &str) -> Result<Arc<ParsedMap>, String> {
         lighting = bsp_lump(&data, 53);
     }
     let m = Arc::new(ParsedMap { bsp, lighting });
-    maps.lock().unwrap().insert(path.to_string(), m.clone());
+    maps.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(path.to_string(), m.clone());
     Ok(m)
 }
 
 /// Loads a model once and shares it.
 pub fn cached(vfs: &Vfs, path: &str) -> Result<Arc<ModelData>, String> {
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(m) = cache.lock().unwrap().get(path) {
+    if let Some(m) = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path) {
         return Ok(m.clone());
     }
     let m = Arc::new(load(vfs, path)?);
-    cache.lock().unwrap().insert(path.to_string(), m.clone());
+    cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(path.to_string(), m.clone());
     Ok(m)
 }
 
 /// Forgets cached models (after files change).
 pub fn clear_cache() {
     if let Some(c) = CACHE.get() {
-        c.lock().unwrap().clear();
+        c.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
     if let Some(c) = MAPS.get() {
-        c.lock().unwrap().clear();
+        c.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 }
 
@@ -488,10 +488,10 @@ fn load_obj(vfs: &Vfs, path: &str) -> Result<ModelData, String> {
     let mut out = ModelData::default();
     for m in models {
         let mesh = m.mesh;
-        let positions: Vec<Vec3> = mesh.positions.chunks_exact(3).map(|c| Vec3::new(c[0], c[1], c[2])).collect();
-        let normals: Vec<Vec3> = mesh.normals.chunks_exact(3).map(|c| Vec3::new(c[0], c[1], c[2])).collect();
+        let positions: Vec<Vec3> = mesh.positions.as_chunks::<3>().0.iter().map(|c| Vec3::new(c[0], c[1], c[2])).collect();
+        let normals: Vec<Vec3> = mesh.normals.as_chunks::<3>().0.iter().map(|c| Vec3::new(c[0], c[1], c[2])).collect();
         // OBJ's v runs up; textures run down.
-        let uvs: Vec<Vec2> = mesh.texcoords.chunks_exact(2).map(|c| Vec2::new(c[0], 1.0 - c[1])).collect();
+        let uvs: Vec<Vec2> = mesh.texcoords.as_chunks::<2>().0.iter().map(|c| Vec2::new(c[0], 1.0 - c[1])).collect();
         let mat = mesh.material_id.and_then(|i| mats.get(i));
         let color = mat.and_then(|m| m.diffuse).map(|d| [d[0], d[1], d[2], 1.0]).unwrap_or([1.0; 4]);
         let texture = mat.and_then(|m| m.diffuse_texture.clone()).map(|t| Texture::Path(format!("{}/{}", dir, t.replace('\\', "/"))));
@@ -760,7 +760,7 @@ fn load_bsp(vfs: &Vfs, full: &str) -> Result<ModelData, String> {
             let tris: Vec<[vbsp::Vector; 3]> = match face.displacement() {
                 Some(d) => {
                     let v: Vec<vbsp::Vector> = d.triangulated_displaced_vertices().collect();
-                    v.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
+                    v.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect()
                 }
                 None => face.triangulate().collect(),
             };

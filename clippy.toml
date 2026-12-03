@@ -1,0 +1,4 @@
+# Clippy's limits for this project: GEX's renderer and editor pass many things to some
+# functions and keep tuples of related values together on purpose.
+type-complexity-threshold = 1000
+too-many-arguments-threshold = 10

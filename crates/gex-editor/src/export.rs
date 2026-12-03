@@ -2,12 +2,16 @@
 //! project's icon on Windows) next to a copy of the project. For the web, Android and iOS: the
 //! player built for it with the game packed inside (gex-export).
 //!
-//! The player for this computer is the editor itself. Other players are looked for in a
-//! `players` folder next to the editor (`gex-windows.exe`, `gex-linux`, `gex-macos`), then among
+//! A desktop game's program is gex-game, the player alone (a fraction of the editor's size):
+//! for this computer, the one next to GEX (the editor itself when there's none). Players are
+//! also looked for in a `players` folder next to the editor (`gex-game-windows.exe`,
+//! `gex-game-linux`, `gex-game-macos`, or the older whole-GEX `gex-windows.exe`...), then among
 //! the ones downloaded before; otherwise they're downloaded once, for this version of GEX, from
 //! its GitHub release (checked against the release's SHA256SUMS) and kept.
 
 use std::path::{Path, PathBuf};
+
+pub use gex_player::desktop::program_name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -49,6 +53,15 @@ impl Platform {
             Platform::Web => "gex-web.zip",
             Platform::Android => "gex-android.zip",
             Platform::Ios => "gex-ios.zip",
+        }
+    }
+    /// The release file with this system's game program alone (gex-game), for desktops.
+    pub fn game_asset(self) -> Option<&'static str> {
+        match self {
+            Platform::Windows => Some("gex-game-windows.exe"),
+            Platform::Linux => Some("gex-game-linux"),
+            Platform::MacOs => Some("gex-game-macos"),
+            _ => None,
         }
     }
     /// A program next to a game folder (Windows, Linux, macOS), not a packed game.
@@ -143,17 +156,26 @@ pub fn players_dir() -> PathBuf {
     crate::state::config_dir().join("players").join(crate::update::VERSION)
 }
 
-/// The player for `p`, if it's already here: this program (for its own system), one in a
-/// `players` folder next to GEX, or one downloaded before. A file for desktop systems, a folder
+/// The player for `p`, if it's already here: gex-game next to GEX (for its own system), one in
+/// a `players` folder next to GEX, or one downloaded before. A file for desktop systems, a folder
 /// for the others.
 pub fn local_player(p: Platform) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
+    let here = exe.parent()?;
     if p == Platform::current() {
-        return Some(exe);
+        let game = here.join(if cfg!(windows) { "gex-game.exe" } else { "gex-game" });
+        if game.is_file() {
+            return Some(game);
+        }
     }
     if p.is_desktop() {
-        let f = exe.parent()?.join("players").join(p.asset());
-        if f.is_file() {
+        for name in p.game_asset().into_iter().chain([p.asset()]) {
+            let f = here.join("players").join(name);
+            if f.is_file() {
+                return Some(f);
+            }
+        }
+        if let Some(f) = p.game_asset().map(|a| players_dir().join(a)).filter(|f| f.is_file()) {
             return Some(f);
         }
     }
@@ -168,6 +190,19 @@ const READY: &str = ".ready";
 /// Downloads the player for `p` (for this version of GEX), checks it and keeps it. Slow: run it
 /// off the UI thread.
 pub fn download_player(p: Platform) -> Result<PathBuf, String> {
+    // Offline (or a GEX that isn't released): this computer's games can still be made with the
+    // editor itself as their program, as before gex-game.
+    let r = fetch_player(p);
+    if let (Err(e), true) = (&r, p == Platform::current()) {
+        if let Ok(exe) = std::env::current_exe() {
+            log::warn!(target: "gex", "{}; using GEX itself as the game's program", e);
+            return Ok(exe);
+        }
+    }
+    r
+}
+
+fn fetch_player(p: Platform) -> Result<PathBuf, String> {
     let dir = players_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
     let base = format!("https://github.com/{}/releases/download/v{}/", crate::update::REPO, crate::update::VERSION);
@@ -176,15 +211,17 @@ pub fn download_player(p: Platform) -> Result<PathBuf, String> {
     crate::update::download(&format!("{}SHA256SUMS", base), &sums_file, 64 << 10).map_err(fail)?;
     let sums = std::fs::read_to_string(&sums_file).unwrap_or_default();
     let _ = std::fs::remove_file(&sums_file);
-    let want = crate::update::listed_sum(&sums, p.asset()).ok_or_else(|| fail(format!("this release has no {} player", p.label())))?;
-    let part = dir.join(format!("{}.part", p.asset()));
-    crate::update::download(&format!("{}{}", base, p.asset()), &part, 1 << 30).map_err(fail)?;
+    // A desktop game's program alone (gex-game) when the release has it, else the whole of GEX.
+    let asset = p.game_asset().filter(|a| crate::update::listed_sum(&sums, a).is_some()).unwrap_or(p.asset());
+    let want = crate::update::listed_sum(&sums, asset).ok_or_else(|| fail(format!("this release has no {} player", p.label())))?;
+    let part = dir.join(format!("{}.part", asset));
+    crate::update::download(&format!("{}{}", base, asset), &part, 1 << 30).map_err(fail)?;
     let got = crate::update::sha256_file(&part)?;
     if got != want {
         let _ = std::fs::remove_file(&part);
         return Err(fail("the download doesn't match the release's checksum".into()));
     }
-    let out = dir.join(p.asset().trim_end_matches(".zip"));
+    let out = dir.join(asset.trim_end_matches(".zip"));
     if p.is_desktop() {
         std::fs::rename(&part, &out).map_err(|e| e.to_string())?;
     } else {
@@ -203,17 +240,6 @@ pub fn download_player(p: Platform) -> Result<PathBuf, String> {
         }
     }
     Ok(out)
-}
-
-/// A file name that works everywhere.
-pub fn program_name(name: &str) -> String {
-    let n: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' }).collect();
-    let n = n.trim().to_string();
-    if n.is_empty() {
-        "game".into()
-    } else {
-        n
-    }
 }
 
 /// Puts an icon into a Windows program (as its main icon, the one Explorer shows).
@@ -264,17 +290,9 @@ pub fn info_plist(name: &str) -> String {
 </dict>
 </plist>
 "#,
-        name = name.replace('&', "and").replace('<', "").replace('>', ""),
+        name = name.replace('&', "and").replace(['<', '>'], ""),
         id = if id.is_empty() { "game".into() } else { id }
     )
-}
-
-/// The game folder an exported player plays, if it is one: `game` next to it, or, inside a
-/// macOS app, `Contents/Resources/game`.
-pub fn exported_game_dir() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    [dir.join("game"), dir.join("../Resources/game")].into_iter().find(|d| d.join(gex_core::project::PROJECT_FILE).is_file())
 }
 
 #[cfg(test)]

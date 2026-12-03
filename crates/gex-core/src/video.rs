@@ -27,16 +27,16 @@ fn all() -> &'static Mutex<HashMap<String, Arc<Shared>>> {
 /// A new video's frames, under `key`.
 pub fn open(key: &str) -> Arc<Shared> {
     let s = Arc::new(Shared::default());
-    all().lock().unwrap().insert(key.to_string(), s.clone());
+    all().lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key.to_string(), s.clone());
     s
 }
 
 pub fn get(key: &str) -> Option<Arc<Shared>> {
-    all().lock().unwrap().get(key).cloned()
+    all().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(key).cloned()
 }
 
 pub fn close(key: &str) {
-    all().lock().unwrap().remove(key);
+    all().lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(key);
 }
 
 /// Texture names of video frames start with this.

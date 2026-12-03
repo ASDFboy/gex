@@ -80,3 +80,9 @@ impl Pads {
         (keys, axes)
     }
 }
+
+impl Default for Pads {
+    fn default() -> Self {
+        Self::new()
+    }
+}

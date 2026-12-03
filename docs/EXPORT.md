@@ -4,10 +4,17 @@
 **For**, then **As**: an installer, or a portable copy that runs from wherever it's unzipped.
 The game gets the icon from **File → Project settings** (or the GEX game icon when there's none).
 
-Each system has a *player*: the part of GEX that runs games. The player for the system you're on
-is GEX itself. The others are downloaded from GEX's GitHub release the first time you export for
-them (once for each version of GEX; they're kept in GEX's settings folder under `players`) and
-checked against the release's SHA-256 list. Exporting needs no other tools, accounts or SDKs.
+Each system has a *player*: the part of GEX that runs games. On Windows, macOS and Linux it's
+`gex-game`, the player without the editor (a fraction of GEX's size); Windows' GEX.zip has it
+next to GEX.exe. Players that aren't there are downloaded from GEX's GitHub release the first time
+you export for them (once for each version of GEX; they're kept in GEX's settings folder under
+`players`) and checked against the release's SHA-256 list. Without the internet, games for the
+system you're on are made with GEX itself as their program, as before. Exporting needs no other
+tools, accounts or SDKs.
+
+A script error shows for a few seconds in a corner of a built or exported game (Project settings →
+General: Show script errors in the game). If a game crashes, it says so with its own name and
+keeps a log, `log.txt`, in its save folder.
 
 | For | Installer | Portable |
 |---|---|---|

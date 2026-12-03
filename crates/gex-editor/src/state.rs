@@ -13,6 +13,10 @@ use gex_render::{EditorCamera2D, EditorCamera3D, Renderer};
 use gex_script::thread::{FromGame, GameHandle};
 use gex_script::{LogKind, LogLine};
 
+mod files;
+mod scripts;
+mod export;
+
 pub struct Script {
     pub res: String,
     pub text: String,
@@ -160,6 +164,8 @@ pub struct EditorState {
     pub snap3: f32,
     pub snap_angle: f32,
     pub show_colliders: bool,
+    /// Particles play in the blueprint view (View tools: Particles).
+    pub animate_particles: bool,
     /// Painting tiles into the selected TileMap2D with this tile (-1 erases).
     pub tile_brush: Option<i32>,
     /// Textures for UI Image objects and tile palettes.
@@ -263,6 +269,7 @@ impl EditorState {
             cam3: EditorCamera3D::default(),
             show_grid: true,
             show_colliders: true,
+            animate_particles: true,
             tile_brush: None,
             ui_images: Default::default(),
             cam_fitted: false,
@@ -316,10 +323,9 @@ impl EditorState {
     }
 
     pub fn log(&mut self, kind: LogKind, text: impl Into<String>) {
-        self.logs.push(LogLine { kind, text: text.into(), file: None, line: 0 });
+        self.logs.push(LogLine { kind, text: text.into(), file: None, line: 0 , details: String::new() });
         trim_logs(&mut self.logs);
     }
-
 
     pub fn reader(&self) -> impl Fn(&str) -> Result<String, String> + '_ {
         move |p: &str| self.project.read_text(p)
@@ -693,9 +699,31 @@ impl EditorState {
     /// unsaved changes is read again; one with unsaved changes keeps them (saving writes them),
     /// and the other program's version is kept in .trash so nothing is lost. So GEX never
     /// writes an old copy over a newer file.
-    pub fn check_outside_changes(&mut self) {
+    /// The files check_outside_changes reads: open scripts and blueprints, and the pictures shown.
+    pub fn watched_files(&self) -> Vec<PathBuf> {
+        let mut res: Vec<String> = self.scripts.keys().cloned().collect();
+        res.extend(self.blueprint_res.iter().cloned());
+        res.extend(self.docs.iter().filter_map(|d| d.blueprint_res.clone()));
+        res.extend(self.ui_images.keys().filter(|p| p.starts_with("res://")).cloned());
+        for (_, n) in self.tree.objects.iter() {
+            for v in n.props.values() {
+                if let gex_core::Variant::Res(p) | gex_core::Variant::Text(p) = v {
+                    if p.starts_with("res://") && gex_assets::image_load::is_image(p) {
+                        res.push(p.clone());
+                    }
+                }
+            }
+        }
+        res.sort();
+        res.dedup();
+        res.iter().filter_map(|r| self.project.res_to_path(r)).collect()
+    }
+
+    /// Reads again what another program changed (see outside.rs). False when it was checked
+    /// less than a second ago.
+    pub fn check_outside_changes(&mut self) -> bool {
         if self.outside_checked.is_some_and(|t| t.elapsed().as_secs_f32() < 1.0) {
-            return;
+            return false;
         }
         self.outside_checked = Some(Instant::now());
         self.check_pictures();
@@ -724,7 +752,7 @@ impl EditorState {
                 self.status = n.clone();
                 self.log(LogKind::Info, n);
             }
-            return;
+            return true;
         }
         let mut changed = Vec::new();
         let open: Vec<String> = self.blueprint_res.iter().cloned().chain(self.docs.iter().filter_map(|d| d.blueprint_res.clone())).collect();
@@ -755,6 +783,7 @@ impl EditorState {
             self.status = n.clone();
             self.log(LogKind::Info, n);
         }
+        true
     }
 
     /// A picture as an editor texture (tile palettes, sprite sheets, UI images, previews), loaded
@@ -1082,448 +1111,6 @@ impl EditorState {
         }
     }
 
-    // ---------- project files ----------
-
-    /// Renames a project file or folder, fixing references to it on disk and in everything open.
-    pub fn rename_asset(&mut self, old: &str, new_name: &str) -> Result<String, String> {
-        if self.playing.is_some() {
-            return Err("stop the game first".into());
-        }
-        let (new, fixed) = crate::files::rename(&self.project, old, new_name)?;
-        // A picture's sprite settings go with it.
-        let (os, ns) = (gex_core::render::PictureSettings::file_for(old), gex_core::render::PictureSettings::file_for(&new));
-        if let (Some(a), Some(b)) = (self.project.res_to_path(&os), self.project.res_to_path(&ns)) {
-            if a.is_file() && !b.exists() {
-                let _ = std::fs::rename(&a, &b);
-                self.forget_picture_meta(&os);
-                self.forget_picture_meta(&ns);
-            }
-        }
-        let swap = |s: &str| -> Option<String> {
-            if s == old {
-                Some(new.clone())
-            } else {
-                s.strip_prefix(old).filter(|r| r.starts_with('/')).map(|r| format!("{}{}", new, r))
-            }
-        };
-        let fix_tree = |t: &mut BlueprintTree| {
-            for (_, n) in t.objects.iter_mut() {
-                for sc in n.scripts.iter_mut() {
-                    if let Some(x) = swap(sc) {
-                        *sc = x;
-                    }
-                }
-                if let Some(x) = n.instance_of.as_deref().and_then(swap) {
-                    n.instance_of = Some(x);
-                }
-                for v in n.props.values_mut() {
-                    match v {
-                        gex_core::Variant::Res(r) | gex_core::Variant::Text(r) => {
-                            if let Some(x) = swap(r) {
-                                *r = x;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        };
-        let fix_text = |t: &mut String| {
-            if let Some(x) = crate::files::replace_ref(t, old, &new) {
-                *t = x;
-            }
-        };
-        fix_tree(&mut self.tree);
-        self.undo.iter_mut().chain(self.redo.iter_mut()).for_each(fix_tree);
-        fix_text(&mut self.blueprint_saved);
-        if let Some(x) = self.blueprint_res.as_deref().and_then(swap) {
-            self.blueprint_res = Some(x);
-        }
-        for d in &mut self.docs {
-            fix_tree(&mut d.tree);
-            d.undo.iter_mut().chain(d.redo.iter_mut()).for_each(fix_tree);
-            fix_text(&mut d.blueprint_saved);
-            if let Some(x) = d.blueprint_res.as_deref().and_then(swap) {
-                d.blueprint_res = Some(x);
-            }
-        }
-        let keys: Vec<String> = self.scripts.keys().cloned().collect();
-        for k in keys {
-            let mut sc = self.scripts.remove(&k).unwrap();
-            fix_text(&mut sc.text);
-            fix_text(&mut sc.saved);
-            let key = match swap(&k) {
-                Some(x) => {
-                    sc.res = x.clone();
-                    x
-                }
-                None => k,
-            };
-            self.scripts.insert(key, sc);
-        }
-        let bps: Vec<String> = self.breakpoints.keys().filter(|k| swap(k).is_some()).cloned().collect();
-        for k in bps {
-            let v = self.breakpoints.remove(&k).unwrap();
-            self.breakpoints.insert(swap(&k).unwrap(), v);
-        }
-        if let Some(x) = self.asset_selected.as_deref().and_then(swap) {
-            self.asset_selected = Some(x);
-        }
-        let colored: Vec<String> = self.asset_colors.keys().filter(|k| swap(k).is_some()).cloned().collect();
-        for k in &colored {
-            let v = self.asset_colors.remove(k).unwrap();
-            self.asset_colors.insert(swap(k).unwrap(), v);
-        }
-        if !colored.is_empty() {
-            self.save_asset_colors();
-        }
-        if let Some(x) = swap(&self.asset_dir) {
-            self.asset_dir = x;
-        }
-        // A blueprint's main object is named after it, and keeps up with a new name.
-        if let (Some(a), Some(b)) = (old.strip_suffix(".jblueprint"), new.strip_suffix(".jblueprint")) {
-            let (a, b) = (a.rsplit('/').next().unwrap_or(a).to_string(), b.rsplit('/').next().unwrap_or(b).to_string());
-            if self.blueprint_res.as_deref() == Some(new.as_str()) {
-                if let Some(r) = self.tree.root.filter(|r| self.tree.objects[*r].name == a) {
-                    self.tree.objects[r].name = b;
-                    self.save_blueprint();
-                }
-            } else if let Some(path) = self.project.res_to_path(&new) {
-                if let Ok(text) = std::fs::read_to_string(&path) {
-                    let first = format!("name: \"{}\"", a);
-                    if text.find("name: \"") == text.find(&first) && text.contains(&first) {
-                        let _ = std::fs::write(&path, text.replacen(&first, &format!("name: \"{}\"", b), 1));
-                    }
-                }
-            }
-        }
-        self.renderer.as_mut().map(|r| r.reload_textures());
-        self.file_undo.push(FileOp::Renamed { old: old.to_string(), new: new.clone() });
-        self.previews.forget(old);
-        let msg = if fixed.is_empty() { format!("renamed to {}", new) } else { format!("renamed to {} (fixed {} file(s): {})", new, fixed.len(), fixed.join(", ")) };
-        self.log(LogKind::Info, msg);
-        Ok(new)
-    }
-
-    /// Moves a project file or folder to the hidden .trash folder.
-    pub fn delete_asset(&mut self, res: &str) -> Result<(), String> {
-        if self.playing.is_some() {
-            return Err("stop the game first".into());
-        }
-        // Open blueprints being deleted (or inside a folder being deleted) close first.
-        let inside = format!("{}/", res);
-        let open: Vec<String> = self.blueprint_res.iter().chain(self.docs.iter().filter_map(|d| d.blueprint_res.as_ref())).filter(|r| r.as_str() == res || r.starts_with(&inside)).cloned().collect();
-        for r in open {
-            self.close_blueprint_res(&r);
-        }
-        let to = crate::files::trash(&self.project, res)?;
-        // Its sprite settings go too.
-        let side = gex_core::render::PictureSettings::file_for(res);
-        if self.project.res_to_path(&side).is_some_and(|p| p.is_file()) {
-            let _ = crate::files::trash(&self.project, &side);
-            self.forget_picture_meta(&side);
-        }
-        self.scripts.retain(|k, _| k != res && !k.starts_with(&format!("{}/", res)));
-        let (fixed, open) = self.forget_asset(res);
-        if self.asset_selected.as_deref() == Some(res) {
-            self.asset_selected = None;
-        }
-        self.log(LogKind::Info, format!("moved {} to {} (Undo file change puts it back)", res, to.display()));
-        self.file_undo.push(FileOp::Trashed { res: res.to_string(), at: to, fixed, open });
-        self.previews.forget(res);
-        crate::icons::forget(res);
-        Ok(())
-    }
-
-    /// After a file or folder is deleted: takes its instances, attached scripts and uses out of
-    /// every blueprint. Open blueprints change in the editor (undoable there); the others on disk.
-    /// Gives the changed files as they were, for undo.
-    fn forget_asset(&mut self, res: &str) -> (Vec<(PathBuf, String)>, Vec<(String, usize)>) {
-        let inside = format!("{}/", res);
-        let gone = |s: &str| s == res || s.starts_with(&inside);
-        let open: Vec<String> = self.blueprint_res.iter().chain(self.docs.iter().filter_map(|d| d.blueprint_res.as_ref())).cloned().collect();
-        let mut n = 0;
-        let mut changed_open = Vec::new();
-        for r in &open {
-            let depth = self.with_blueprint(r, |st| {
-                let uses = |t: &BlueprintTree| {
-                    t.objects.iter().any(|(id, x)| {
-                        x.scripts.iter().any(|s| gone(s))
-                            || (x.instance_of.as_deref().is_some_and(gone) && !x.from_instance && Some(id) != t.root)
-                            || x.props.values().any(|v| matches!(v, gex_core::Variant::Res(p) | gex_core::Variant::Text(p) if p.contains("://") && gone(p)))
-                    })
-                };
-                if !uses(&st.tree) {
-                    return None;
-                }
-                st.will_change("asset deleted");
-                st.last_change = None;
-                let roots: Vec<ObjectId> = st.tree.objects.iter().filter(|(id, x)| x.instance_of.as_deref().is_some_and(gone) && !x.from_instance && Some(*id) != st.tree.root).map(|(id, _)| id).collect();
-                for id in roots {
-                    st.tree.remove(id);
-                }
-                for (_, x) in st.tree.objects.iter_mut() {
-                    x.scripts.retain(|s| !gone(s));
-                    for v in x.props.values_mut() {
-                        if let gex_core::Variant::Res(p) | gex_core::Variant::Text(p) = v {
-                            if p.contains("://") && gone(p) {
-                                p.clear();
-                            }
-                        }
-                    }
-                }
-                st.selection.retain(|i| st.tree.contains(*i));
-                st.selected = st.selected.filter(|i| st.tree.contains(*i)).or(st.tree.root);
-                Some(st.undo.len())
-            });
-            if let Some(Some(d)) = depth {
-                n += 1;
-                changed_open.push((r.clone(), d));
-            }
-        }
-        let mut fixed = Vec::new();
-        for path in crate::files::blueprint_files(&self.project) {
-            if self.project.path_to_res(&path).is_some_and(|r| open.contains(&r)) {
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            let Ok(mut file) = blueprint::parse(&text) else { continue };
-            if blueprint::remove_refs(&mut file, &gone) && std::fs::write(&path, blueprint::to_text(&file)).is_ok() {
-                fixed.push((path, text));
-            }
-        }
-        if n + fixed.len() > 0 {
-            self.log(LogKind::Info, format!("took it out of {} blueprint(s) that used it", n + fixed.len()));
-        }
-        (fixed, changed_open)
-    }
-
-    /// Moves a file or folder into another project folder (blueprints and scripts using it follow).
-    pub fn move_asset(&mut self, res: &str, dir: &str) -> Result<String, String> {
-        let name = res.rsplit('/').next().unwrap_or(res);
-        let to = if dir.ends_with("://") { format!("{}{}", dir, name) } else { format!("{}/{}", dir.trim_end_matches('/'), name) };
-        if to == res {
-            return Ok(to);
-        }
-        self.rename_asset(res, &to)
-    }
-
-    fn asset_colors_file(&self) -> PathBuf {
-        self.project.dir.join(".gex").join("colors.json")
-    }
-
-    pub fn load_asset_colors(&mut self) {
-        self.asset_colors = std::fs::read_to_string(self.asset_colors_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    }
-
-    fn save_asset_colors(&self) {
-        let f = self.asset_colors_file();
-        let _ = std::fs::create_dir_all(f.parent().unwrap());
-        if let Ok(t) = serde_json::to_string_pretty(&self.asset_colors) {
-            let _ = gex_core::project::write_if_changed(&f, t.as_bytes());
-        }
-    }
-
-    /// Gives a file or folder a highlight color in the Assets panel (None takes it away).
-    pub fn set_asset_color(&mut self, res: &str, color: Option<String>) {
-        match color {
-            Some(c) => self.asset_colors.insert(res.to_string(), c),
-            None => self.asset_colors.remove(res),
-        };
-        self.save_asset_colors();
-    }
-
-    /// The highlight of a file: its own, or the nearest folder's around it.
-    pub fn asset_color(&self, res: &str) -> Option<&str> {
-        if self.asset_colors.is_empty() {
-            return None;
-        }
-        let mut at = res;
-        loop {
-            if let Some(c) = self.asset_colors.get(at) {
-                return Some(c);
-            }
-            at = &at[..at.rfind('/').filter(|i| !at[..*i].ends_with(['/', ':']))?];
-        }
-    }
-
-    /// Makes a folder in a project folder.
-    pub fn new_folder(&mut self, dir: &str) -> Option<String> {
-        let res = crate::files::free_name(&self.project, dir, "new_folder")?;
-        let name = res.rsplit('/').next()?.to_string();
-        match crate::files::new_folder(&self.project, dir, &name) {
-            Ok(r) => {
-                self.file_undo.push(FileOp::Created(vec![r.clone()]));
-                Some(r)
-            }
-            Err(e) => {
-                self.log(LogKind::Error, e);
-                None
-            }
-        }
-    }
-
-    /// Copies files from disk into the project (dropped on the window, or picked).
-    pub fn import_files(&mut self, files: &[PathBuf]) {
-        let dir = if self.asset_dir.starts_with("res://") { self.asset_dir.clone() } else { "res://".to_string() };
-        if let Some(p) = self.project.res_to_path(&dir) {
-            let _ = std::fs::create_dir_all(p);
-        }
-        match crate::files::import(&self.project, &dir, files) {
-            Ok(made) => {
-                if let Some(last) = made.last() {
-                    self.asset_dir = dir;
-                    self.asset_selected = Some(last.clone());
-                }
-                self.log(LogKind::Info, format!("imported {}", made.join(", ")));
-                self.file_undo.push(FileOp::Created(made));
-            }
-            Err(e) => self.log(LogKind::Error, format!("import: {}", e)),
-        }
-    }
-
-    /// A new empty blueprint file in a folder, opened in a tab.
-    pub fn new_blueprint_file(&mut self, dir: &str, kind: gex_core::ObjectKind) -> Option<String> {
-        let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
-        // The first blueprint is where the game starts.
-        let main = self.project.config.main_blueprint.clone();
-        let first = !self.project.res_to_path(&main).is_some_and(|p| p.is_file());
-        let res = crate::files::free_name(&self.project, dir, if first { "main.jblueprint" } else { "new_blueprint.jblueprint" })?;
-        let path = self.project.res_to_path(&res)?;
-        // The blueprint's main object is called what the blueprint is.
-        let root = res.rsplit('/').next().unwrap_or("main").trim_end_matches(".jblueprint").to_string();
-        let root = root.as_str();
-        if first {
-            self.project.config.main_blueprint = res.clone();
-            let _ = self.project.save();
-        }
-        if let Err(e) = std::fs::write(&path, gex_core::blueprint::new_blueprint_text(root, kind)) {
-            self.log(LogKind::Error, e.to_string());
-            return None;
-        }
-        self.open_blueprint(&res);
-        self.file_undo.push(FileOp::Created(vec![res.clone()]));
-        Some(res)
-    }
-
-    /// A new script file in a folder (a neoScript, or typed JLB), opened in a tab.
-    pub fn new_script_file(&mut self, dir: &str, neo: bool) -> Option<String> {
-        let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
-        let res = crate::files::free_name(&self.project, dir, if neo { "new_script.neo" } else { "new_script.jlb" })?;
-        let path = self.project.res_to_path(&res)?;
-        let text = if neo { gex_core::neo::to_text(&gex_core::neo::new_sheet()) } else { ">> Attach this to an object in the Events panel.\n\nDEF on_create() {\n\t\n}\n".to_string() };
-        if let Err(e) = std::fs::write(&path, text) {
-            self.log(LogKind::Error, e.to_string());
-            return None;
-        }
-        self.open_script(&res, None);
-        self.file_undo.push(FileOp::Created(vec![res.clone()]));
-        Some(res)
-    }
-
-    /// A new sprite (a 32×32 see-through .png) in `dir`, opened in the Sprite editor.
-    pub fn new_pixel_file(&mut self, dir: &str) -> Option<String> {
-        let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
-        let res = crate::files::free_name(&self.project, dir, "new_sprite.png")?;
-        let path = self.project.res_to_path(&res)?;
-        if let Err(e) = std::fs::write(&path, crate::pixel::new_png(32, 32)) {
-            self.log(LogKind::Error, e.to_string());
-            return None;
-        }
-        self.open_script(&res, None);
-        self.file_undo.push(FileOp::Created(vec![res.clone()]));
-        Some(res)
-    }
-
-    /// A new sound effect (.sfx) in `dir`, opened in the Sound maker.
-    pub fn new_sound_file(&mut self, dir: &str) -> Option<String> {
-        let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
-        let res = crate::files::free_name(&self.project, dir, "new_sound.sfx")?;
-        let path = self.project.res_to_path(&res)?;
-        if let Err(e) = std::fs::write(&path, crate::sfx_ui::new_sound_text()) {
-            self.log(LogKind::Error, e.to_string());
-            return None;
-        }
-        self.open_script(&res, None);
-        self.file_undo.push(FileOp::Created(vec![res.clone()]));
-        Some(res)
-    }
-
-    /// Copies a built-in asset (gex://...) into the project, under res://assets/placeholders,
-    /// so it can be edited. Selects the copy.
-    pub fn copy_builtin(&mut self, path: &str) {
-        let Some(rel) = path.strip_prefix("gex://") else { return };
-        let (dir, name) = rel.rsplit_once('/').map(|(d, n)| (format!("res://assets/placeholders/{}", d), n)).unwrap_or(("res://assets/placeholders".into(), rel));
-        // Never overwrite an earlier (maybe edited) copy.
-        let Some(res) = crate::files::free_name(&self.project, &dir, name) else { return };
-        let r = (|| -> Result<(), String> {
-            let bytes = self.vfs.read(path)?;
-            let to = self.project.res_to_path(&res).ok_or("not a project path")?;
-            std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::write(&to, bytes).map_err(|e| e.to_string())
-        })();
-        match r {
-            Ok(()) => {
-                self.file_undo.push(FileOp::Created(vec![res.clone()]));
-                self.log(LogKind::Info, format!("copied {} to {}", path, res));
-                self.asset_dir = res.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
-                self.asset_selected = Some(res);
-            }
-            Err(e) => self.log(LogKind::Error, format!("couldn't copy {}: {}", path, e)),
-        }
-    }
-
-    /// Undoes the newest file change from the Assets panel.
-    pub fn undo_file_op(&mut self) {
-        let Some(op) = self.file_undo.pop() else { return };
-        let depth = self.file_undo.len();
-        let r = match &op {
-            FileOp::Renamed { old, new } => {
-                self.rename_asset(new, old).map(|_| ())
-            }
-            FileOp::Trashed { res, at, fixed, open } => match self.project.res_to_path(res) {
-                Some(to) if to.exists() => Err(format!("{} exists again, so it wasn't put back", res)),
-                Some(to) => {
-                    let _ = std::fs::create_dir_all(to.parent().unwrap());
-                    std::fs::rename(at, &to).map_err(|e| e.to_string()).map(|_| {
-                        // The blueprints that used it get it back: files on disk, and open blueprints
-                        // that haven't been changed since.
-                        for (path, text) in fixed {
-                            let _ = std::fs::write(path, text);
-                        }
-                        for (blueprint, depth) in open {
-                            self.with_blueprint(blueprint, |st| {
-                                if st.undo.len() == *depth {
-                                    st.undo();
-                                    st.redo.pop();
-                                }
-                            });
-                        }
-                        self.asset_selected = Some(res.clone());
-                        self.log(LogKind::Info, format!("put {} back", res));
-                    })
-                }
-                None => Err("not a project path".into()),
-            },
-            FileOp::Created(list) => {
-                let mut r = Ok(());
-                for res in list.iter().rev() {
-                    // Close a tab showing it first.
-                    self.scripts.remove(res);
-                    if let Err(e) = self.delete_asset(res) {
-                        r = Err(e);
-                    }
-                }
-                r
-            }
-        };
-        // Undoing doesn't itself become something to undo.
-        self.file_undo.truncate(depth);
-        if let Err(e) = r {
-            self.log(LogKind::Error, format!("couldn't undo the file change: {}", e));
-        }
-    }
-
     /// Selects just this object.
     pub fn select(&mut self, id: Option<ObjectId>) {
         self.selected = id;
@@ -1650,286 +1237,6 @@ impl EditorState {
         true
     }
 
-    // ---------- scripts ----------
-
-    pub fn open_script(&mut self, res: &str, line: Option<usize>) {
-        if !self.scripts.contains_key(res) {
-            // A picture opens in the Sprite editor, kept as its text while it's open.
-            let text = if crate::pixel::is_pixel(res) {
-                match crate::pixel::load_text(self, res) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        self.status = format!("couldn't open {}: {}", res, e);
-                        return;
-                    }
-                }
-            } else {
-                self.project.read_text(res).unwrap_or_default()
-            };
-            self.scripts.insert(
-                res.to_string(),
-                Script { res: res.to_string(), saved: text.clone(), text, problems: Vec::new(), checked_text: String::from("\0"), goto_line: None, vim: Default::default(), find: None },
-            );
-        }
-        if let Some(s) = self.scripts.get_mut(res) {
-            s.goto_line = line;
-        }
-        self.open_requests.push(res.to_string());
-    }
-
-    /// Opens a script (or a sound, a sprite, a text file) as a tab at the top of GEX.
-    pub fn open_in_tab(&mut self, res: &str, line: Option<usize>) {
-        self.open_script(res, line);
-        self.open_requests.retain(|r| r != res);
-        if !self.tab_requests.iter().any(|r| r == res) {
-            self.tab_requests.push(res.to_string());
-        }
-    }
-
-    pub fn save_script(&mut self, res: &str) {
-        // A picture in the Sprite editor: written as the picture.
-        if crate::pixel::is_pixel(res) {
-            match crate::pixel::save_picture(self, res) {
-                Ok(()) => {
-                    if let Some(s) = self.scripts.get_mut(res) {
-                        s.saved = s.text.clone();
-                    }
-                }
-                Err(e) => self.status = format!("couldn't save {}: {}", res, e),
-            }
-            return;
-        }
-        let Some(s) = self.scripts.get_mut(res) else { return };
-        let Some(p) = self.project.res_to_path(res) else { return };
-        // Not changed since it was opened or saved: left as it is.
-        if !s.dirty() && p.is_file() {
-            self.status = format!("{} has no changes to save", res);
-            return;
-        }
-        match gex_core::project::write_if_changed(&p, s.text.as_bytes()) {
-            Ok(_) => {
-                s.saved = s.text.clone();
-                self.status = format!("saved {}", res);
-                if gex_core::neo::is_script(&res) {
-                    // A running game picks the change up at once.
-                    if let Some(p) = &self.playing {
-                        p.handle.reload(res);
-                    }
-                } else if let Some(r) = &mut self.renderer {
-                    // A shader (or other file the renderer read): load it again.
-                    r.reload_textures();
-                }
-            }
-            Err(e) => {
-                let m = format!("couldn't save {}: {}", res, e);
-                self.log(LogKind::Error, m);
-            }
-        }
-    }
-
-    /// Toggles a breakpoint on a script line.
-    pub fn toggle_breakpoint(&mut self, res: &str, line: usize) {
-        let set = self.breakpoints.entry(res.to_string()).or_default();
-        if !set.remove(&line) {
-            set.insert(line);
-        } else {
-            self.bp_conditions.remove(&(res.to_string(), line));
-        }
-        self.sync_breakpoints();
-    }
-
-    /// Gives a breakpoint a condition (making the breakpoint if needed); empty removes it.
-    pub fn set_breakpoint_condition(&mut self, res: &str, line: usize, expr: &str) {
-        let key = (res.to_string(), line);
-        if expr.trim().is_empty() {
-            self.bp_conditions.remove(&key);
-        } else {
-            self.breakpoints.entry(res.to_string()).or_default().insert(line);
-            self.bp_conditions.insert(key, expr.trim().to_string());
-        }
-        if let Some(p) = self.project.res_to_path(res).and_then(|p| p.canonicalize().ok()) {
-            self.game_breakpoints.set_condition(p, line, expr);
-        }
-        self.sync_breakpoints();
-    }
-
-    /// Hands the breakpoints to the game (by the files' real paths).
-    pub fn sync_breakpoints(&self) {
-        for (res, lines) in &self.breakpoints {
-            if let Some(p) = self.project.res_to_path(res).and_then(|p| p.canonicalize().ok()) {
-                self.game_breakpoints.set(p.clone(), lines.iter().copied().collect());
-                for l in lines {
-                    self.game_breakpoints.set_condition(p.clone(), *l, self.bp_conditions.get(&(res.clone(), *l)).map(|s| s.as_str()).unwrap_or(""));
-                }
-            }
-        }
-        self.game_breakpoints.set_watches(self.watches.clone());
-    }
-
-    /// The text of a script: the open buffer if it's open, else the file.
-    pub fn script_text(&self, res: &str) -> String {
-        match self.scripts.get(res) {
-            Some(s) => s.text.clone(),
-            None => self.project.read_text(res).unwrap_or_default(),
-        }
-    }
-
-    /// A script as the JLB it runs as (a neoScript turned into JLB; a typed one as it is).
-    pub fn script_jlb(&self, res: &str) -> String {
-        gex_core::neo::source(res, self.script_text(res))
-    }
-
-    /// Makes a new script file for an object and attaches it.
-    pub fn new_script_for(&mut self, id: ObjectId, neo: bool) -> Option<String> {
-        self.new_script_named(id, "", neo)
-    }
-
-    /// Turns a neoScript into the typed JLB script it runs as (next to it, with its name), and
-    /// everything using it uses that instead. A copy of the neoScript goes to .trash.
-    pub fn convert_neo(&mut self, res: &str) -> Result<String, String> {
-        if self.playing.is_some() {
-            return Err("stop the game first".into());
-        }
-        self.save_script(res);
-        let path = self.project.res_to_path(res).ok_or("not a project file")?;
-        let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let kept = self.project.dir.join(".trash").join(stamp.to_string()).join(res.trim_start_matches("res://"));
-        let _ = std::fs::create_dir_all(kept.parent().unwrap());
-        std::fs::write(&kept, &text).map_err(|e| e.to_string())?;
-        let jlb = gex_core::neo::source(res, text);
-        let jlb = jlb.replacen(">> Made from a neoScript: change the sheet, not this.", &format!(">> Made from the neoScript {}.", gex_core::neo::script_name(res)), 1);
-        let dir = res.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_else(|| "res:/".into());
-        let dir = if dir.ends_with(':') { format!("{}/", dir) } else { dir };
-        let name = crate::files::free_name(&self.project, &dir, &format!("{}.jlb", gex_core::neo::script_name(res))).ok_or("no free name")?;
-        let new_name = name.rsplit('/').next().unwrap_or(&name).to_string();
-        std::fs::write(&path, jlb).map_err(|e| e.to_string())?;
-        self.scripts.remove(res);
-        let new = self.rename_asset(res, &new_name)?;
-        self.open_script(&new, None);
-        Ok(new)
-    }
-
-    /// Adds an event to an object the way picking it from "Add event" does: in a script of
-    /// its own named after the object and the event ("bullet_step"), made and attached if it
-    /// isn't there yet, and opened at the event.
-    pub fn add_event_script(&mut self, id: ObjectId, signature: &str) {
-        let event: String = signature.chars().take_while(|c| *c != '(').collect();
-        let event = event.trim_start_matches("on_").to_string();
-        let wanted = format!("{}_{}.jlb", Self::script_base(&self.tree.objects[id].name), event);
-        // The event may be there already, in any of the object's scripts: go to it.
-        let def = format!("{}(", signature.chars().take_while(|c| *c != '(').collect::<String>());
-        let scripts = self.tree.objects[id].scripts.clone();
-        let has = |s: &&String| {
-            let text = self.scripts.get(*s).map(|o| o.text.clone()).or_else(|| self.project.read_text(s).ok()).unwrap_or_default();
-            text.lines().any(|l| l.trim_start().strip_prefix("DEF ").is_some_and(|r| r.trim_start().starts_with(&def)))
-        };
-        let have = scripts.iter().find(has).or_else(|| scripts.iter().find(|s| s.rsplit('/').next() == Some(wanted.as_str()))).cloned();
-        if let Some(res) = have.or_else(|| self.new_script_named(id, &event, false)) {
-            self.add_event(&res, signature);
-        }
-    }
-
-    /// A file name for an object's script: its name in lowercase with underscores.
-    fn script_base(name: &str) -> String {
-        let base: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
-        if base.is_empty() { "script".to_string() } else { base }
-    }
-
-    /// The name a new script for an object starts as ("player", "player_2"...), for asking.
-    pub fn new_script_suggestion(&self, id: ObjectId, neo: bool) -> String {
-        let ext = if neo { "neo" } else { "jlb" };
-        let base = Self::script_base(&self.tree.objects[id].name);
-        let dir = self.script_dir();
-        let mut name = base.clone();
-        let mut i = 2;
-        while self.project.res_to_path(&format!("{}/{}.{}", dir, name, ext)).is_some_and(|p| p.exists()) {
-            name = format!("{}_{}", base, i);
-            i += 1;
-        }
-        name
-    }
-
-    /// Where new scripts for this blueprint's objects go: beside it.
-    fn script_dir(&self) -> String {
-        self.blueprint_res.as_deref().and_then(|r| r.rsplit_once('/')).map(|(d, _)| d.trim_end_matches('/').to_string()).filter(|d| d.len() > "res:/".len()).unwrap_or_else(|| "res:/".into())
-    }
-
-    /// A script with the name given (asked for in Events → New script), attached and opened.
-    pub fn new_script_called(&mut self, id: ObjectId, name: &str, neo: bool) -> Result<String, String> {
-        let ext = if neo { "neo" } else { "jlb" };
-        let name = name.trim().trim_end_matches(&format!(".{}", ext)).trim();
-        let clean: String = name.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
-        if clean.is_empty() {
-            return Err("give it a name".into());
-        }
-        let res = format!("{}/{}.{}", self.script_dir(), clean, ext);
-        let p = self.project.res_to_path(&res).ok_or("not a project folder")?;
-        if p.exists() {
-            return Err(format!("there's already a {}.{} here", clean, ext));
-        }
-        let text = if neo { gex_core::neo::to_text(&gex_core::neo::new_sheet()) } else { format!(">> {}'s script. `self` is the object.\n", self.tree.objects[id].name) };
-        let _ = std::fs::create_dir_all(p.parent().ok_or("no folder")?);
-        std::fs::write(&p, text).map_err(|e| format!("couldn't make {}: {}", res, e))?;
-        self.will_change("script");
-        self.tree.objects[id].scripts.push(res.clone());
-        self.open_script(&res, None);
-        self.file_undo.push(FileOp::Created(vec![res.clone()]));
-        Ok(res)
-    }
-
-    /// Makes a script for an object, attaches and opens it. `event`: the event it's for
-    /// (part of its name), or "" for a general script.
-    fn new_script_named(&mut self, id: ObjectId, event: &str, neo: bool) -> Option<String> {
-        let ext = if neo { "neo" } else { "jlb" };
-        let base = Self::script_base(&self.tree.objects[id].name);
-        let base = if event.is_empty() { base } else { format!("{}_{}", base, event) };
-        // Next to the blueprint it's for (no folders are made for you).
-        let dir = self.blueprint_res.as_deref().and_then(|r| r.rsplit_once('/')).map(|(d, _)| d.trim_end_matches('/').to_string()).filter(|d| d.len() > "res:/".len()).unwrap_or_else(|| "res:/".into());
-        let mut res = format!("{}/{}.{}", dir, base, ext);
-        let mut i = 2;
-        while self.project.res_to_path(&res).is_some_and(|p| p.exists()) {
-            res = format!("{}/{}_{}.{}", dir, base, i, ext);
-            i += 1;
-        }
-        let text = if neo { gex_core::neo::to_text(&gex_core::neo::new_sheet()) } else { format!(">> {}'s script. `self` is the object.\n", self.tree.objects[id].name) };
-        let p = self.project.res_to_path(&res)?;
-        let _ = std::fs::create_dir_all(p.parent()?);
-        if let Err(e) = std::fs::write(&p, text) {
-            self.log(LogKind::Error, format!("couldn't make {}: {}", res, e));
-            return None;
-        }
-        self.will_change("script");
-        self.tree.objects[id].scripts.push(res.clone());
-        self.open_script(&res, None);
-        Some(res)
-    }
-
-    /// Adds an event function to a script (if it isn't there) and opens it there.
-    pub fn add_event(&mut self, res: &str, signature: &str) {
-        self.open_script(res, None);
-        let name: String = signature.chars().take_while(|c| *c != '(').collect();
-        let Some(s) = self.scripts.get_mut(res) else { return };
-        let line = s.text.lines().position(|l| {
-            let l = l.trim_start();
-            l.strip_prefix("DEF ").is_some_and(|r| r.trim_start().starts_with(&format!("{}(", name)))
-        });
-        let line = match line {
-            Some(l) => l + 1,
-            None => {
-                if !s.text.ends_with('\n') && !s.text.is_empty() {
-                    s.text.push('\n');
-                }
-                let at = s.text.lines().count() + 2;
-                s.text.push_str(&format!("\nDEF {} {{\n\t\n}}\n", signature));
-                at
-            }
-        };
-        s.goto_line = Some(line + 1);
-    }
-
-    // ---------- playing ----------
-
     /// Before Play (F5): the main blueprint is opened, to run the game from its start; the
     /// one being edited opens again when the game stops.
     pub fn play_from_start(&mut self) {
@@ -2017,7 +1324,7 @@ impl EditorState {
                     while p.stats.len() > 240 {
                         p.stats.pop_front();
                     }
-                    p.list = list;
+                    p.list = *list;
                     if let Some(t) = tree {
                         p.tree = t;
                     }
@@ -2080,313 +1387,6 @@ impl EditorState {
             None => &self.tree,
         }
     }
-}
-
-impl EditorState {
-    /// Makes a standalone copy of the game in `dest`: the GEX program (renamed after the
-    /// game) and the project's own files in dest/game. Files from mounted game installs are
-    /// never copied; blueprints or scripts that use them are listed as warnings.
-    /// Exports for this computer, named after the project.
-    #[allow(dead_code)]
-    pub fn export_game(&mut self, dest: &Path) -> Result<Vec<String>, String> {
-        let p = crate::export::Platform::current();
-        let player = crate::export::local_player(p).ok_or("can't find the GEX player")?;
-        self.export_game_for(dest, p, &player, &self.project.config.name.clone())
-    }
-
-    /// Build: saves everything, copies the game as it is now to a temporary folder and runs
-    /// that in a window of its own, with the project's own window and graphics settings. The
-    /// copy is deleted when the game closes; nothing is kept (unlike Export).
-    pub fn build_and_run(&mut self) {
-        self.build = None; // closes a build that's still running
-        self.save_all();
-        // Like Play, it starts from the project's main blueprint (as players get it).
-        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!("gex-build-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        let _ = std::fs::remove_dir_all(&dir);
-        let run = || -> Result<Build, String> {
-            let mut stack = vec![self.project.dir.clone()];
-            while let Some(d) = stack.pop() {
-                let out = dir.join(d.strip_prefix(&self.project.dir).unwrap());
-                std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-                let top = d == self.project.dir;
-                for e in std::fs::read_dir(&d).map_err(|e| e.to_string())?.flatten() {
-                    let name = e.file_name();
-                    let n = name.to_string_lossy();
-                    // Not the game's: hidden folders, and exports and builds (kept off GitHub too).
-                    if n.starts_with('.') || (top && (n == "export" || n == "target")) {
-                        continue;
-                    }
-                    if e.path().is_dir() {
-                        stack.push(e.path());
-                    } else {
-                        std::fs::copy(e.path(), out.join(&name)).map_err(|x| format!("{}: {}", e.path().display(), x))?;
-                    }
-                }
-            }
-            {
-                // This computer's mounts too (they're kept apart from the project file).
-                let cfg = self.project.config.clone();
-                let text = ron::ser::to_string_pretty(&cfg, ron::ser::PrettyConfig::new().struct_names(false)).map_err(|e| e.to_string())?;
-                std::fs::write(dir.join(gex_core::project::PROJECT_FILE), text).map_err(|e| e.to_string())?;
-            }
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let mut child = std::process::Command::new(exe)
-                .arg("--play")
-                .arg(&dir)
-                .env("GEX_STOP_ON_EOF", "1")
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::piped())
-                .spawn()
-                .map_err(|e| format!("couldn't start the game: {}", e))?;
-            // What the game prints comes back to the console.
-            let (tx, lines) = std::sync::mpsc::channel();
-            if let Some(err) = child.stderr.take() {
-                std::thread::spawn(move || {
-                    use std::io::BufRead;
-                    for l in std::io::BufReader::new(err).lines().map_while(Result::ok) {
-                        if tx.send(l).is_err() {
-                            break;
-                        }
-                    }
-                });
-            }
-            Ok(Build { child, dir: dir.clone(), lines })
-        };
-        match run() {
-            Ok(b) => {
-                self.build = Some(b);
-                self.status = "Built. The game is running in its own window.".into();
-            }
-            Err(e) => {
-                let _ = std::fs::remove_dir_all(&dir);
-                self.log(LogKind::Error, format!("Build: {}", e));
-            }
-        }
-    }
-
-    /// Looks after the built game: passes on what it prints, and cleans up once it's closed.
-    /// True while it's running.
-    pub fn poll_build(&mut self) -> bool {
-        let Some(b) = self.build.as_mut() else { return false };
-        let lines: Vec<String> = b.lines.try_iter().collect();
-        let status = b.child.try_wait().unwrap_or(None);
-        let done = status.is_some() || b.child.try_wait().is_err();
-        for l in lines {
-            // A crash or an error from the player is the game's; its other notes (graphics
-            // driver and such) aren't.
-            if let Some(e) = l.strip_prefix("[ERROR] gex: ") {
-                self.log(LogKind::Error, format!("Built game: {}", e));
-                continue;
-            }
-            if l.starts_with('[') || l.starts_with("ALSA") || l.starts_with("libEGL") || l.trim().is_empty() {
-                continue;
-            }
-            match l.strip_prefix("ERROR: ") {
-                Some(e) => self.log(LogKind::Error, e.to_string()),
-                None => self.log(LogKind::Print, l),
-            }
-        }
-        if done {
-            self.build = None;
-            self.status = "The built game was closed.".into();
-            if status.is_some_and(|s| !s.success()) {
-                self.log(LogKind::Error, "The built game stopped with an error.");
-            }
-        }
-        !done
-    }
-
-    /// Copies the game into `game_dir` as an exported game has it: every file but hidden ones
-    /// (and `skip`, the export's own folder), the project file without mounts (an exported game
-    /// reads only its own files), and copies of the installed fonts it asks for by name, so it
-    /// looks the same everywhere. Returns the number of files and any warnings.
-    pub fn stage_game(&mut self, game_dir: &Path, skip: &Path) -> Result<(usize, Vec<String>), String> {
-        self.save_all();
-        gex_export::stage::stage_game(&self.project, game_dir, skip)
-    }
-
-    /// The game's icon (the GEX game icon when the project has none or it won't load).
-    fn export_icon(&self, warnings: &mut Vec<String>) -> image::RgbaImage {
-        let fallback = || image::load_from_memory(crate::GAME_ICON).map(|i| i.to_rgba8()).unwrap_or_else(|_| image::RgbaImage::new(1, 1));
-        if self.project.config.icon.is_empty() {
-            return fallback();
-        }
-        match gex_assets::load_image(&self.vfs, &self.project.config.icon) {
-            Ok(img) => image::RgbaImage::from_raw(img.width, img.height, img.pixels).unwrap_or_else(fallback),
-            Err(e) => {
-                warnings.push(format!("couldn't read the icon {}: {}", self.project.config.icon, e));
-                fallback()
-            }
-        }
-    }
-
-    /// Exports for Windows, Linux or macOS as a folder in `dest`: the player program (named
-    /// after the game, with its icon on Windows; inside `Name.app` on macOS) next to the game.
-    pub fn export_game_for(&mut self, dest: &Path, platform: crate::export::Platform, player: &Path, name: &str) -> Result<Vec<String>, String> {
-        self.desktop_folder(dest, dest, platform, player, name)
-    }
-
-    /// `export_game_for` into `dest`, leaving `skip` (the folder exports go in) out of the game.
-    fn desktop_folder(&mut self, dest: &Path, skip: &Path, platform: crate::export::Platform, player: &Path, name: &str) -> Result<Vec<String>, String> {
-        use crate::export::Platform;
-        let name = crate::export::program_name(name);
-        let (target, game_dir) = crate::export::layout(dest, platform, &name);
-        std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
-        let mut program = std::fs::read(player).map_err(|e| format!("reading the player {}: {}", player.display(), e))?;
-        let mut warnings = Vec::new();
-        if platform == Platform::Windows {
-            let icon = self.export_icon(&mut warnings);
-            match crate::export::set_exe_icon(&program, icon.as_raw(), icon.width(), icon.height()) {
-                Ok(p) => program = p,
-                Err(e) => warnings.push(format!("the program keeps the GEX icon: {}", e)),
-            }
-        }
-        std::fs::write(&target, &program).map_err(|e| format!("writing the program: {}", e))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755));
-        }
-        if platform == Platform::MacOs {
-            // Finder wants an .icns; the window and Dock icon is set when the game runs.
-            let contents = target.parent().and_then(|p| p.parent()).unwrap();
-            std::fs::write(contents.join("Info.plist"), crate::export::info_plist(&name)).map_err(|e| e.to_string())?;
-        }
-        let (files, w) = self.stage_game(&game_dir, skip)?;
-        warnings.extend(w);
-        // Steam's library goes next to the program (from the folder set in Project settings →
-        // Online: the Steamworks SDK's redistributable_bin, or a folder with just the file).
-        let online = &self.project.config.online;
-        if online.steam_app != 0 && !online.steam_lib_dir.trim().is_empty() {
-            let want = match platform {
-                Platform::Windows => "steam_api64.dll",
-                Platform::MacOs => "libsteam_api.dylib",
-                _ => "libsteam_api.so",
-            };
-            match find_file(Path::new(online.steam_lib_dir.trim()), want, 4) {
-                Some(f) => {
-                    if let Some(dir) = target.parent() {
-                        std::fs::copy(&f, dir.join(want)).map_err(|e| format!("couldn't copy {}: {}", want, e))?;
-                    }
-                }
-                None => warnings.push(format!("Steam: {} isn't in {} (Project settings → Online), so achievements won't reach Steam", want, online.steam_lib_dir)),
-            }
-        }
-        self.status = format!("exported {} file(s) to {}", files, dest.display());
-        Ok(warnings)
-    }
-
-    /// Exports the game: for `platform`, as `kind` (an installer, a portable .zip...), named
-    /// `name`, into `dest`, with the player for that platform (a program for Windows, macOS and
-    /// Linux; a folder for the others). Returns what was made and any warnings.
-    pub fn export(&mut self, dest: &Path, platform: crate::export::Platform, kind: crate::export::Kind, player: &Path, name: &str) -> Result<(PathBuf, Vec<String>), String> {
-        use crate::export::{Kind, Platform};
-        if !crate::export::kinds(platform).contains(&kind) {
-            return Err(format!("{} games can't be exported as {}", platform.label(), kind.label(platform)));
-        }
-        std::fs::create_dir_all(dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
-        let file_name = crate::export::program_name(name);
-        let title = name.trim().to_string();
-        let title = if title.is_empty() { self.project.config.name.clone() } else { title };
-        // Everything is put together in a hidden folder first, then packed into what's made.
-        let stage = dest.join(format!(".gex-export-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&stage);
-        let r = (|| -> Result<(PathBuf, Vec<String>), String> {
-            let version = format!("1.0.{}", gex_export::build_number());
-            let id = gex_export::Game { name: title.clone(), pack: Vec::new(), icon: None, landscape: true }.app_id();
-            if platform.is_desktop() {
-                let mut warnings = self.desktop_folder(&stage, dest, platform, player, &file_name)?;
-                let out = match (platform, kind) {
-                    (Platform::Windows, Kind::Installer) => {
-                        let out = dest.join(format!("{} Setup.exe", file_name));
-                        let program = std::fs::read(stage.join(format!("{}.exe", file_name))).map_err(|e| e.to_string())?;
-                        let info = gex_export::windows::SetupInfo { name: title.clone(), id, version, exe: format!("{}.exe", file_name), options: self.project.config.installer.clone() };
-                        let icon = self.export_icon(&mut warnings);
-                        let icon = gex_export::Game { name: String::new(), pack: Vec::new(), icon: Some(icon), landscape: true }.icon_png(128, &[]);
-                        gex_export::windows::setup(&program, &stage.join("game"), &info, &icon, &out)?;
-                        out
-                    }
-                    (Platform::MacOs, Kind::Installer) => {
-                        let out = dest.join(format!("{}.pkg", file_name));
-                        gex_export::macos::pkg(&stage.join(format!("{}.app", file_name)), &format!("Contents/MacOS/{}", file_name), &title, &id, &version, &out)?;
-                        warnings.push("the installer isn't signed by Apple: the first time, Mac users right-click it and choose Open".into());
-                        out
-                    }
-                    (Platform::Linux, Kind::Installer) => {
-                        let out = dest.join(format!("{}_{}_amd64.deb", gex_export::package_name(&title), version));
-                        let mut icon = Vec::new();
-                        let img = self.export_icon(&mut warnings);
-                        let img = image::imageops::resize(&img, 256, 256, image::imageops::FilterType::Lanczos3);
-                        image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut icon), image::ImageFormat::Png).map_err(|e| e.to_string())?;
-                        gex_export::linux::deb(&stage, &file_name, &title, &version, &icon, &out)?;
-                        out
-                    }
-                    (Platform::MacOs, _) => {
-                        let out = dest.join(format!("{} (macOS).zip", file_name));
-                        let exe = format!("Contents/MacOS/{}", file_name);
-                        gex_export::archive::zip_folder(&stage.join(format!("{}.app", file_name)), &format!("{}.app/", file_name), &out, &|r| r == exe)?;
-                        out
-                    }
-                    (_, _) => {
-                        let out = dest.join(format!("{} ({}).zip", file_name, platform.label()));
-                        let exe = if platform == Platform::Windows { format!("{}.exe", file_name) } else { file_name.clone() };
-                        gex_export::archive::zip_folder(&stage, &format!("{}/", file_name), &out, &|r| r == exe)?;
-                        out
-                    }
-                };
-                return Ok((out, warnings));
-            }
-            // The web, Android and iOS: the game packed into the player made for it.
-            let game_dir = stage.join("game");
-            let (_, mut warnings) = self.stage_game(&game_dir, dest)?;
-            let project_text = std::fs::read_to_string(game_dir.join(gex_core::project::PROJECT_FILE)).map_err(|e| e.to_string())?;
-            let pack = gex_player::pack::pack(&game_dir, &project_text)?;
-            let icon = Some(self.export_icon(&mut warnings));
-            let d = &self.project.config.display;
-            let game = gex_export::Game { name: title.clone(), pack, icon, landscape: d.width >= d.height };
-            let out = match (platform, kind) {
-                (Platform::Web, _) => {
-                    let app = kind == Kind::Installer;
-                    let site = stage.join("site");
-                    gex_export::web::export(&site, player, &game, app)?;
-                    let out = dest.join(format!("{} ({}).zip", file_name, if app { "web app" } else { "web" }));
-                    gex_export::archive::zip_folder(&site, "", &out, &|_| false)?;
-                    out
-                }
-                (Platform::Android, Kind::Store) => {
-                    let out = dest.join(format!("{}.aab", file_name));
-                    let key = gex_export::aab::upload_key(&config_dir().join("android-upload-key.pem"))?;
-                    gex_export::aab::bundle(&out, &android_libs(player)?, &game, &key)?;
-                    out
-                }
-                (Platform::Android, _) => {
-                    let out = dest.join(format!("{}.apk", file_name));
-                    let key = gex_export::android::signing_key(&android_key_file())?;
-                    gex_export::android::export(&out, &android_libs(player)?, &game, &key)?;
-                    out
-                }
-                (Platform::Ios, _) => {
-                    let out = dest.join(format!("{}.ipa", file_name));
-                    gex_export::ios::export(&out, &player.join("GEX.app"), &game)?;
-                    out
-                }
-                _ => unreachable!(),
-            };
-            Ok((out, warnings))
-        })();
-        let _ = std::fs::remove_dir_all(&stage);
-        let (out, warnings) = r?;
-        self.status = format!("exported {}", out.display());
-        Ok((out, warnings))
-    }
-}
-
-/// The Android player's libraries: (ABI, file), the player's own and those it needs (the C++
-/// library video decoding uses).
-fn android_libs(player: &Path) -> Result<Vec<(String, PathBuf)>, String> {
-    gex_export::android::player_libs(player)
 }
 
 /// The key exported Android apps are signed with: made once on this computer and kept (phones
@@ -2512,6 +1512,20 @@ impl Drop for Build {
     }
 }
 
+/// A file by name somewhere in a folder (a few levels down), 64-bit folders first.
+fn find_file(dir: &Path, name: &str, depth: u32) -> Option<PathBuf> {
+    let direct = dir.join(name);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    if depth == 0 {
+        return None;
+    }
+    let mut subs: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    subs.sort_by_key(|p| !p.to_string_lossy().contains("64"));
+    subs.iter().find_map(|d| find_file(d, name, depth - 1))
+}
+
 #[cfg(test)]
 mod hl2_mount_tests {
     use gex_core::project::{MountConfig, MountKind, Project};
@@ -2536,18 +1550,4 @@ mod hl2_mount_tests {
         assert_eq!(p.config.mounts, vec![m]);
         let _ = std::fs::remove_dir_all(&dir);
     }
-}
-
-/// A file by name somewhere in a folder (a few levels down), 64-bit folders first.
-fn find_file(dir: &Path, name: &str, depth: u32) -> Option<PathBuf> {
-    let direct = dir.join(name);
-    if direct.is_file() {
-        return Some(direct);
-    }
-    if depth == 0 {
-        return None;
-    }
-    let mut subs: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-    subs.sort_by_key(|p| !p.to_string_lossy().contains("64"));
-    subs.iter().find_map(|d| find_file(d, name, depth - 1))
 }

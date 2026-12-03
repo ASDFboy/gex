@@ -62,6 +62,8 @@ pub struct Interp {
     /// Files already IMPORTed, per file's variables (keyed by where they live; the weak link
     /// tells a reused address from the one it was): each loaded file imports once.
     imported: HashMap<(usize, PathBuf), std::rc::Weak<RefCell<OrdMap>>>,
+    /// The folder `res://` paths in IMPORT and LOAD start from (an embedding host's project).
+    pub res_root: Option<PathBuf>,
     loaded: HashMap<PathBuf, Value>,
     /// Files already read and parsed, with their size and change time when they were.
     pub(crate) parsed: HashMap<PathBuf, (Option<SystemTime>, u64, Rc<Vec<Stmt>>, Rc<Source>)>,
@@ -412,6 +414,7 @@ impl Interp {
             try_depth: 0,
             shared: HashMap::new(),
             imported: HashMap::new(),
+            res_root: None,
             loaded: HashMap::new(),
             parsed: HashMap::new(),
             tasks: Vec::new(),
@@ -581,8 +584,18 @@ impl Interp {
     }
 
     fn file_path(&self, p: &str) -> R<PathBuf> {
-        let path = self.frame().src.dir.join(p);
-        path.canonicalize().map_err(|_| fault(format!("couldn't find the file {}", p)))
+        // "res://..." starts from the project's folder; anything else from the script's own.
+        let path = match (p.strip_prefix("res://"), &self.res_root) {
+            (Some(rest), Some(root)) => root.join(rest),
+            _ => self.frame().src.dir.join(p),
+        };
+        path.canonicalize().map_err(|_| {
+            if p.starts_with("res://") && self.res_root.is_none() {
+                fault(format!("couldn't find the file {} (res:// paths work in GEX projects)", p))
+            } else {
+                fault(format!("couldn't find the file {}", p))
+            }
+        })
     }
 
     fn do_import(&mut self, p: &str) -> R<()> {
@@ -1947,3 +1960,4 @@ pub fn slice(bv: &Value, a: i64, z: i64, step: i64) -> R<Value> {
         _ => Ok(Value::text(&idx.iter().map(|&i| chars[i]).collect::<String>())),
     }
 }
+

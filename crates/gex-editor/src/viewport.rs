@@ -113,7 +113,7 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
             let n = &tree.objects[id];
             if matches!(n.kind, ObjectKind::Camera3D | ObjectKind::Light3D | ObjectKind::Object3D) {
                 let m = tree.global_matrix(id);
-                let p = m.w_axis.truncate();
+                let p = tree.pivot(id);
                 let c = if n.kind == ObjectKind::Light3D { [1.0, 0.85, 0.3, 0.9] } else { [0.8, 0.8, 0.8, 0.8] };
                 for ax in [Vec3::X, Vec3::Y, Vec3::Z] {
                     o.line3(p - ax * 0.2, p + ax * 0.2, c);
@@ -168,7 +168,8 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
                     o.quad2(corners(m * Mat4::from_translation(((Vec2::splat(0.5) - pivot) * size).extend(0.0)), size + Vec2::splat(2.0), Vec2::splat(0.5)), SEL);
                 }
                 _ => {
-                    let p = m.w_axis.truncate().truncate();
+                    // (At its position, where its handles are, not where the origin moved its contents.)
+                    let p = tree.pivot(sel).truncate();
                     let r = 8.0 / (cams.view_proj_2d.x_axis.x * cams.size[0] as f32 / 2.0).abs().max(0.01);
                     o.quad2([[p.x - r, p.y - r], [p.x + r, p.y - r], [p.x + r, p.y + r], [p.x - r, p.y + r]], SEL);
                 }
@@ -235,7 +236,7 @@ fn pick(st: &EditorState, list: &RenderList, cams: &Cameras, screen: Vec2) -> Op
     }
     tree.walk().into_iter().find(|id| {
         let n = &tree.objects[*id];
-        matches!(n.kind, ObjectKind::Object2D | ObjectKind::Camera2D) && tree.global_matrix(*id).w_axis.truncate().truncate().distance(w) * zoom < 10.0
+        matches!(n.kind, ObjectKind::Object2D | ObjectKind::Camera2D) && tree.pivot(*id).truncate().distance(w) * zoom < 10.0
     })
 }
 
@@ -271,7 +272,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         } else {
             "Makes this a 2D blueprint or a 3D one: its top object becomes an Object2D or an Object3D (what's in it stays). Undo puts it back."
         };
-        let r = crate::theme::switch(ui, &mut three, "2D", "3D", playing || !menu).tip(tip);
+        let r = crate::theme::segmented(ui, &mut three, "2D", "3D", playing || !menu).tip(tip);
         if r.changed() {
             if playing {
                 st.mode_3d = three;
@@ -300,6 +301,9 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         crate::docs::mark(ui, r.rect, "ui:grid");
         let r = ui.checkbox(&mut st.show_colliders, "Colliders").tip("Outline 2D colliders and bodies (in the editor and while playing)");
         crate::docs::mark(ui, r.rect, "ui:colliders");
+        if st.playing.is_none() && st.tree.walk().into_iter().any(|i| matches!(st.tree.objects[i].kind, ObjectKind::Particles2D | ObjectKind::Particles3D)) {
+            ui.checkbox(&mut st.animate_particles, "Particles").tip("Particles play here as they will in the game (at up to 30 frames a second, while GEX is the window in front). Off: they hold still.");
+        }
         if let Some(p) = &mut st.playing {
             ui.separator();
             // The game may have moved on to another blueprint (CHANGE_BLUEPRINT).
@@ -474,7 +478,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         let placed = |s: ObjectId| st.tree.objects[s].parent.is_some_and(|p| st.tree.objects[p].kind.is_layout());
         let giz = st.selected.filter(|s| st.tree.contains(*s) && (st.tree.objects[*s].kind.is_3d() == st.mode_3d) && !placed(*s)).and_then(|s| {
             let m = st.tree.global_matrix(s);
-            Gizmo::new(&cams, st.mode_3d, st.tool, m.w_axis.truncate(), m.to_scale_rotation_translation().1, ppp)
+            Gizmo::new(&cams, st.mode_3d, st.tool, st.tree.pivot(s), m.to_scale_rotation_translation().1, ppp)
         });
         let dragging = ui.data(|m| m.get_temp::<Drag>(drag_id));
         gizmo_draw = match (&dragging, giz, pointer) {
@@ -492,23 +496,20 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                     let objects: Vec<(ObjectId, Mat4)> = st.selected_roots().into_iter().map(|i| (i, st.tree.global_matrix(i))).collect();
                     ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot: g.pivot, screen_start: to_px(pp), handle, giz: g }));
                 }
-                match hit {
-                    Some(h) => {
-                        if !st.is_selected(h) {
-                            if ctrl {
-                                st.toggle_select(h);
-                            } else {
-                                st.select(Some(h));
-                            }
-                        }
-                        let objects: Vec<(ObjectId, Mat4)> = st.selected_roots().into_iter().map(|i| (i, st.tree.global_matrix(i))).collect();
-                        let hm = st.tree.global_matrix(h);
-                        let pivot = hm.w_axis.truncate();
-                        if let Some(g) = Gizmo::new(&cams, st.mode_3d, st.tool, pivot, hm.to_scale_rotation_translation().1, ppp) {
-                            ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot, screen_start: to_px(pp), handle: Handle::Free, giz: g }));
+                if let Some(h) = hit {
+                    if !st.is_selected(h) {
+                        if ctrl {
+                            st.toggle_select(h);
+                        } else {
+                            st.select(Some(h));
                         }
                     }
-                    None => {}
+                    let objects: Vec<(ObjectId, Mat4)> = st.selected_roots().into_iter().map(|i| (i, st.tree.global_matrix(i))).collect();
+                    let hm = st.tree.global_matrix(h);
+                    let pivot = st.tree.pivot(h);
+                    if let Some(g) = Gizmo::new(&cams, st.mode_3d, st.tool, pivot, hm.to_scale_rotation_translation().1, ppp) {
+                        ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot, screen_start: to_px(pp), handle: Handle::Free, giz: g }));
+                    }
                 }
             }
         }
@@ -581,7 +582,10 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                         if !st.tree.contains(*id) {
                             continue;
                         }
-                        let (s0, r0, t0) = start_m.to_scale_rotation_translation();
+                        let (s0, r0, _) = start_m.to_scale_rotation_translation();
+                        // Its position in the world (its contents sit from it by the origin).
+                        let origin = st.tree.objects[*id].transform.origin;
+                        let t0 = start_m.transform_point3(-origin);
                         let uniform = grow.x == grow.y && grow.y == grow.z;
                         // Scaling every axis also spreads the other dragged objects out from the grabbed one.
                         let mut t = d.pivot + turn * (t0 - d.pivot) * if uniform { grow.x } else { 1.0 } + move_by;
@@ -600,14 +604,9 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                                 }
                             }
                         }
-                        let world = Mat4::from_scale_rotation_translation(s1, turn * r0, t);
+                        let world = Mat4::from_scale_rotation_translation(s1, turn * r0, t) * Mat4::from_translation(origin);
                         let parent_inv = st.tree.objects[*id].parent.map(|p| st.tree.global_matrix(p).inverse()).unwrap_or(Mat4::IDENTITY);
-                        let (s, r, t) = (parent_inv * world).to_scale_rotation_translation();
-                        let (ry, rx, rz) = r.to_euler(gex_core::glam::EulerRot::YXZ);
-                        let tr = &mut st.tree.objects[*id].transform;
-                        tr.position = t;
-                        tr.scale = s;
-                        tr.rotation = Vec3::new(rx.to_degrees(), ry.to_degrees(), rz.to_degrees()) + Vec3::ZERO; // + 0 turns -0 into 0
+                        st.tree.objects[*id].transform.set_from_matrix(parent_inv * world);
                     }
                 }
             }
@@ -647,7 +646,8 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
             if n.scripts.is_empty() {
                 continue;
             }
-            let p = st.tree.global_matrix(id).w_axis.truncate();
+            // Script wires meet the object at its position (its handles), origin or not.
+            let p = st.tree.pivot(id);
             let at = if st.mode_3d { cams.world_3d_to_screen(p) } else { Some(cams.world_2d_to_screen(p.truncate())) };
             if let Some(at) = at {
                 let at = rect.min + egui::vec2(at.x, at.y) / ppp;
@@ -819,7 +819,8 @@ fn drop_asset(st: &mut EditorState, path: &str, at: Vec3) {
 /// Particles2D objects play in the editor too, so their look can be tuned without running the game.
 fn preview_particles(ctx: &egui::Context, st: &mut EditorState, list: &mut gex_core::render::RenderList) {
     let now = std::time::Instant::now();
-    let dt = now.duration_since(st.particle_clock).as_secs_f32().min(0.1);
+    // Held still: no time passes for them.
+    let dt = if st.animate_particles { now.duration_since(st.particle_clock).as_secs_f32().min(0.1) } else { 0.0 };
     st.particle_clock = now;
     let any = st.tree.walk().into_iter().any(|i| matches!(st.tree.objects[i].kind, ObjectKind::Particles2D | ObjectKind::Particles3D));
     if !any && st.preview_particles.is_empty() && st.preview_particles_3d.is_empty() {
@@ -829,8 +830,10 @@ fn preview_particles(ctx: &egui::Context, st: &mut EditorState, list: &mut gex_c
     gex_script::particles::draw(&st.tree, &st.preview_particles, list);
     gex_script::particles::update_3d(&st.tree, &mut st.preview_particles_3d, dt, &[], st.project.config.graphics.particles as f64);
     gex_script::particles::draw_3d(&st.tree, &st.preview_particles_3d, list);
-    if st.preview_particles.values().any(|e| e.count() > 0) || st.preview_particles_3d.values().any(|e| e.count() > 0) {
-        ctx.request_repaint();
+    // Played at up to 30 frames a second, and only while GEX is the window in front: a
+    // blueprint with particles doesn't keep the computer busy otherwise.
+    if st.animate_particles && ctx.input(|i| i.focused) && (st.preview_particles.values().any(|e| e.count() > 0) || st.preview_particles_3d.values().any(|e| e.count() > 0)) {
+        ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }
 }
 

@@ -321,7 +321,7 @@ fn mounted_assets_reach_others() {
     // On another computer that folder isn't there.
     b.project.config.mounts.clear();
     b.remount();
-    assert!(b.vfs.read("art://hero.png").is_err() || b.vfs.has_locally("art://hero.png") == false);
+    assert!(b.vfs.read("art://hero.png").is_err() || !b.vfs.has_locally("art://hero.png"));
     run(&ctx, &mut a, &mut b, 3500);
     let cache = b.project.dir.join(gex_assets::vfs::REMOTE_DIR).join("art");
     assert_eq!(std::fs::read(cache.join("hero.png")).ok().as_deref(), Some(&b"pretend png"[..]), "what the project names arrives");

@@ -41,7 +41,7 @@ fn build(m: &gex_assets::model::ModelData) -> ModelPreview {
     let mut verts = 0;
     for p in &m.parts {
         verts += p.positions.len();
-        for t in p.indices.chunks_exact(3) {
+        for t in p.indices.as_chunks::<3>().0.iter() {
             let (Some(a), Some(b), Some(c)) = (p.positions.get(t[0] as usize), p.positions.get(t[1] as usize), p.positions.get(t[2] as usize)) else { continue };
             let area = (*b - *a).cross(*c - *a).length();
             all.push(([*a, *b, *c], p.color, area));

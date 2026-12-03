@@ -258,10 +258,20 @@ fn origin_moves_what_an_object_draws() {
     let c = t.add(Some(sid), Object::new("C", ObjectKind::Sprite2D));
     let list = crate::render::extract(&t);
     let at = |id| list.sprites.iter().find(|x| x.object == id).unwrap().model.w_axis.truncate().truncate();
-    assert_eq!(at(sid), glam::Vec2::new(80.0, 40.0), "moved back by origin × scale");
-    assert_eq!(at(c), glam::Vec2::new(100.0, 50.0), "children stay at the position");
-    assert_eq!(t.content_matrix(sid).w_axis.truncate(), Vec3::new(80.0, 40.0, 0.0));
-    assert_eq!(t.global_matrix(sid).w_axis.truncate(), Vec3::new(100.0, 50.0, 0.0));
+    // Contents moved by the origin (10, 5), scaled 2× around the position.
+    assert_eq!(at(sid), glam::Vec2::new(120.0, 60.0), "moved by origin × scale");
+    assert_eq!(at(c), glam::Vec2::new(120.0, 60.0), "children go with it");
+    assert_eq!(t.pivot(sid), Vec3::new(100.0, 50.0, 0.0), "handles at the position");
+    // -45, -45 moves a 90 px character 45 left and up: its middle lands on the position.
+    let mut plain = crate::object::Transform { position: Vec3::new(3.0, 4.0, 0.0), origin: Vec3::new(-45.0, -45.0, 0.0), ..Default::default() };
+    assert_eq!(plain.matrix().transform_point3(Vec3::new(45.0, 45.0, 0.0)), plain.position);
+    // Turned 90°: it turns around its position, and the transform survives a round trip.
+    plain.rotation.z = 90.0;
+    let m = plain.matrix();
+    assert!((m.transform_point3(-plain.origin) - plain.position).length() < 1e-4);
+    let mut back = crate::object::Transform { origin: plain.origin, ..Default::default() };
+    back.set_from_matrix(m);
+    assert!((back.position - plain.position).length() < 1e-3 && (back.rotation.z - 90.0).abs() < 1e-3, "{:?}", back);
     let text = crate::blueprint::save(&t, &|_: &str| Err("none".to_string())).unwrap();
     assert!(text.contains("origin"), "{}", text);
     let back = crate::blueprint::load(&text, &|_: &str| Err("none".to_string())).unwrap();

@@ -219,7 +219,7 @@ mod tests {
         std::fs::write(players.join("ios/GEX.app/Info.plist"), "<string>GEX_GAME_ID</string>").unwrap();
         std::fs::write(players.join("ios/GEX.app/gex-ios"), "exe").unwrap();
         let program = players.join("program");
-        std::fs::write(&program, std::fs::read(std::env::current_exe().unwrap()).unwrap()[..4096].to_vec()).unwrap();
+        std::fs::write(&program, &std::fs::read(std::env::current_exe().unwrap()).unwrap()[..4096]).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         let zip_names = |f: &std::path::Path| -> Vec<String> {
             let z = zip::ZipArchive::new(std::fs::File::open(f).unwrap()).unwrap();

@@ -385,30 +385,29 @@ pub fn tab(ui: &mut egui::Ui, label: &str, active: bool, closeable: bool, dirty:
     TabOut { resp: r, close }
 }
 
-/// A switch between two choices, labelled with the one it's on ("2D" / "3D"): a square track
-/// with a knob that slides over. Gives the response (clicked = flipped).
-pub fn switch(ui: &mut egui::Ui, on: &mut bool, off_label: &str, on_label: &str, enabled: bool) -> egui::Response {
-    let (rect, mut r) = ui.allocate_exact_size(egui::vec2(30.0, 16.0), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
-    if r.clicked() {
-        *on = !*on;
-        r.mark_changed();
-    }
-    let t = ui.ctx().animate_bool_with_time(r.id, *on, 0.12);
-    let dim = if enabled { 1.0 } else { 0.45 };
-    let p = ui.painter();
-    let pal = crate::themes::palette();
-    let rad = crate::themes::current().form.switch_radius;
-    let track = if r.hovered() && enabled { pal.switch_track_hover.c() } else { pal.switch_track.c() };
-    let base = Shape::Rect(egui::epaint::RectShape::new(rect, rad, track.gamma_multiply(dim), Stroke::new(edge_width(), pal.switch_edge.c()), egui::StrokeKind::Inside));
-    p.add(crate::effects::paint(ui.ctx(), crate::effects::Kind::Switch, crate::effects::surf(rect, rad, crate::effects::flags(r.hovered(), r.is_pointer_button_down_on(), *on)), base));
-    let knob = Rect::from_min_size(Pos2::new(rect.left() + 2.0 + t * (rect.width() - 16.0), rect.top() + 2.0), egui::vec2(12.0, 12.0));
-    p.rect_filled(knob, (rad - 2.0).max(0.0), mix(text_dim(), accent(), t).gamma_multiply(dim));
-    let label = ui.add(egui::Label::new(egui::RichText::new(if *on { on_label } else { off_label }).strong().color(if enabled { text() } else { text_dim() })).sense(if enabled { egui::Sense::click() } else { egui::Sense::hover() }));
-    if label.clicked() {
-        *on = !*on;
-        r.mark_changed();
-    }
-    r.union(label)
+/// Two choices side by side, the chosen one lit ("2D | 3D"): `on` is the second.
+pub fn segmented(ui: &mut egui::Ui, on: &mut bool, off_label: &str, on_label: &str, enabled: bool) -> egui::Response {
+    let r = ui
+        .add_enabled_ui(enabled, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 1.0;
+                let a = ui.add(egui::Button::selectable(!*on, egui::RichText::new(off_label).strong()));
+                let b = ui.add(egui::Button::selectable(*on, egui::RichText::new(on_label).strong()));
+                let mut r = a.union(b.clone());
+                if a.clicked() && *on {
+                    *on = false;
+                    r.mark_changed();
+                }
+                if b.clicked() && !*on {
+                    *on = true;
+                    r.mark_changed();
+                }
+                r
+            })
+            .inner
+        })
+        .inner;
+    r
 }
 
 fn active_tab_id(ui: &egui::Ui) -> egui::Id {

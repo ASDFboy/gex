@@ -690,9 +690,12 @@ pub struct Transform {
     /// Euler angles in degrees (applied Y, then X, then Z). 2D objects use only `z`.
     pub rotation: Vec3,
     pub scale: Vec3,
-    /// The origin: the point of the object (in its own space: pixels in 2D, metres in 3D) that
-    /// sits at its position, and that it turns and scales around. What the object draws, and
-    /// how it's clicked and collides, moves by it; its children don't.
+    /// The origin: how far the object's contents (what it draws, its shape and its children)
+    /// sit from its position, in its own space (pixels in 2D, metres in 3D): -45, -45 moves
+    /// them 45 left and up. The position is the point it turns and scales around, where the
+    /// editor's move, turn and scale handles and script wires are; set the origin to minus a
+    /// point of the contents (minus the middle of a 90 px character: -45, -45) to put that
+    /// point there.
     #[serde(skip_serializing_if = "is_zero")]
     pub origin: Vec3,
 }
@@ -712,12 +715,29 @@ impl Transform {
         let r = self.rotation * (std::f32::consts::PI / 180.0);
         Quat::from_euler(EulerRot::YXZ, r.y, r.x, r.z)
     }
+    /// Its own space to its parent's: its contents moved by the origin, then scaled and turned
+    /// around its position, and placed.
     pub fn matrix(&self) -> Mat4 {
-        Mat4::from_scale_rotation_translation(self.scale, self.quat(), self.position)
+        let m = Mat4::from_scale_rotation_translation(self.scale, self.quat(), self.position);
+        if self.origin == Vec3::ZERO {
+            m
+        } else {
+            m * Mat4::from_translation(self.origin)
+        }
     }
-    /// From the object's own content to where it's placed (the origin moved to 0, 0, 0).
-    pub fn origin_offset(&self) -> Mat4 {
-        Mat4::from_translation(-self.origin)
+    /// The position that gives a matrix's translation `t` with rotation `r` (and this scale and
+    /// origin): what `matrix` would need to put the object there.
+    pub fn position_for(&self, t: Vec3, r: Quat) -> Vec3 {
+        t - r * (self.scale * self.origin)
+    }
+    /// Takes position, rotation and scale from a matrix made like `matrix` (keeping the origin).
+    pub fn set_from_matrix(&mut self, m: Mat4) {
+        let (s, r, t) = m.to_scale_rotation_translation();
+        let (y, x, z) = r.to_euler(EulerRot::YXZ);
+        self.scale = s;
+        // (+ 0 turns -0 into 0.)
+        self.rotation = Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees()) + Vec3::ZERO;
+        self.position = self.position_for(t, r);
     }
     pub fn is_default(&self) -> bool {
         *self == Transform::default()

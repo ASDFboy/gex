@@ -13,7 +13,7 @@ use std::sync::Arc;
 use gex_core::input::Input;
 use gex_core::project::Project;
 use gex_core::{blueprint, ObjectId, ObjectKind, BlueprintTree, Variant};
-use jlb::embed::{fault_location, fault_report, num};
+use jlb::embed::num;
 use jlb::{Env, Fault, Interp, Value};
 
 use crate::commands::{self, EngineHost};
@@ -35,6 +35,8 @@ pub struct LogLine {
     /// Where an error happened: the script file on disk and the line.
     pub file: Option<String>,
     pub line: usize,
+    /// An error's call chain and variables (shown folded).
+    pub details: String,
 }
 
 /// An object as a task tag, and back.
@@ -280,7 +282,7 @@ impl WorldState {
     }
 
     pub fn log(&mut self, kind: LogKind, text: impl Into<String>) {
-        self.logs.push(LogLine { kind, text: text.into(), file: None, line: 0 });
+        self.logs.push(LogLine { kind, text: text.into(), file: None, line: 0 , details: String::new() });
     }
 }
 
@@ -985,9 +987,11 @@ impl Game {
         self.stats.scripts_ms += ms;
         if self.profile.is_some() {
             let r = res(self);
-            let e = self.profile.as_mut().unwrap().entry((r, handler.to_string())).or_default();
-            e.0 += ms;
-            e.1 += 1;
+            if let Some(p) = self.profile.as_mut() {
+                let e = p.entry((r, handler.to_string())).or_default();
+                e.0 += ms;
+                e.1 += 1;
+            }
         }
         if ms > 0.05 {
             let r = res(self);
@@ -1234,7 +1238,7 @@ impl Game {
                 if p {
                     let mut vol = n.num("volume", 1.0) as f32;
                     if let (true, Some((ear, three))) = (n.prop("spatial").is_some_and(|v| v.as_bool()), ear) {
-                        let at = st.tree.global_matrix(i).w_axis.truncate();
+                        let at = st.tree.pivot(i);
                         let range = match n.num("range", 0.0) as f32 {
                             r if r > 0.0 => r,
                             _ if three => 25.0,
@@ -1529,9 +1533,9 @@ impl Game {
                 let (v, t) = if terrain {
                     // Ground from a heightmap: its own triangles.
                     match gex_assets::terrain::cached(&st.vfs, n.text("heightmap"), detail) {
-                        Ok(g) => (g.positions.clone(), g.indices.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()),
+                        Ok(g) => (g.positions.clone(), g.indices.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect()),
                         Err(e) => {
-                            st.logs.push(LogLine { kind: LogKind::Error, text: format!("collision for {}: {}", n.name, e), file: None, line: 0 });
+                            st.logs.push(LogLine { kind: LogKind::Error, text: format!("collision for {}: {}", n.name, e), file: None, line: 0, details: String::new() });
                             (Vec::new(), Vec::new())
                         }
                     }
@@ -1539,7 +1543,7 @@ impl Game {
                     match gex_assets::model::cached(&st.vfs, &mesh) {
                         Ok(model) => model.triangles(),
                         Err(e) => {
-                            st.logs.push(LogLine { kind: LogKind::Error, text: format!("collision for {}: {}", n.name, e), file: None, line: 0 });
+                            st.logs.push(LogLine { kind: LogKind::Error, text: format!("collision for {}: {}", n.name, e), file: None, line: 0, details: String::new() });
                             (Vec::new(), Vec::new())
                         }
                     }
@@ -1666,7 +1670,7 @@ impl Game {
             return;
         };
         let n = &st.tree.objects[cam];
-        let target = st.tree.global_matrix(cam).w_axis.truncate().truncate();
+        let target = st.tree.pivot(cam).truncate();
         let speed = n.num("smoothing", 0.0) as f32;
         let mut c = match st.cam2_center {
             Some(prev) if speed > 0.0 => prev + (target - prev) * (1.0 - (-speed * dt).exp()),
@@ -2207,7 +2211,10 @@ fn collect_areas(tree: &BlueprintTree, layers: &crate::physics::Layers, has_scri
         }
         let body = matches!(n.kind, ObjectKind::Body2D | ObjectKind::Body3D);
         // A collider speaks for its parent, unless it has scripts itself.
-        let owner = if body || has_scripts(id) || n.parent.is_none() { id } else { n.parent.unwrap() };
+        let owner = match n.parent {
+            Some(p) if !body && !has_scripts(id) => p,
+            _ => id,
+        };
         let groups = layers.of(tree, id);
         let shape = match n.kind {
             ObjectKind::Collider2D => AreaShape::Rect(aabb(tree, id)),
@@ -2489,14 +2496,14 @@ pub(crate) fn report(rc: &Rc<RefCell<WorldState>>, f: &Fault, res: &str) {
     match f {
         Fault::End => st.quit = true,
         Fault::Cancelled => st.log(LogKind::Info, "stopped"),
-        _ => {
-            let text = fault_report(f).unwrap_or_default();
-            let (file, line) = fault_location(f).unwrap_or_default();
+        Fault::Error(e) | Fault::TaskError(e) => {
+            let (head, details) = crate::errors::friendly(e);
             st.logs.push(LogLine {
                 kind: LogKind::Error,
-                text: format!("{}  [{} is turned off until the game restarts]", text, res),
-                file: Some(file).filter(|f| !f.is_empty()),
-                line,
+                text: format!("{}\n    ({} is off until the game restarts)", head, res.rsplit('/').next().unwrap_or(res)),
+                file: Some(e.path.clone()).filter(|f| !f.is_empty()),
+                line: e.line,
+                details,
             });
         }
     }

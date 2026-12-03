@@ -142,7 +142,7 @@ impl BlueprintTree {
     /// animations, cameras, sounds) don't walk the whole tree each time.
     pub fn of_kinds(&self, kinds: &[crate::object::ObjectKind]) -> std::sync::Arc<Vec<ObjectId>> {
         let mask = kinds.iter().fold(0u64, |m, k| m | 1 << (*k as u32));
-        let mut c = self.kinds.0.lock().unwrap();
+        let mut c = self.kinds.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if c.0 != self.rev {
             c.1.clear();
             c.0 = self.rev;
@@ -208,11 +208,10 @@ impl BlueprintTree {
         };
         let mut parts = rest.split('/').filter(|p| !p.is_empty() && *p != ".").peekable();
         // An absolute path may name the root itself first.
-        if path.starts_with('/') || from.is_none() {
-            if parts.peek() == Some(&self.objects[root].name.as_str()) {
+        if (path.starts_with('/') || from.is_none())
+            && parts.peek() == Some(&self.objects[root].name.as_str()) {
                 parts.next();
             }
-        }
         for p in parts {
             cur = if p == ".." {
                 self.objects[cur].parent?
@@ -232,14 +231,17 @@ impl BlueprintTree {
         self.walk().into_iter().filter(|id| self.objects[*id].groups.iter().any(|g| g == group)).collect()
     }
 
-    /// Where the object's own content (what it draws, its shape) is: its global matrix with
-    /// its origin moved to its position.
+    /// Where the object's own content (what it draws, its shape) is: its global matrix (the
+    /// origin is in it, as it moves the children too).
     pub fn content_matrix(&self, id: ObjectId) -> Mat4 {
-        let m = self.global_matrix(id);
-        match self.objects.get(id) {
-            Some(n) if n.transform.origin != glam::Vec3::ZERO => m * n.transform.origin_offset(),
-            _ => m,
-        }
+        self.global_matrix(id)
+    }
+
+    /// The object's position in the world (its contents are moved from it by its origin):
+    /// what it turns and scales around, where the editor's handles and script wires sit.
+    pub fn pivot(&self, id: ObjectId) -> glam::Vec3 {
+        let o = self.objects.get(id).map(|n| n.transform.origin).unwrap_or_default();
+        self.global_matrix(id).transform_point3(-o)
     }
 
     /// The object's transform combined with all of its parents'.

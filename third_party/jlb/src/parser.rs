@@ -323,7 +323,7 @@ impl Parser {
                                 StmtKind::Load(s)
                             }
                         }
-                        t => return self.fail(format!("{} needs a file name in quotes, not {}", k, describe(&t))),
+                        t => return self.fail(format!("{} needs the file name in quotes, like {} \"helpers.jlb\" or {} \"res://scripts/helpers.jlb\" (found {})", k, k, k, describe(&t))),
                     }
                 }
                 "ELIF" | "ELSEIF" | "ELSE" => return self.fail(format!("{} without an IF before it", k)),

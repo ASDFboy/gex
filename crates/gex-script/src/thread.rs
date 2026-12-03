@@ -3,7 +3,7 @@
 //! tree (for the inspector) and log lines.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
@@ -35,7 +35,7 @@ pub enum NetStart {
 pub enum FromGame {
     /// `tree` (a copy for the editor's inspector) comes about ten times a second.
     /// `blueprint`: the blueprint the game is in (it changes with CHANGE_BLUEPRINT), with `tree`.
-    Frame { list: RenderList, tree: Option<BlueprintTree>, blueprint: Option<String>, logs: Vec<LogLine>, stats: crate::world::FrameStats },
+    Frame { list: Box<RenderList>, tree: Option<BlueprintTree>, blueprint: Option<String>, logs: Vec<LogLine>, stats: crate::world::FrameStats },
     /// A breakpoint (or a step) stopped the game; it waits for `resume` / `step`.
     Paused(Paused),
     Stopped { logs: Vec<LogLine> },
@@ -153,18 +153,13 @@ impl GameHandle {
     /// The newest message, if one arrived.
     pub fn poll(&mut self) -> Vec<FromGame> {
         let mut out = Vec::new();
-        loop {
-            match self.rx.try_recv() {
-                Ok(m) => {
-                    match &m {
-                        FromGame::Frame { .. } => self.waiting = false,
-                        FromGame::Paused(p) => self.paused = Some(p.clone()),
-                        FromGame::Stopped { .. } => self.paused = None,
-                    }
-                    out.push(m);
-                }
-                Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
+        while let Ok(m) = self.rx.try_recv() {
+            match &m {
+                FromGame::Frame { .. } => self.waiting = false,
+                FromGame::Paused(p) => self.paused = Some(p.clone()),
+                FromGame::Stopped { .. } => self.paused = None,
             }
+            out.push(m);
         }
         out
     }
@@ -202,7 +197,7 @@ fn pause_hook(bp: Arc<Breakpoints>, tx: Sender<FromGame>, debug: Arc<std::sync::
                 outside: p.outside,
                 watches: p.watches,
             }));
-            match debug.lock().unwrap().recv() {
+            match debug.lock().unwrap_or_else(std::sync::PoisonError::into_inner).recv() {
                 Ok(Debug::Continue) => true,
                 Ok(Debug::Step) => {
                     b2.set_step(true);
@@ -316,7 +311,7 @@ impl Runner {
                             n
                         })
                     };
-                    match project.read_text(&res).map_err(|e| e).and_then(|t| blueprint::load(&t, &|p: &str| project.read_text(p)).map_err(|e| e.0)) {
+                    match project.read_text(&res).and_then(|t| blueprint::load(&t, &|p: &str| project.read_text(p)).map_err(|e| e.0)) {
                         Ok(t) => {
                             let mut next = Game::new(project.clone(), t, Some(cancel.clone()));
                             next.carry_over(game);
@@ -338,7 +333,7 @@ impl Runner {
                             // The fade comes back in from its color.
                             st.fade = fade.map(|f| crate::world::Fade { to_blueprint: None, time: 0.0, ..f });
                         }
-                        Err(e) => logs.push(LogLine { kind: LogKind::Error, text: format!("CHANGE_BLUEPRINT {}: {}", res, e), file: None, line: 0 }),
+                        Err(e) => logs.push(LogLine { kind: LogKind::Error, text: format!("CHANGE_BLUEPRINT {}: {}", res, e), file: None, line: 0, details: String::new() }),
                     }
                     game.st.borrow_mut().logs.extend(logs);
                 }
@@ -357,7 +352,7 @@ impl Runner {
                 let tree = (!standalone && self.frames % 6 == 1).then(|| game.tree().clone());
                 let blueprint = tree.as_ref().map(|_| game.st.borrow().blueprint.clone());
                 let logs = game.take_logs();
-                if tx.send(FromGame::Frame { list, tree, blueprint, logs, stats }).is_err() || quit {
+                if tx.send(FromGame::Frame { list: Box::new(list), tree, blueprint, logs, stats }).is_err() || quit {
                     self.done = true;
                 }
             }

@@ -113,7 +113,7 @@ pub fn table_ui(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug,
                 entries.remove(i);
                 changed = true;
             }
-            let r = ui.menu_button("+ Entry", |ui| type_menu(ui));
+            let r = ui.menu_button("+ Entry", type_menu);
             if let Some(Some(nv)) = r.inner {
                 entries.push((String::new(), nv));
                 changed = true;
@@ -179,6 +179,8 @@ pub fn data_page(ui: &mut egui::Ui, st: &mut crate::state::EditorState) {
         data.remove(i);
         changed = true;
     }
+    let steps_id = egui::Id::new(("project config steps", st.project.dir.clone()));
+    let mut undo = false;
     if editing {
         let mem = egui::Id::new("new data name");
         let mut name: String = ui.data(|d| d.get_temp(mem)).unwrap_or_default();
@@ -193,6 +195,8 @@ pub fn data_page(ui: &mut egui::Ui, st: &mut crate::state::EditorState) {
                 name.clear();
                 changed = true;
             }
+            let can = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<String>| s.can_undo());
+            undo = ui.add_enabled(can, egui::Button::new("⟲ Undo")).tip("Puts back the last change (the data is kept as you change it)").clicked();
         });
         ui.data_mut(|d| d.insert_temp(mem, name));
     }
@@ -201,6 +205,16 @@ pub fn data_page(ui: &mut egui::Ui, st: &mut crate::state::EditorState) {
     if changed {
         st.project.config.data = data;
         ui.data_mut(|d| d.insert_temp(pending, true));
+    }
+    if undo {
+        if let Some(cfg) = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<String>| s.undo()).and_then(|t| ron::from_str(&t).ok()) {
+            st.project.config = cfg;
+            ui.data_mut(|d| d.insert_temp(pending, true));
+        }
+    } else {
+        let text = ron::to_string(&st.project.config).unwrap_or_default();
+        let now = ui.input(|i| i.time);
+        crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<String>| s.track(&text, now));
     }
     if ui.data(|d| d.get_temp::<bool>(pending)).unwrap_or(false) && !ui.input(|i| i.pointer.any_down()) {
         match st.project.save() {

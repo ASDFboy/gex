@@ -1,6 +1,8 @@
 # Builds GEX and publishes a GitHub release with:
 # - GEX.zip, gex-windows.exe, gex-linux, gex-macos: GEX itself (the last three are what GEX
-#   downloads when it updates itself, and the players Export puts desktop games in);
+#   downloads when it updates itself);
+# - gex-game-windows.exe, gex-game-linux, gex-game-macos: a game's own program (the player
+#   alone), what Export puts desktop games in;
 # - gex-web.zip, gex-android.zip, gex-ios.zip: the players for web pages, Android and iOS, which
 #   Export downloads the first time they're needed;
 # - SHA256SUMS, which GEX checks every download against.
@@ -46,16 +48,25 @@ jobs:
       - name: Test
         run: cargo test --release --workspace
       - name: Build for Windows
-        run: cargo build --release --target x86_64-pc-windows-gnu -p gex-editor
+        run: |
+          cargo build --release --target x86_64-pc-windows-gnu -p gex-editor
+          cargo build --profile game --target x86_64-pc-windows-gnu -p gex-game
       - name: Build for Linux
-        run: cargo build --release -p gex-editor
+        run: |
+          cargo build --release -p gex-editor
+          cargo build --profile game -p gex-game
       - name: Package
         run: |
           mkdir dist
           cp target/x86_64-pc-windows-gnu/release/gex.exe GEX.exe
-          zip -9 dist/GEX.zip GEX.exe
+          cp target/x86_64-pc-windows-gnu/game/gex-game.exe gex-game.exe
+          # gex-game.exe next to GEX.exe: what its exported games run.
+          zip -9 dist/GEX.zip GEX.exe gex-game.exe
           cp GEX.exe dist/gex-windows.exe
+          cp gex-game.exe dist/gex-game-windows.exe
           cp target/release/gex dist/gex-linux
+          cp target/game/gex-game dist/gex-game-linux
+          ls -l dist
       - uses: actions/upload-artifact@v4
         with:
           name: player-desktop
@@ -83,7 +94,7 @@ jobs:
           cd dist
           ls -l
           # GEX checks what it downloads against this list.
-          sha256sum GEX.zip gex-windows.exe gex-linux gex-macos gex-web.zip gex-android.zip gex-ios.zip > SHA256SUMS
+          sha256sum GEX.zip gex-windows.exe gex-linux gex-macos gex-game-windows.exe gex-game-linux gex-game-macos gex-web.zip gex-android.zip gex-ios.zip > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.version }}

@@ -1,6 +1,6 @@
 //! A Windows installer for a game: `Name Setup.exe`, the game's own program (the GEX player
 //! with the game's icon) carrying the game zipped on its end. Run, it sees what it carries and
-//! installs instead of playing (see the editor's install.rs): for this user only, so no
+//! installs instead of playing (see gex-player's install.rs): for this user only, so no
 //! administrator is asked for, into `%LOCALAPPDATA%\Programs\<Name>`, with a Start menu
 //! shortcut and an entry in Settings → Apps to uninstall it.
 //!
@@ -8,21 +8,7 @@
 
 use std::path::Path;
 
-pub const MAGIC: &[u8; 8] = b"GEXSETUP";
-
-/// What the installer shows and registers, kept in the zip as setup.json.
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
-pub struct SetupInfo {
-    pub name: String,
-    /// For the uninstall entry (gex.game.<name>).
-    pub id: String,
-    pub version: String,
-    /// The program's file name in the install folder ("Name.exe").
-    pub exe: String,
-    /// The project's installer settings (older installers have none: the defaults).
-    #[serde(default)]
-    pub options: gex_core::project::InstallerOptions,
-}
+pub use gex_player::setup::*;
 
 /// Makes the installer. `program`: the game's program (the player with its icon); `game`: the
 /// game folder that goes next to it.
@@ -58,104 +44,6 @@ pub fn setup(program: &[u8], game: &Path, info: &SetupInfo, icon: &[u8], out: &P
     r
 }
 
-/// An installer's parts: the program's length (what's before the zip) and the zip's place and
-/// length in the file. None for a program that isn't an installer.
-pub fn find_setup(file: &Path) -> Option<(u64, u64, u64)> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(file).ok()?;
-    let total = f.metadata().ok()?.len();
-    if total < 16 {
-        return None;
-    }
-    f.seek(SeekFrom::End(-16)).ok()?;
-    let mut tail = [0u8; 16];
-    f.read_exact(&mut tail).ok()?;
-    if &tail[8..] != MAGIC {
-        return None;
-    }
-    let zip_len = u64::from_le_bytes(tail[..8].try_into().unwrap());
-    let program = total.checked_sub(16 + zip_len)?;
-    Some((program, program, zip_len))
-}
-
-/// The installer's zip (setup.json and game/...).
-pub fn open_setup(file: &Path) -> Result<(SetupInfo, zip::ZipArchive<Slice>), String> {
-    let (_, at, len) = find_setup(file).ok_or("this program isn't an installer")?;
-    let f = std::fs::File::open(file).map_err(|e| e.to_string())?;
-    let mut z = zip::ZipArchive::new(Slice { f, start: at, len, pos: 0 }).map_err(|e| e.to_string())?;
-    let info: SetupInfo = {
-        let mut s = String::new();
-        std::io::Read::read_to_string(&mut z.by_name("setup.json").map_err(|e| e.to_string())?, &mut s).map_err(|e| e.to_string())?;
-        serde_json::from_str(&s).map_err(|e| e.to_string())?
-    };
-    Ok((info, z))
-}
-
-/// The game's icon (a PNG) kept in an installer.
-pub fn setup_icon(z: &mut zip::ZipArchive<Slice>) -> Option<Vec<u8>> {
-    let mut b = Vec::new();
-    std::io::Read::read_to_end(&mut z.by_name("icon.png").ok()?, &mut b).ok()?;
-    Some(b)
-}
-
-/// Part of a file, read as a file of its own.
-pub struct Slice {
-    f: std::fs::File,
-    start: u64,
-    len: u64,
-    pos: u64,
-}
-
-impl std::io::Read for Slice {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        use std::io::Seek;
-        let left = self.len.saturating_sub(self.pos) as usize;
-        let n = buf.len().min(left);
-        if n == 0 {
-            return Ok(0);
-        }
-        self.f.seek(std::io::SeekFrom::Start(self.start + self.pos))?;
-        let got = self.f.read(&mut buf[..n])?;
-        self.pos += got as u64;
-        Ok(got)
-    }
-}
-
-impl std::io::Seek for Slice {
-    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
-        let p = match to {
-            std::io::SeekFrom::Start(p) => p as i64,
-            std::io::SeekFrom::End(d) => self.len as i64 + d,
-            std::io::SeekFrom::Current(d) => self.pos as i64 + d,
-        };
-        if p < 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "before the start"));
-        }
-        self.pos = p as u64;
-        Ok(self.pos)
-    }
-}
-
-/// Unpacks the installer's game into `dir` (its `game` folder), reporting progress (0..1).
-pub fn unpack_game(z: &mut zip::ZipArchive<Slice>, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), String> {
-    let n = z.len();
-    for i in 0..n {
-        let mut f = z.by_index(i).map_err(|e| e.to_string())?;
-        let Some(rel) = f.enclosed_name() else { continue };
-        if !rel.starts_with("game") || f.is_dir() {
-            continue;
-        }
-        let out = dir.join(rel);
-        if let Some(p) = out.parent() {
-            std::fs::create_dir_all(p).map_err(|e| format!("{}: {}", p.display(), e))?;
-        }
-        let mut o = std::fs::File::create(&out).map_err(|e| format!("{}: {}", out.display(), e))?;
-        std::io::copy(&mut f, &mut o).map_err(|e| format!("{}: {}", out.display(), e))?;
-        progress((i + 1) as f32 / n.max(1) as f32);
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -177,6 +65,64 @@ mod tests {
         super::unpack_game(&mut z, &inst, &mut |_| {}).unwrap();
         assert_eq!(std::fs::read_to_string(inst.join("game/sub/a.txt")).unwrap(), "aaa");
         assert!(super::find_setup(&dir.join("game/sub/a.txt")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn installs_and_uninstalls() {
+        let dir = std::env::temp_dir().join(format!("gex-install-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("game")).unwrap();
+        std::fs::write(dir.join("game/project.jproj"), "p").unwrap();
+        let info = super::SetupInfo { name: "Dash".into(), id: "gex.game.dash".into(), version: "1.0.1".into(), exe: "Dash.exe".into(), options: Default::default() };
+        let setup = dir.join("Dash Setup.exe");
+        super::setup(b"MZthe program", &dir.join("game"), &info, b"png", &setup).unwrap();
+        let to = dir.join("Programs/Dash");
+        let exe = gex_player::install::install(&setup, &to, false, &mut |_| {}).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"MZthe program");
+        assert!(to.join("game/project.jproj").is_file() && to.join(gex_player::install::INSTALLED).is_file());
+        // Installing again (an update) works over it.
+        gex_player::install::install(&setup, &to, false, &mut |_| {}).unwrap();
+        gex_player::install::uninstall(&to).unwrap();
+        // (On Windows the folder goes a moment later, once nothing in it is running.)
+        for _ in 0..100 {
+            if !to.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(!to.exists());
+        // Into a folder that has other things in it (Documents, say): the game gets a folder of
+        // its own there, and uninstalling takes only that.
+        let docs = dir.join("Documents");
+        std::fs::create_dir_all(docs.join("game")).unwrap();
+        std::fs::write(docs.join("letter.txt"), "mine").unwrap();
+        std::fs::write(docs.join("game/save.txt"), "mine too").unwrap();
+        let exe = gex_player::install::install(&setup, &docs, false, &mut |_| {}).unwrap();
+        assert_eq!(exe, docs.join("Dash/Dash.exe"));
+        assert_eq!(std::fs::read_to_string(docs.join("game/save.txt")).unwrap(), "mine too");
+        gex_player::install::uninstall(&docs.join("Dash")).unwrap();
+        for _ in 0..100 {
+            if !docs.join("Dash").exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(!docs.join("Dash").exists());
+        assert!(docs.join("letter.txt").is_file() && docs.join("game/save.txt").is_file());
+        // A file of the player's own put in the game's folder stays (and so does the folder).
+        let to = dir.join("Programs/Dash2");
+        gex_player::install::install(&setup, &to, false, &mut |_| {}).unwrap();
+        std::fs::write(to.join("notes.txt"), "keep").unwrap();
+        gex_player::install::uninstall(&to).unwrap();
+        for _ in 0..100 {
+            if !to.join("Dash.exe").exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(to.join("notes.txt").is_file() && !to.join("game").exists() && !to.join("Dash.exe").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

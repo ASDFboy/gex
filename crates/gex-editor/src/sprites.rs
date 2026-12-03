@@ -119,7 +119,7 @@ pub fn panel(ui: &mut egui::Ui, st: &mut EditorState) {
         // Left: the sheet. Click a frame to add it to the animation being made (or, with none,
         // to show it); right-click to take it out.
         let ui = &mut c[0];
-        let fit = (ui.available_width() / size.x).min(260.0 / size.y).min(6.0).max(0.1);
+        let fit = (ui.available_width() / size.x).min(260.0 / size.y).clamp(0.1, 6.0);
         let scale = if fit >= 1.0 { fit.floor() } else { fit };
         let (rect, resp) = ui.allocate_exact_size(size * scale, Sense::click());
         let p = ui.painter_at(rect.expand(1.0));

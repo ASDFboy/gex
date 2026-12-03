@@ -8,6 +8,16 @@ pub mod play;
 pub mod text;
 pub mod ui_layer;
 
+// A game's own program on desktops: startup, the window, Windows installers.
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+pub mod desktop;
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+pub mod install;
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+pub mod setup;
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+pub mod startup;
+
 /// How GEX sets up the graphics card (every player and the editor): compressed textures (BC7)
 /// where the card has them, and no more of anything than the card can give (some phones and the
 /// iOS simulator fall short of wgpu's usual minimums, which would stop the game from starting).

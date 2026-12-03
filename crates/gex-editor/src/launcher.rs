@@ -92,7 +92,7 @@ fn load() -> Vec<Entry> {
         .collect();
     // Last worked on first (the date shown beside each), so the list reads in order; projects
     // with no date keep their place after the rest.
-    v.sort_by(|a, b| b.used.cmp(&a.used));
+    v.sort_by_key(|e| std::cmp::Reverse(e.used));
     v
 }
 

@@ -2,6 +2,20 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.8:
+- Origin fixed: it moves everything in the object, children and collision shape too, by that much (-45, -45 is 45 left and up), and the object turns and scales around its position, where the move, turn and scale handles and script wires stay. Give a 90 px character -45, -45 and it turns around its middle. (Origins set in 0.8.6 or 0.8.7 move the other way now: flip their signs.)
+- Exported desktop games are much smaller: they run gex-game, the player alone, instead of the whole of GEX (downloaded once per version, like the other players; without the internet GEX still exports with itself as before).
+- Script errors read plainly: the file and line, the line of code, and a hint for the usual mistakes (comparing numbers in IF, a misspelled name with "Did you mean…?", how many inputs a command takes). The call chain and variables fold away under "details".
+- Script errors show for a few seconds in the corner of built and exported games (Project settings → General: Show script errors in the game), so a player can tell why something stopped.
+- A crashed game names itself and keeps its log (log.txt) in its own save folder, not GEX's.
+- IMPORT and LOAD take res:// paths: IMPORT "res://scripts/helpers.jlb" works from any folder.
+- Project settings, Data, Editor and Appearance settings are kept as you change them, each with Undo (Project settings also has Undo all).
+- Every built-in property has a tooltip.
+- The Timeline, Profiler and Sprite windows only float over blueprint tabs; over a script they step aside and come back with the blueprint.
+- The editor no longer redraws while nothing happens: changed files are noticed without it, and particles play in the view at up to 30 frames a second while GEX is in front (the view tools' Particles switch holds them still).
+- The 2D/3D switch is a clear two-button switch; folders show open when open; no gap under empty custom properties; Tutorial 1 matches today's Assets panel; keyword examples in the docs show properly.
+- Sturdier: a crash on one thread no longer takes down others that share data with it.
+
 New in 0.8.7:
 - Aseprite files (.aseprite, .ase) work everywhere a picture does: give one to a Sprite2D (or anything that takes a picture) and it shows its frames as a sprite sheet, with its tags as animations to play with ANIMATE, nothing to set up. A .sprite settings file beside it can still set its origin, mask and speed.
 - The Sprite editor saves Aseprite files as Aseprite files, keeping layers (opacity and blend modes), frames and their times, tags and palette: edit in GEX and Aseprite back and forth. Nothing extra is written beside them.

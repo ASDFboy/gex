@@ -27,6 +27,7 @@ impl Interp {
     /// folder IMPORT and LOAD start from when no file is running.
     pub fn embedded(dir: PathBuf) -> Interp {
         let mut it = Interp::new();
+        it.res_root = Some(dir.clone());
         it.start_session(dir);
         it
     }
