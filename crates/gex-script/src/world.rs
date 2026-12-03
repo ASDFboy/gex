@@ -413,7 +413,14 @@ impl Game {
             preload: Vec::new(),
             props_gen: 0,
         }));
+        // The project's data (Assets → Data): GLOBAL variables from the start.
+        let data = project.config.data.clone();
         let mut it = Interp::embedded(project.dir.clone());
+        for (k, v) in &data {
+            if jlb::value::is_ident(k) {
+                it.shared.insert(std::rc::Rc::from(k.as_str()), jlb::value::new_slot(crate::convert::to_value(v)));
+            }
+        }
         it.set_output(Box::new(LogWriter(st.clone(), Vec::new())));
         it.host = Some(Box::new(EngineHost { st: st.clone() }));
         it.cancel = cancel;

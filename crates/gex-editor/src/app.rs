@@ -494,11 +494,11 @@ impl EditorApp {
                     ui.close();
                 }
                 if ui.button("Project settings…").tip("The game's name, window, start blueprint, input actions, graphics and physics.").clicked() {
-                    { st.show_settings = true; crate::docks::focus(crate::docks::Pane::ProjectSettings); }
+                    { st.show_settings = true; crate::docks::to_main(crate::docks::Pane::ProjectSettings); }
                     ui.close();
                 }
                 if ui.button("GEX settings…").tip("For every project on this computer: your GitHub sign-in, updates, and the editor").clicked() {
-                    { self.gex_settings = Some(0); crate::docks::focus(crate::docks::Pane::GexSettings); }
+                    { self.gex_settings = Some(0); crate::docks::to_main(crate::docks::Pane::GexSettings); }
                     ui.close();
                 }
                 ui.separator();
@@ -562,6 +562,11 @@ impl EditorApp {
                     st.select_all();
                     ui.close();
                 }
+                ui.separator();
+                if ui.button("Pick a color").tip("Click anything in GEX to copy its color's hex code (#rrggbb). Esc cancels.").clicked() {
+                    crate::color_pick::toggle();
+                    ui.close();
+                }
             });
             crate::docs::menu(ui, "View", |ui| { crate::theme::fade_in(ui);
                 ui.checkbox(&mut self.ws.show_assets, "Assets").tip("Shows or hides the Assets panel.");
@@ -588,6 +593,18 @@ impl EditorApp {
                     ui.close();
                 }
             });
+            // The color picker: click anything in GEX to copy its color.
+            {
+                let (rect, r) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
+                let on = crate::color_pick::active();
+                if on || r.hovered() {
+                    ui.painter().rect_filled(rect, 3.0, if on { theme::accent().gamma_multiply(0.5) } else { theme::gray_light() });
+                }
+                crate::icons::paint(ui, st, &crate::icons::Icon::Silk("color_wheel".into()), rect.shrink(3.0));
+                if r.tip("Color picker: click anything in GEX to copy its color's hex code (#rrggbb)").clicked() {
+                    crate::color_pick::toggle();
+                }
+            }
             let layout = crate::themes::current().layout.clone();
             if !layout.play_right {
                 // Play controls in the middle.
@@ -1500,6 +1517,11 @@ impl eframe::App for EditorApp {
         let ctx = ui.ctx().clone();
         theme::backdrop(&ctx);
         theme::window_resize(&ctx);
+        if let Some(hex) = crate::color_pick::show(&ctx) {
+            if let Some(st) = &mut self.st {
+                st.status = format!("copied {}", hex);
+            }
+        }
         self.update_bar(ui);
         self.collab(&ctx);
         self.github(&ctx);

@@ -709,6 +709,9 @@ struct Prepared {
 
 impl ScrollArea {
     fn begin(self, ui: &mut Ui) -> Prepared {
+        // GEX: while something is being measured (a sizing pass), a scroll area is as big as
+        // what's in it, so a new window can be made the size of its content.
+        let sizing = ui.is_sizing_pass();
         let Self {
             direction_enabled,
             auto_shrink,
@@ -727,6 +730,7 @@ impl ScrollArea {
             stick_to_end,
             animated,
         } = self;
+        let auto_shrink = if sizing { Vec2b::TRUE } else { auto_shrink };
 
         let ctx = ui.ctx().clone();
 

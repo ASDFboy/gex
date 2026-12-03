@@ -165,6 +165,19 @@ impl Layout {
     }
 }
 
+/// Scripts and sheets asked for as tabs at the top (st.open_in_tab): their tabs open and show,
+/// out of any window they were in.
+fn take_tab_requests(l: &mut Layout, st: &mut EditorState) {
+    for r in std::mem::take(&mut st.tab_requests) {
+        for list in l.scripts.values_mut() {
+            list.retain(|x| *x != r);
+        }
+        l.script_group.remove(&r);
+        st.open_requests.retain(|x| *x != r);
+        l.open_blueprint_tab(&format!("{}{}", SCRIPT_TAB, r));
+    }
+}
+
 /// The blueprint being edited changed from elsewhere (Assets, a shortcut): its tab shows.
 fn follow_blueprint(l: &mut Layout, st: &EditorState) {
     if st.blueprint_res != l.last_blueprint {
@@ -251,8 +264,16 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
             let r = ui.available_rect_before_wrap();
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("ws assets inner"));
             inner.set_clip_rect(r.intersect(ui.clip_rect()));
-            theme::title(&mut inner, "Assets");
-            panels::assets(&mut inner, st);
+            // Two pages: the project's files, and its Data (GLOBAL variables).
+            let id = egui::Id::new("assets page");
+            let mut page: usize = inner.data(|d| d.get_temp(id).unwrap_or(0));
+            theme::tab_row(&mut inner, &["Assets", "Data"], &mut page);
+            inner.data_mut(|d| d.insert_temp(id, page));
+            if page == 1 {
+                crate::values::data_page(&mut inner, st);
+            } else {
+                panels::assets(&mut inner, st);
+            }
             ui.allocate_rect(r, Sense::hover());
         };
         use crate::themes::Place;
@@ -310,6 +331,7 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
                 l.open_blueprint_tab(COMMANDS_TAB);
             }
         }
+        take_tab_requests(l, st);
         // Scripts asked for open in the tab that's showing (from the Commands tab: in the
         // blueprint being edited, which comes back).
         let mut tab = l.tabs.get(l.active).cloned().unwrap_or_default();
@@ -366,6 +388,7 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
             Some(res) => blueprint_tab(ui, l, st, &res, rs, viewport_tex),
             None => nothing_open(ui, st),
         };
+        crate::docks::set_bounds(view);
         if st.playing.is_none() && !is_special_tab(&tab) {
             script_windows(ui, l, st, &tab, view);
         }
@@ -384,6 +407,7 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
 
 /// The tabs (one per open blueprint), drawn in the top bar. Drag one sideways to move it.
 pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
+    take_tab_requests(l, st);
     // Windows dropped on these tabs (docks.rs) become tabs here.
     for p in crate::docks::take_to_main() {
         if p == crate::docks::Pane::Commands {
@@ -625,10 +649,26 @@ fn blueprint_tab(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, res: &
             theme::tab_row(ui, &["Properties", "Events"], &mut page);
             ui.data_mut(|d| d.insert_temp(id, page));
             let ev = page == 1;
+            // Each object's properties keep their own scroll (kept with the project).
+            let key = (!ev && st.playing.is_none()).then(|| st.selected.filter(|i| st.tree.contains(*i)).map(|i| panels::inspector_key(st, i))).flatten();
             if ev {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| panels::events(ui, st));
             } else {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| panels::inspector(ui, st));
+                let mut sa = egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("inspector scroll", key.clone()));
+                if let Some(k) = &key {
+                    let dir = st.project.dir.clone();
+                    if let Some(y) = st.inspector_mem.for_project(&dir).scroll_to_restore(k) {
+                        sa = sa.vertical_scroll_offset(y);
+                    }
+                }
+                let out = sa.show(ui, |ui| panels::inspector(ui, st));
+                if let Some(k) = &key {
+                    let now = ui.input(|i| i.time);
+                    st.inspector_mem.set_scroll(k, out.state.offset.y, now);
+                }
+            }
+            if key.is_none() {
+                st.inspector_mem.none_shown();
             }
         });
         theme::title(ui, "Blueprint");

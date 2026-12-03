@@ -2,6 +2,20 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.5:
+- Color picker: the color-wheel button at the top (or Edit → Pick a color), then click anything in GEX: its color's hex code (#rrggbb) is copied, and the picker turns itself off. Esc or a right click cancels.
+- Assets panel:
+  - Two tabs, Assets and Data. Data holds the project's GLOBAL variables, of any type (tables too, tables inside tables): every script has them from the start as GLOBAL.name.
+  - + Asset (a menu like + Object: 2D, 3D and UI Blueprint, JLB Script, neoScript, Sprite, Sfx, Import asset…) and + Folder. Import files… stays at the bottom.
+  - New assets and double-clicked ones open as tabs at the top (right-click → Open as a window for a floating one).
+- Properties panel:
+  - Custom properties come first, with one + Property button: Number, Text, Switch, Color, Vector 2, Vector 3, Asset or Table (named and numbered entries, tables inside).
+  - Every section starts open, and each object (and each instance) remembers which ones you folded and where you scrolled, across tabs, projects and restarts.
+- Blueprint panel: right-click → Add child shows the same menu as + Object (with Terrain).
+- Events panel: right-click a script → Open in new tab.
+- File → Project settings and GEX settings open as tabs at the top.
+- New windows open the size of what's in them (as far as the blueprint area allows), inside the blueprint area.
+
 New in 0.8.4:
 - Materials (every part optional: nothing looks different until you set it):
   - Roughness maps (per-pixel gloss), metal (a number and/or a map, with highlights and reflections tinted by the surface), sky reflections (amount and blur, stronger at glancing angles), ambient-occlusion maps, and height maps for parallax depth (scale and invert). They're in each Mesh3D's Material settings.

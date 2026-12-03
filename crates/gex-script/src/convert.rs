@@ -47,7 +47,25 @@ pub fn to_value(v: &Variant) -> Value {
         Variant::Vec2(p) => named_table(vec![("x", decimal_num(p[0])), ("y", decimal_num(p[1]))]),
         Variant::Vec3(p) => named_table(vec![("x", decimal_num(p[0])), ("y", decimal_num(p[1])), ("z", decimal_num(p[2]))]),
         Variant::List(l) => list_table(l.iter().map(to_value).collect()),
+        Variant::Table(entries) => {
+            let mut t = jlb::value::Table::from_values(entries.iter().filter(|(k, _)| k.is_empty()).map(|(_, v)| to_value(v)).collect());
+            for (k, v) in entries.iter().filter(|(k, _)| !k.is_empty()) {
+                t.named.insert(std::rc::Rc::from(k.as_str()), jlb::value::new_slot(to_value(v)));
+            }
+            Value::new_table(t)
+        }
     }
+}
+
+/// A .jlb table's entries: numbered ones (with no name) first, then named ones.
+fn table_entries(t: &jlb::value::Table) -> Vec<(String, Variant)> {
+    let mut out: Vec<(String, Variant)> = t.items.iter().filter_map(|s| to_variant(&s.borrow(), None)).map(|v| (String::new(), v)).collect();
+    for (k, s) in t.named.iter() {
+        if let Some(v) = to_variant(&s.borrow(), None) {
+            out.push((k.to_string(), v));
+        }
+    }
+    out
 }
 
 fn field(v: &Value, k: &str, default: f64) -> f64 {
@@ -85,11 +103,13 @@ pub fn to_variant(v: &Value, like: Option<&Variant>) -> Option<Variant> {
         }
         (Value::Table(..), Some(Variant::Vec2(p))) => Variant::Vec2([field(v, "x", p[0]), field(v, "y", p[1])]),
         (Value::Table(..), Some(Variant::Vec3(p))) => Variant::Vec3([field(v, "x", p[0]), field(v, "y", p[1]), field(v, "z", p[2])]),
+        // A table that was one (a Data value, a table property) stays one.
+        (Value::Table(rc, _), Some(Variant::Table(_))) => Variant::Table(table_entries(rc)),
         (Value::Table(rc, _), _) => {
             if rc.named.len() == 0 {
                 Variant::List(rc.items.iter().filter_map(|s| to_variant(&s.borrow(), None)).collect())
             } else {
-                return None;
+                Variant::Table(table_entries(rc))
             }
         }
         _ => return None,

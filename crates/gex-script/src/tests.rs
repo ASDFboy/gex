@@ -1777,3 +1777,28 @@ fn colliders_touch_solid_things_at_once() {
     assert!(logs.iter().any(|l| l == "after [walls ]"), "{:?}", logs);
     assert!(logs.iter().any(|l| l == "started walls"), "{:?}", logs);
 }
+
+/// The project's data (Assets → Data) are GLOBAL variables from the start, tables too, and
+/// a named table set on a property stays a table.
+#[test]
+fn project_data_are_globals_from_the_start() {
+    let blueprint = r#"(root: (name: "R", kind: Some(Object2D), scripts: ["res://s.jlb"]))"#;
+    let script = "DEF on_create() {\n    self.seen = GLOBAL.score + 1\n    self.name_of = GLOBAL.hero.name\n    self.second = GLOBAL.hero[2]\n    GLOBAL.score += 5\n    self.again = GLOBAL.score\n    self.copy = GLOBAL.hero\n}\n";
+    let mut p = project("data", &[("main.jblueprint", blueprint), ("s.jlb", script)]);
+    p.config.data = vec![
+        ("score".into(), Variant::Num(10.0)),
+        ("hero".into(), Variant::Table(vec![(String::new(), Variant::Num(7.0)), (String::new(), Variant::Num(8.0)), ("name".into(), Variant::Text("Ann".into()))])),
+    ];
+    let text = p.read_text("res://main.jblueprint").unwrap();
+    let tree = gex_core::blueprint::load(&text, &|q: &str| p.read_text(q)).unwrap();
+    let mut g = Game::new(p, tree, None);
+    g.frame(0.016, HashSet::new(), [0.0; 2], HashSet::new());
+    let t = g.tree();
+    let r = t.root.unwrap();
+    let props = &t.objects[r].props;
+    assert_eq!(props.get("seen"), Some(&Variant::Num(11.0)));
+    assert_eq!(props.get("name_of"), Some(&Variant::Text("Ann".into())));
+    assert_eq!(props.get("second"), Some(&Variant::Num(8.0)));
+    assert_eq!(props.get("again"), Some(&Variant::Num(15.0)));
+    assert!(matches!(props.get("copy"), Some(Variant::Table(e)) if e.len() == 3 && e[2].0 == "name"), "{:?}", props.get("copy"));
+}

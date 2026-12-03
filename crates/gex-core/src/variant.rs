@@ -16,6 +16,9 @@ pub enum Variant {
     /// A path to an asset: `res://...` (the project) or a mount like `hl2://...`.
     Res(String),
     List(Vec<Variant>),
+    /// A table (what .jlb calls them): entries with names, and numbered ones (an empty name),
+    /// in order. Values can be tables too.
+    Table(Vec<(String, Variant)>),
 }
 
 impl Variant {
@@ -57,6 +60,7 @@ impl Variant {
             Variant::Vec3(_) => "vec3",
             Variant::Res(_) => "resource",
             Variant::List(_) => "list",
+            Variant::Table(_) => "table",
         }
     }
 }

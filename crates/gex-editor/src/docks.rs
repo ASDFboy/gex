@@ -126,6 +126,9 @@ struct Group {
     place: Option<Pos2>,
     /// Bring it in front of the others.
     front: bool,
+    /// A window just opened is measured once (its content laid out unseen), then opens at
+    /// that size: None once that's done (or for one made by dragging a tab out).
+    fit: Option<Option<Vec2>>,
 }
 
 struct Drag {
@@ -158,6 +161,8 @@ struct Docks {
     wanted: Vec<Pane>,
     /// Closed from outside their own code (a tab's cross in another window's row, or at the top).
     closing: Vec<Pane>,
+    /// The blueprint editing area: where new windows open, at most its size.
+    bounds: Option<Rect>,
 }
 
 thread_local! {
@@ -176,7 +181,7 @@ impl Docks {
     fn new_group(&mut self, tabs: Vec<Pane>, place: Option<Pos2>) -> u64 {
         self.next += 1;
         let id = self.next;
-        self.groups.push(Group { id, tabs, active: 0, place, front: true });
+        self.groups.push(Group { id, tabs, active: 0, place, front: true, fit: None });
         id
     }
 
@@ -192,6 +197,11 @@ impl Docks {
         }
         self.groups.retain(|g| !g.tabs.is_empty());
     }
+}
+
+/// Where new windows go: the blueprint editing area (set every frame by the workspace).
+pub fn set_bounds(r: Rect) {
+    with(|d| d.bounds = Some(r));
 }
 
 /// Shows a window while `open`: in its own window, with others as tabs, or filling the area
@@ -229,18 +239,50 @@ pub fn show(ctx: &egui::Context, pane: Pane, open: &mut bool, add: impl FnOnce(&
                 let n = d.groups.len() as f32;
                 let at = pane.home(ctx.content_rect()) + Vec2::splat(24.0 * (n % 6.0));
                 d.new_group(vec![pane], Some(at));
-                d.groups.len() - 1
+                let g = d.groups.len() - 1;
+                d.groups[g].fit = Some(None);
+                g
             }
         };
+        let bounds = d.bounds.unwrap_or(ctx.content_rect());
         let g = &mut d.groups[gi];
         g.active = g.active.min(g.tabs.len() - 1);
-        (g.tabs[g.active] == pane).then(|| (g.id, g.tabs.clone(), g.active, g.place.take(), std::mem::take(&mut g.front)))
+        (g.tabs[g.active] == pane).then(|| (g.id, g.tabs.clone(), g.active, g.fit, bounds))
     });
     // Another window's tab is showing in this one: that one draws it.
-    let Some((gid, tabs, active, place, front)) = state else { return };
+    let Some((gid, tabs, active, fit, bounds)) = state else { return };
+    // Just opened: lay the content out unseen to find its size, then show it that size (as
+    // big as it needs, no bigger than the blueprint area), in the area.
+    let margin = Vec2::new(12.0, 46.0);
+    if fit == Some(None) {
+        let room = (bounds.size() - Vec2::splat(16.0)).max(Vec2::new(260.0, 120.0));
+        let width = pane.size().x.min(room.x);
+        let r = Rect::from_min_size(bounds.min, Vec2::new(width - margin.x, room.y - margin.y));
+        let mut ui = egui::Ui::new(ctx.clone(), egui::Id::new(("dock measure", gid)), egui::UiBuilder::new().layer_id(egui::LayerId::new(egui::Order::Background, egui::Id::new("dock measure"))).max_rect(r).sizing_pass().invisible());
+        add(&mut ui);
+        let size = (ui.min_rect().size() + margin).max(Vec2::new(260.0, 120.0)).min(room);
+        with(|d| {
+            if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) {
+                g.fit = Some(Some(size));
+                // Placed in the area, where it was going to go if that fits.
+                let at = g.place.unwrap_or(bounds.center() - size / 2.0);
+                let lo = bounds.min + Vec2::splat(8.0);
+                let hi = (bounds.max - size - Vec2::splat(8.0)).max(lo);
+                g.place = Some(at.clamp(lo, hi));
+            }
+        });
+        ctx.request_discard("measuring a new window");
+        ctx.request_repaint();
+        return;
+    }
+    let (place, front) = with(|d| {
+        let g = d.groups.iter_mut().find(|g| g.id == gid).unwrap();
+        (g.place.take(), std::mem::take(&mut g.front))
+    });
+    let fitted = fit.flatten();
     let win = egui::Id::new(("dock window", gid));
     let frame = egui::Frame::window(&ctx.global_style()).fill(crate::themes::palette().window.c()).stroke(Stroke::new(theme::edge_width(), theme::gray())).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 6 }).corner_radius(0.0);
-    let mut w = egui::Window::new(pane.title()).id(win).title_bar(false).frame(frame).resizable(true).default_size(pane.size()).min_size([260.0, 120.0]).constrain(true);
+    let mut w = egui::Window::new(pane.title()).id(win).title_bar(false).frame(frame).resizable(true).default_size(fitted.map(|s| s - margin).unwrap_or(pane.size())).min_size([260.0, 120.0]).constrain(true);
     if let Some(p) = place {
         w = w.current_pos(p);
     }
@@ -317,6 +359,20 @@ pub fn focus(p: Pane) {
         if let Some(g) = d.groups.iter_mut().find(|g| g.tabs.contains(&p)) {
             g.active = g.tabs.iter().position(|x| *x == p).unwrap_or(0);
             g.front = true;
+        }
+    });
+}
+
+/// Opens a window as a tab at the top of GEX (or shows its tab there if it has one).
+pub fn to_main(p: Pane) {
+    with(|d| {
+        if d.main_tabs.contains(&p) {
+            d.wanted.push(p);
+        } else {
+            d.take(p);
+            if !d.to_main.contains(&p) {
+                d.to_main.push(p);
+            }
         }
     });
 }

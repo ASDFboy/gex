@@ -10,6 +10,48 @@ use crate::state::EditorState;
 use crate::theme;
 
 pub fn add_object_menu(ui: &mut egui::Ui, st: &mut EditorState) {
+    add_object_menu_under(ui, st, None);
+}
+
+/// What the + Object menu picked.
+#[derive(Clone, Copy)]
+pub enum ObjectPick {
+    Kind(ObjectKind),
+    /// A Mesh3D set up as ground from a heightmap.
+    Terrain,
+}
+
+/// Adds what the + Object menu picked under `parent` (None: where + Object puts things).
+pub fn add_picked(st: &mut EditorState, pick: ObjectPick, parent: Option<ObjectId>) -> ObjectId {
+    let kind = match pick {
+        ObjectPick::Kind(k) => k,
+        ObjectPick::Terrain => ObjectKind::Mesh3D,
+    };
+    let id = match parent {
+        Some(p) => st.add_child(Some(p), kind),
+        None => st.add_object(kind),
+    };
+    if let ObjectPick::Terrain = pick {
+        let n = &mut st.tree.objects[id];
+        n.name = "Terrain".into();
+        n.transform.scale = gex_core::glam::Vec3::new(50.0, 5.0, 50.0);
+        n.props.insert("mesh".into(), Variant::Text("terrain".into()));
+        n.props.insert("collision".into(), Variant::Bool(true));
+        n.props.insert("uv_scale_x".into(), Variant::Num(10.0));
+        n.props.insert("uv_scale_y".into(), Variant::Num(10.0));
+    }
+    id
+}
+
+pub fn add_object_menu_under(ui: &mut egui::Ui, st: &mut EditorState, parent: Option<ObjectId>) {
+    if let Some(p) = object_menu(ui, st) {
+        add_picked(st, p, parent);
+    }
+}
+
+/// The + Object menu: kinds of objects in columns (General, 2D, UI, 3D). Gives the one
+/// clicked.
+pub fn object_menu(ui: &mut egui::Ui, st: &EditorState) -> Option<ObjectPick> {
     let groups: [(&str, fn(ObjectKind) -> bool); 4] = [
         ("General", |k| !k.is_2d() && !k.is_3d() && !k.is_ui()),
         ("2D", |k| k.is_2d()),
@@ -24,6 +66,7 @@ pub fn add_object_menu(ui: &mut egui::Ui, st: &mut EditorState) {
         _ => "",
     };
     theme::fade_in(ui);
+    let mut out = None;
     // One column per kind of object.
     ui.horizontal_top(|ui| {
         for (i, (title, f)) in groups.iter().filter(|g| g.0 != skip).enumerate() {
@@ -34,28 +77,21 @@ pub fn add_object_menu(ui: &mut egui::Ui, st: &mut EditorState) {
                 ui.label(RichText::new(*title).color(theme::text_dim()));
                 for k in ALL_KINDS.iter().filter(|k| f(**k)) {
                     if object_button(ui, st, *k).clicked() {
-                        st.add_object(*k);
+                        out = Some(ObjectPick::Kind(*k));
                         ui.close();
                     }
                 }
                 if *title == "3D" {
-                    // A Mesh3D set up as ground from a heightmap.
                     let r = crate::icons::row(ui, st, &crate::icons::Icon::Silk(crate::icons::kind(ObjectKind::Mesh3D).into()), RichText::new("Terrain"), false);
                     if r.on_hover_text("A Mesh3D whose mesh is terrain: ground shaped by a heightmap picture (white highest). Set its heightmap and texture in the inspector; its scale is its size (y: the tallest hill).").clicked() {
-                        let id = st.add_object(ObjectKind::Mesh3D);
-                        let n = &mut st.tree.objects[id];
-                        n.name = "Terrain".into();
-                        n.transform.scale = gex_core::glam::Vec3::new(50.0, 5.0, 50.0);
-                        n.props.insert("mesh".into(), Variant::Text("terrain".into()));
-                        n.props.insert("collision".into(), Variant::Bool(true));
-                        n.props.insert("uv_scale_x".into(), Variant::Num(10.0));
-                        n.props.insert("uv_scale_y".into(), Variant::Num(10.0));
+                        out = Some(ObjectPick::Terrain);
                         ui.close();
                     }
                 }
             });
         }
     });
+    out
 }
 
 /// A menu row for a kind of object: its icon and name.
@@ -247,8 +283,8 @@ pub fn hierarchy(ui: &mut egui::Ui, st: &mut EditorState) {
                 }
             }
         }
-        Some(Action::AddChild(id, k)) if !playing => {
-            st.add_child(Some(id), k);
+        Some(Action::AddChild(id, pick)) if !playing => {
+            add_picked(st, pick, Some(id));
         }
         _ => {}
     }
@@ -270,7 +306,7 @@ enum Action {
     Delete(ObjectId),
     Duplicate(ObjectId),
     Move(ObjectId, bool),
-    AddChild(ObjectId, ObjectKind),
+    AddChild(ObjectId, ObjectPick),
     SaveBranch(ObjectId),
     MakeLocal(ObjectId),
     OpenBlueprint(String),
@@ -354,14 +390,9 @@ fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::BlueprintTre
         };
         let r = r.tip(tip);
         r.context_menu(|ui| { crate::theme::fade_in(ui);
-            crate::docs::menu(ui, "Add child", |ui| { crate::theme::fade_in(ui);
-                for k in ALL_KINDS {
-                    if object_button(ui, st, *k).clicked() {
-                        *action = Some(Action::AddChild(id, *k));
-                        ui.close();
-                    }
-                }
-            });
+            if let Some(Some(pick)) = crate::docs::menu(ui, "Add child", |ui| object_menu(ui, st)).inner {
+                *action = Some(Action::AddChild(id, pick));
+            }
             ui.separator();
             if !n.from_instance && theme::menu_item(ui, "Rename", "F2").clicked() {
                 *action = Some(Action::StartRename(id));
@@ -582,7 +613,7 @@ fn prop_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str, info: &gex_core::props
     variant_ui(ui, v, key)
 }
 
-fn variant_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str) -> bool {
+pub fn variant_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str) -> bool {
     match v {
         Variant::Null => {
             ui.label(RichText::new("NULL").color(theme::text_dim()));
@@ -637,9 +668,9 @@ fn variant_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str) -> bool {
             });
             ch
         }
-        Variant::List(l) => {
-            ui.label(format!("list of {}", l.len()));
-            false
+        Variant::List(_) | Variant::Table(_) => {
+            let salt = key.to_string();
+            ui.vertical(|ui| crate::values::table_ui(ui, salt, v, &mut |ui, v, k| variant_ui(ui, v, k))).inner
         }
     }
 }
@@ -656,6 +687,7 @@ fn show_variant(v: &Variant) -> String {
         Variant::Vec2(p) => format!("{}, {}", n(p[0]), n(p[1])),
         Variant::Vec3(p) => format!("{}, {}, {}", n(p[0]), n(p[1]), n(p[2])),
         Variant::List(l) => format!("list of {}", l.len()),
+        Variant::Table(t) => format!("table of {}", t.len()),
     }
 }
 
@@ -770,13 +802,68 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
     if kind == ObjectKind::Animator && ui.button("Edit clips in the Timeline").tip("Opens the Timeline for this Animator: clips that change properties over time.").clicked() {
         st.open_timeline = true;
     }
+    // Every section starts open; each object (and instance) remembers which ones were folded.
+    let okey = inspector_key(st, id);
+    let now = ui.input(|i| i.time);
+    let dir = st.project.dir.clone();
+    st.inspector_mem.for_project(&dir).tick(now);
+    let defaults: Vec<&str> = kind.default_props().iter().map(|p| p.0).collect();
+    // $variables its scripts declare: set here, for this instance.
+    let mut vars: Vec<String> = Vec::new();
+    for res in st.tree.objects[id].scripts.clone() {
+        for v in script_vars_of(ui, st, &res) {
+            if !vars.contains(&v) && !defaults.contains(&v.as_str()) {
+                vars.push(v);
+            }
+        }
+    }
+    let custom = egui::CollapsingHeader::new("Custom properties").id_salt(("insp", &okey, "Custom properties")).default_open(st.inspector_mem.is_open(&okey, "Custom properties")).show(ui, |ui| {
+        let keys: Vec<String> = st.tree.objects[id].props.keys().filter(|k| !defaults.contains(&k.as_str()) && k.as_str() != crate::icons::PROP && k.as_str() != COLOR_PROP && !vars.contains(k)).cloned().collect();
+        let mut remove = None;
+        egui::Grid::new("custom props").num_columns(3).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
+            for k in keys {
+                ui.label(RichText::new(&k).color(theme::c_event()));
+                let mut v = st.tree.objects[id].props[&k].clone();
+                if variant_ui(ui, &mut v, &k) {
+                    st.will_change(&format!("prop {:?} {}", id, k));
+                    st.tree.objects[id].props.insert(k.clone(), v);
+                }
+                if ui.small_button("✖").tip("remove this property").clicked() {
+                    remove = Some(k.clone());
+                }
+                ui.end_row();
+            }
+        });
+        if let Some(k) = remove {
+            st.will_change("remove prop");
+            st.tree.objects[id].props.remove(&k);
+        }
+        // Custom properties: what scripts see as self.<name>.
+        let mem_id = egui::Id::new("new prop name");
+        let mut name: String = ui.data_mut(|d| d.get_temp(mem_id).unwrap_or_default());
+        ui.horizontal_wrapped(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut name).hint_text("new_property").desired_width(120.0)).tip("Its name (scripts: self.<name>). Left empty, it gets one you can see in the list");
+            let taken = |n: &str| st.tree.objects[id].props.contains_key(n) || defaults.contains(&n);
+            let ok = name.is_empty() || (jlb::value::is_ident(&name) && !taken(&name));
+            let r = ui.add_enabled_ui(ok, |ui| ui.menu_button("+ Property", |ui| crate::values::type_menu(ui))).inner;
+            r.response.clone().tip(if ok { "Adds a property of the type you pick: Number, Text, Switch, Color, Vector 2, Vector 3, Asset or Table" } else { "That name is taken (or isn't a name scripts can use)" });
+            if let Some(Some(v)) = r.inner {
+                let n = if name.is_empty() { crate::values::free_name("property", |n| taken(n)) } else { name.clone() };
+                st.will_change("add prop");
+                st.tree.objects[id].props.insert(n, v);
+                name.clear();
+            }
+        });
+        ui.data_mut(|d| d.insert_temp(mem_id, name));
+    });
+    remember(st, &okey, "Custom properties", custom.openness, now);
+    crate::docs::mark(ui, custom.header_response.rect.union(custom.body_response.map_or(custom.header_response.rect, |b| b.rect)), "ui:custom_props");
     // An instance is always placed by its own transform, whatever its blueprint's root is.
     if (kind != ObjectKind::Object && kind != ObjectKind::Animator) || st.tree.objects[id].instance_of.is_some() {
-        let h = egui::CollapsingHeader::new("Transform").default_open(true).show(ui, |ui| transform_ui(ui, st, id));
+        let h = egui::CollapsingHeader::new("Transform").id_salt(("insp", &okey, "Transform")).default_open(st.inspector_mem.is_open(&okey, "Transform")).show(ui, |ui| transform_ui(ui, st, id));
+        remember(st, &okey, "Transform", h.openness, now);
         crate::docs::mark(ui, h.header_response.rect.union(h.body_response.map_or(h.header_response.rect, |b| b.rect)), "ui:transform");
     }
-    // Built-in properties in their sections (Main open, the rest folded), then custom ones.
-    let defaults: Vec<&str> = kind.default_props().iter().map(|p| p.0).collect();
     let keys: Vec<String> = st.tree.objects[id].props.keys().cloned().collect();
     let order: Vec<String> = defaults.iter().map(|d| d.to_string()).filter(|d| keys.contains(d)).collect();
     for group in gex_core::props::groups(kind) {
@@ -786,7 +873,7 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
             continue;
         }
         let title = if group == "Main" { "Properties".to_string() } else { group.to_string() };
-        egui::CollapsingHeader::new(title).id_salt(("props", group)).default_open(group == "Main").show(ui, |ui| {
+        let h = egui::CollapsingHeader::new(title).id_salt(("insp", &okey, group)).default_open(st.inspector_mem.is_open(&okey, group)).show(ui, |ui| {
             egui::Grid::new(("props grid", group)).num_columns(2).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
                 for k in in_group {
                     let info = gex_core::props::info(kind, k);
@@ -805,18 +892,10 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
                 }
             });
         });
-    }
-    // $variables its scripts declare: set here, for this instance.
-    let mut vars: Vec<String> = Vec::new();
-    for res in st.tree.objects[id].scripts.clone() {
-        for v in script_vars_of(ui, st, &res) {
-            if !vars.contains(&v) && !defaults.contains(&v.as_str()) {
-                vars.push(v);
-            }
-        }
+        remember(st, &okey, group, h.openness, now);
     }
     if !vars.is_empty() {
-        let h = egui::CollapsingHeader::new("Script variables").default_open(true).show(ui, |ui| {
+        let h = egui::CollapsingHeader::new("Script variables").id_salt(("insp", &okey, "Script variables")).default_open(st.inspector_mem.is_open(&okey, "Script variables")).show(ui, |ui| {
             egui::Grid::new("script vars").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
                 for k in &vars {
                     ui.label(RichText::new(format!("${}", k)).color(theme::c_event())).tip("Declared in this object's script; the value here is this instance's");
@@ -844,50 +923,14 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
                 }
             });
         });
+        remember(st, &okey, "Script variables", h.openness, now);
         crate::docs::mark(ui, h.header_response.rect.union(h.body_response.map_or(h.header_response.rect, |b| b.rect)), "ui:script_vars");
     }
-    let custom = egui::CollapsingHeader::new("Custom properties").default_open(true).show(ui, |ui| {
-        let keys: Vec<String> = st.tree.objects[id].props.keys().filter(|k| !defaults.contains(&k.as_str()) && k.as_str() != crate::icons::PROP && k.as_str() != COLOR_PROP && !vars.contains(k)).cloned().collect();
-        let mut remove = None;
-        egui::Grid::new("custom props").num_columns(3).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
-            for k in keys {
-                ui.label(RichText::new(&k).color(theme::c_event()));
-                let mut v = st.tree.objects[id].props[&k].clone();
-                if variant_ui(ui, &mut v, &k) {
-                    st.will_change(&format!("prop {:?} {}", id, k));
-                    st.tree.objects[id].props.insert(k.clone(), v);
-                }
-                if ui.small_button("✖").tip("remove this property").clicked() {
-                    remove = Some(k.clone());
-                }
-                ui.end_row();
-            }
-        });
-        if let Some(k) = remove {
-            st.will_change("remove prop");
-            st.tree.objects[id].props.remove(&k);
-        }
-        // Custom properties: what scripts see as self.<name>.
-        let mem_id = egui::Id::new("new prop name");
-        let mut name: String = ui.data_mut(|d| d.get_temp(mem_id).unwrap_or_default());
-        ui.horizontal_wrapped(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut name).hint_text("new_property").desired_width(120.0));
-            let ok = jlb::value::is_ident(&name) && !st.tree.objects[id].props.contains_key(&name);
-            for (label, v) in [("Number", Variant::Num(0.0)), ("Text", Variant::Text(String::new())), ("Switch", Variant::Bool(false)), ("Color", Variant::Color([1.0; 4]))] {
-                if ui.add_enabled(ok, egui::Button::new(format!("+ {}", label))).tip("Name it first, then pick its type").clicked() {
-                    st.will_change("add prop");
-                    st.tree.objects[id].props.insert(name.clone(), v);
-                    name.clear();
-                }
-            }
-        });
-        ui.data_mut(|d| d.insert_temp(mem_id, name));
-    });
-    crate::docs::mark(ui, custom.header_response.rect.union(custom.body_response.map_or(custom.header_response.rect, |b| b.rect)), "ui:custom_props");
     if kind == ObjectKind::TileMap2D {
-        egui::CollapsingHeader::new("Tiles").default_open(true).show(ui, |ui| tile_palette(ui, st, id));
+        let h = egui::CollapsingHeader::new("Tiles").id_salt(("insp", &okey, "Tiles")).default_open(st.inspector_mem.is_open(&okey, "Tiles")).show(ui, |ui| tile_palette(ui, st, id));
+        remember(st, &okey, "Tiles", h.openness, now);
     }
-    egui::CollapsingHeader::new("Groups").default_open(false).show(ui, |ui| {
+    let h = egui::CollapsingHeader::new("Groups").id_salt(("insp", &okey, "Groups")).default_open(st.inspector_mem.is_open(&okey, "Groups")).show(ui, |ui| {
         crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:groups");
         let mut groups = st.tree.objects[id].groups.join(", ");
         if ui.add(egui::TextEdit::singleline(&mut groups).hint_text("enemies, pickups").desired_width(f32::INFINITY)).changed() {
@@ -895,6 +938,22 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
             st.tree.objects[id].groups = groups.split(',').map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect();
         }
     });
+    remember(st, &okey, "Groups", h.openness, now);
+}
+
+/// The name the Properties panel remembers an object under: its blueprint and its path in it
+/// (an instance's objects have the instance in their path, so each instance has its own).
+pub fn inspector_key(st: &EditorState, id: ObjectId) -> String {
+    format!("{}|{}", st.blueprint_res.as_deref().unwrap_or(""), st.tree.path_of(id))
+}
+
+/// Keeps a section's folding once it has finished opening or closing.
+fn remember(st: &mut EditorState, key: &str, section: &str, openness: f32, now: f64) {
+    if openness >= 1.0 {
+        st.inspector_mem.set_open(key, section, true, now);
+    } else if openness <= 0.0 {
+        st.inspector_mem.set_open(key, section, false, now);
+    }
 }
 
 // ---------------------------------------------------------------- events
@@ -1156,6 +1215,10 @@ pub fn events(ui: &mut egui::Ui, st: &mut EditorState) {
                     st.open_script(res, None);
                     ui.close();
                 }
+                if ui.button("Open in new tab").tip("Opens it as a tab at the top of GEX instead of a window over the blueprint").clicked() {
+                    st.open_in_tab(res, None);
+                    ui.close();
+                }
                 if !playing && ui.button("Detach").tip("Remove from this object (the file stays)").clicked() {
                     detach = Some(i);
                     ui.close();
@@ -1367,6 +1430,10 @@ fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &gex_assets::
                     open_asset(st, &e.path);
                     ui.close();
                 }
+                if is_text_asset(&e.name) && ui.button("Open as a window").tip("Opens it in a small window over the blueprint instead of a tab at the top").clicked() {
+                    st.open_script(&e.path, None);
+                    ui.close();
+                }
             }
             if !e.is_dir && (gex_assets::image_load::is_image(&e.name) || crate::pixel::is_aseprite(&e.name)) && ui.button("Edit in Sprite editor").tip("Draws on it pixel by pixel, with layers and frames: a .pixel file beside it keeps them, and saving writes the picture (as a .png). Aseprite files come in with their layers, frames and tags").clicked() {
                 crate::pixel::edit_picture(st, &e.path);
@@ -1434,7 +1501,8 @@ fn open_asset(st: &mut EditorState, path: &str) {
     if name.ends_with(".jblueprint") {
         st.open_blueprint(path);
     } else if is_text_asset(name) {
-        st.open_script(path, None);
+        // As a tab at the top (right-click → Open as a window for a floating one).
+        st.open_in_tab(path, None);
     } else if let Some(p) = st.project.res_to_path(path) {
         crate::files::open_with_system(&p);
     }
@@ -1544,10 +1612,61 @@ fn new_asset_menu(ui: &mut egui::Ui, st: &mut EditorState, dir: &str) {
         made = st.new_sound_file(dir);
     }
     if let Some(r) = made {
-        let name = r.rsplit('/').next().unwrap_or("").to_string();
-        set_dialog(ui.ctx(), AssetDialog::Rename(r, name));
+        made_asset(ui, st, r);
         ui.close();
     }
+}
+
+/// A file just made from Assets: a sheet opens as a tab at the top (a blueprint opens in its
+/// own tab already), and its name is asked for.
+fn made_asset(ui: &egui::Ui, st: &mut EditorState, r: String) {
+    let name = r.rsplit('/').next().unwrap_or("").to_string();
+    if is_text_asset(&name) {
+        st.open_in_tab(&r, None);
+    }
+    set_dialog(ui.ctx(), AssetDialog::Rename(r, name));
+}
+
+/// + Asset: what can be made, in a menu like + Object's (icons and names).
+fn new_asset_rows(ui: &mut egui::Ui, st: &mut EditorState, dir: &str) -> Option<String> {
+    theme::fade_in(ui);
+    let mut made = None;
+    let row = |ui: &mut egui::Ui, st: &EditorState, icon: &str, label: &str, tip: &str| crate::icons::row(ui, st, &crate::icons::Icon::Silk(icon.into()), RichText::new(label), false).on_hover_text(tip).clicked();
+    let place = if dir == "res://" { "the project's top folder".to_string() } else { dir.trim_start_matches("res://").to_string() };
+    ui.label(RichText::new(format!("New, in {}", place)).color(theme::text_dim()));
+    for (label, k, tip) in [
+        ("2D Blueprint", ObjectKind::Object2D, "A level, a menu or a thing to place, in 2D (pixels)"),
+        ("3D Blueprint", ObjectKind::Object3D, "A level or a thing to place, in 3D (metres)"),
+        ("UI Blueprint", ObjectKind::Object, "Screens and menus made of panels, buttons and labels"),
+    ] {
+        if row(ui, st, crate::icons::kind(k), label, tip) {
+            made = st.new_blueprint_file(dir, k);
+        }
+    }
+    for neo in script_kinds() {
+        let (icon, label) = if neo { (crate::icons::file("x.neo"), "neoScript") } else { (crate::icons::file("x.jlb"), "JLB Script") };
+        if row(ui, st, icon, label, &script_kind_tip(neo)) {
+            made = st.new_script_file(dir, neo);
+        }
+    }
+    if row(ui, st, crate::icons::file("x.pixel"), "Sprite", "A picture to draw pixel by pixel, with layers and animation frames (the Sprite editor). Saving it also writes a .png sheet for Sprite2D") {
+        made = st.new_pixel_file(dir);
+    }
+    if row(ui, st, crate::icons::file("x.sfx"), "Sfx", "A retro sound made from a few numbers (the Sound maker): coins, lasers, jumps, explosions...") {
+        made = st.new_sound_file(dir);
+    }
+    ui.separator();
+    if row(ui, st, "page_white_get", "Import asset…", "Copies files from your computer into this folder (files dropped on the GEX window are imported too; a .zip is unpacked)") {
+        let files = crate::appearance::dialog::open_many();
+        if !files.is_empty() {
+            st.import_files(&files);
+        }
+        ui.close();
+    }
+    if made.is_some() {
+        ui.close();
+    }
+    made
 }
 
 /// The folder a path is in.
@@ -1871,33 +1990,16 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
             let dir = st.asset_dir.clone();
             let place = if dir == "res://" { "the project's top folder".to_string() } else { dir.trim_start_matches("res://").to_string() };
             let mut made = None;
-            crate::docs::menu(ui, "+ Blueprint", |ui| { crate::theme::fade_in(ui);
-                for (label, k) in [("2D", ObjectKind::Object2D), ("3D", ObjectKind::Object3D), ("UI / menu", ObjectKind::Object)] {
-                    if ui.button(label).clicked() {
-                        made = st.new_blueprint_file(&dir, k);
-                        ui.close();
-                    }
-                }
-            })
-            .response
-            .tip(format!("Makes a new blueprint in {}.", place));
-            crate::docs::menu(ui, "+ Script", |ui| {
-                crate::theme::fade_in(ui);
-                for neo in script_kinds() {
-                    if ui.button(if neo { "neoScript" } else { "JLB script" }).tip(script_kind_tip(neo)).clicked() {
-                        made = st.new_script_file(&dir, neo);
-                        ui.close();
-                    }
-                }
-            })
-            .response
-            .tip(format!("Makes a new script in {} and opens it.", place));
+            let r = crate::docs::menu(ui, "+ Asset", |ui| new_asset_rows(ui, st, &dir));
+            if let Some(Some(m)) = r.inner {
+                made = Some(m);
+            }
+            r.response.tip(format!("Makes a blueprint, script, sprite or sound in {} (or imports files).", place));
             if ui.button("+ Folder").tip(format!("Makes a new folder in {}.", place)).clicked() {
                 made = st.new_folder(&dir);
             }
             if let Some(r) = made {
-                let name = r.rsplit('/').next().unwrap_or("").to_string();
-                set_dialog(ui.ctx(), AssetDialog::Rename(r, name));
+                made_asset(ui, st, r);
             }
         });
     }

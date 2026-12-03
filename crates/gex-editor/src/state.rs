@@ -138,6 +138,10 @@ pub struct EditorState {
     pub scripts: HashMap<String, Script>,
     /// Scripts the dock should open as tabs.
     pub open_requests: Vec<String>,
+    /// Scripts (and other sheets) asked for as tabs at the top rather than windows.
+    pub tab_requests: Vec<String>,
+    /// What the Properties panel remembers per object (folded sections, scroll).
+    pub inspector_mem: crate::inspector_mem::Mem,
     pub playing: Option<Playing>,
     /// The game built and running in a window of its own (the Build button).
     pub build: Option<Build>,
@@ -247,6 +251,8 @@ impl EditorState {
             logs: Vec::new(),
             scripts: HashMap::new(),
             open_requests: Vec::new(),
+            tab_requests: Vec::new(),
+            inspector_mem: Default::default(),
             playing: None,
             build: None,
             return_to: None,
@@ -1658,6 +1664,15 @@ impl EditorState {
             s.goto_line = line;
         }
         self.open_requests.push(res.to_string());
+    }
+
+    /// Opens a script (or a sound, a sprite, a text file) as a tab at the top of GEX.
+    pub fn open_in_tab(&mut self, res: &str, line: Option<usize>) {
+        self.open_script(res, line);
+        self.open_requests.retain(|r| r != res);
+        if !self.tab_requests.iter().any(|r| r == res) {
+            self.tab_requests.push(res.to_string());
+        }
     }
 
     pub fn save_script(&mut self, res: &str) {

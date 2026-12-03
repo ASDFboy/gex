@@ -53,6 +53,10 @@ pub struct ProjectConfig {
     /// Newgrounds, Game Jolt). Their secret keys are kept in ONLINE_KEYS_FILE instead.
     #[serde(skip_serializing_if = "Online::is_default")]
     pub online: Online,
+    /// The project's data (Assets → Data): GLOBAL variables every script has from the start,
+    /// as GLOBAL.name, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub data: Vec<(String, crate::Variant)>,
     /// Which version of the file this is (see migrate): 0 for files from before 0.5.6, which
     /// wrote down every setting, defaults too.
     #[serde(default)]
@@ -64,7 +68,7 @@ pub const PROJECT_FORMAT: u32 = 1;
 
 impl Default for ProjectConfig {
     fn default() -> Self {
-        ProjectConfig { name: "New Game".into(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), splash: Default::default(), installer: Default::default(), online: Default::default(), format: PROJECT_FORMAT }
+        ProjectConfig { name: "New Game".into(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), splash: Default::default(), installer: Default::default(), online: Default::default(), data: Vec::new(), format: PROJECT_FORMAT }
     }
 }
 

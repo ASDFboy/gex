@@ -1132,6 +1132,7 @@ fn variant_refs(v: &Variant, out: &mut Vec<String>) {
     match v {
         Variant::Text(t) | Variant::Res(t) if t.contains("://") => find_refs(t, out),
         Variant::List(l) => l.iter().for_each(|x| variant_refs(x, out)),
+        Variant::Table(t) => t.iter().for_each(|x| variant_refs(&x.1, out)),
         _ => {}
     }
 }

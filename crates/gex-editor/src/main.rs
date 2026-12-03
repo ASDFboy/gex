@@ -48,6 +48,9 @@ mod asset_store;
 mod pixel;
 mod jlb_docs;
 mod materials;
+mod values;
+mod inspector_mem;
+mod color_pick;
 
 use std::path::PathBuf;
 

@@ -77,6 +77,13 @@ the next blueprint's scripts make their own). A script that runs `GLOBAL score =
 back to 0, so make whole-run values once (in the first blueprint, or behind a `RECALL` check).
 They start over each time the game runs.
 
+Globals can also be made without a script: the **Data** tab of the Assets panel lists the
+project's own (kept in the project file). Name one, pick its type (Number, Text, Switch, Color,
+Vector 2, Vector 3, Asset or Table, and tables can hold tables) and set its value; every script
+has it from the start as `GLOBAL.name`, before any `on_create` runs. A Color comes in as
+`[r:, g:, b:, a:]`, a Vector as `[x:, y:]` / `[x:, y:, z:]`, an Asset as its `res://` path, a
+Table with its numbered entries (`t[1]`) and named ones (`t.hp`).
+
 To work on a global table in place, give it another name with `@=`: `LOCAL d @= GLOBAL.save`,
 then `d.coins += 1` changes `GLOBAL.save.coins`.
 
