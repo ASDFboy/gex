@@ -79,6 +79,8 @@ struct Globals {
     screen: [f32; 4],
     /// The full-screen shader's four values (POST_SHADER).
     user: [f32; 4],
+    /// Material maps on, height maps on, height steps, reflections on.
+    mat_opts: [f32; 4],
     lights: [LightU; MAX_LIGHTS],
 }
 
@@ -97,6 +99,10 @@ struct Instance {
     extra1: [f32; 4],
     /// Meshes: receives shadows, fogged, texture scroll x, y.
     extra2: [f32; 4],
+    /// Meshes: metallic, roughness map strength, reflect, occlusion strength.
+    pbr: [f32; 4],
+    /// Meshes: height scale, reflection blur, map flags (see shaders.wgsl), unused.
+    pbr2: [f32; 4],
 }
 
 impl Instance {
@@ -105,8 +111,32 @@ impl Instance {
     }
 }
 
-const INSTANCE_ATTRS: [wgpu::VertexAttribute; 10] =
-    wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 11 => Float32x4, 12 => Float32x4, 13 => Float32x4];
+const INSTANCE_ATTRS: [wgpu::VertexAttribute; 12] = wgpu::vertex_attr_array![
+    3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 11 => Float32x4, 12 => Float32x4, 13 => Float32x4, 14 => Float32x4, 15 => Float32x4
+];
+
+/// Map flags in an instance's pbr2.z (as shaders.wgsl reads them).
+const MAP_ROUGH: u32 = 1;
+const MAP_METAL: u32 = 2;
+const MAP_HEIGHT: u32 = 4;
+const MAP_AO: u32 = 8;
+const MAP_HEIGHT_INVERT: u32 = 16;
+/// Roughness in green / metal in blue (a glTF model's own packed map).
+const MAP_ROUGH_PACKED: u32 = 32;
+const MAP_METAL_PACKED: u32 = 64;
+
+/// What a mesh's material bind group is made of.
+#[derive(Clone, PartialEq, Eq, Hash, Default)]
+struct MatKey {
+    texture: String,
+    normal: String,
+    lightmap: String,
+    pixel: bool,
+    /// Roughness, metal, height and occlusion maps ("" for none).
+    maps: [String; 4],
+    /// The sky picture reflections show ("" for none).
+    sky: String,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -152,6 +182,11 @@ struct GpuPart {
     mesh: GpuMesh,
     texture: String,
     color: [f32; 4],
+    /// The model's own maps (glTF), kept with the other data maps: normal, roughness+metal
+    /// (packed), occlusion ("" for none).
+    normal: String,
+    metal_rough: String,
+    occlusion: String,
 }
 
 struct GpuModel {
@@ -226,6 +261,8 @@ struct Target {
 #[derive(Clone)]
 enum Geo {
     Prim(&'static str),
+    /// Ground from a heightmap: (picture, detail).
+    Terrain(String, u32),
     Part(String, usize),
     Skinned(ObjectId, String, usize),
 }
@@ -282,6 +319,8 @@ struct Draw3 {
     geo: Geo,
     texture: String,
     normal: String,
+    /// Roughness, metal, height and occlusion maps.
+    maps: [String; 4],
     shader: String,
     /// 3D pixel filtering (blocky texels).
     pixel: bool,
@@ -342,7 +381,9 @@ pub struct Renderer {
     mesh_pl: wgpu::PipelineLayout,
     mat_layout: wgpu::BindGroupLayout,
     /// (texture, normal map, lightmap's model, pixel filtering) → the bind group meshes draw with.
-    materials: HashMap<(String, String, String, bool), wgpu::BindGroup>,
+    materials: HashMap<MatKey, wgpu::BindGroup>,
+    /// Terrain meshes by (heightmap, detail).
+    terrains: HashMap<(String, u32), Option<GpuMesh>>,
     normals: HashMap<String, Result<Tex, String>>,
     flat_normal: Tex,
     glow: Tex,
@@ -386,6 +427,8 @@ pub struct Renderer {
     /// Goes up on each reload, so pictures asked for before it are dropped.
     generation: u64,
     white_linear: Tex,
+    /// White as plain values (an unset data map).
+    white_data: Tex,
     white_nearest: Tex,
     missing: Tex,
     circle: Tex,
@@ -507,6 +550,11 @@ impl Renderer {
                 wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex_entry(2),
                 tex_entry(3),
+                tex_entry(4),
+                tex_entry(5),
+                tex_entry(6),
+                tex_entry(7),
+                tex_entry(8),
             ],
         });
         let mesh_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -701,6 +749,7 @@ impl Renderer {
             }
         }
         let glow = make_tex(device, queue, &tex_layout, &linear, 64, 64, &soft, false, TEX_FORMAT);
+        let white_data = make_tex(device, queue, &tex_layout, &linear, 1, 1, &[255; 4], false, wgpu::TextureFormat::Rgba8Unorm);
         let flat_normal = make_tex(device, queue, &tex_layout, &linear, 1, 1, &[128, 128, 255, 255], false, wgpu::TextureFormat::Rgba8Unorm);
         let clamp = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
@@ -729,6 +778,7 @@ impl Renderer {
             mesh_pl,
             mat_layout,
             materials: HashMap::new(),
+            terrains: HashMap::new(),
             normals: HashMap::new(),
             flat_normal,
             glow,
@@ -765,6 +815,7 @@ impl Renderer {
             uploading: None,
             generation: 0,
             white_linear,
+            white_data,
             white_nearest,
             missing,
             circle,
@@ -809,6 +860,8 @@ impl Renderer {
         self.sprite_custom.clear();
         self.post_custom.clear();
         self.materials.clear();
+        self.terrains.clear();
+        gex_assets::terrain::clear_cache();
         self.normals.clear();
         self.custom.clear();
         self.models.clear();
@@ -1094,14 +1147,15 @@ impl Renderer {
         }
     }
 
-    /// A normal map (stored as plain values, not as colors).
+    /// A normal, roughness, metal, height or occlusion map (stored as plain values, not as
+    /// colors).
     fn ensure_normal(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vfs: &Vfs, path: &str) {
         if path.is_empty() || self.normals.contains_key(path) {
             return;
         }
         let t = gex_assets::load_image(vfs, path).map(|img| make_tex(device, queue, &self.tex_layout, &self.linear, img.width, img.height, &img.pixels, true, wgpu::TextureFormat::Rgba8Unorm));
         if let Err(e) = &t {
-            self.problems.push(format!("normal map {}: {}", path, e));
+            self.problems.push(format!("map {}: {}", path, e));
         }
         self.normals.insert(path.to_string(), t);
     }
@@ -1126,32 +1180,62 @@ impl Renderer {
         }
     }
 
-    fn material(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vfs: &Vfs, texture: &str, normal: &str, lightmap: &str, pixel: bool) {
-        let key = (texture.to_string(), normal.to_string(), lightmap.to_string(), pixel);
-        if self.materials.contains_key(&key) {
+    fn material(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vfs: &Vfs, key: &MatKey) {
+        if self.materials.contains_key(key) {
             return;
         }
-        self.ensure_whole(device, queue, vfs, texture);
-        let base = &self.tex_whole(texture).view;
-        let nor = match self.normals.get(normal) {
+        self.ensure_whole(device, queue, vfs, &key.texture);
+        let base = &self.tex_whole(&key.texture).view;
+        let nor = match self.normals.get(&key.normal) {
             Some(Ok(t)) => &t.view,
             _ => &self.flat_normal.view,
         };
-        let lm = match self.models.get(lightmap) {
+        let lm = match self.models.get(&key.lightmap) {
             Some(Ok(GpuModel { lightmap: Some(t), .. })) => &t.view,
             _ => &self.white_linear.view,
         };
+        let data = |p: &str| match self.normals.get(p) {
+            Some(Ok(t)) => &t.view,
+            _ => &self.white_data.view,
+        };
+        let sky = if key.sky.is_empty() { &self.white_linear.view } else { &self.tex_whole(&key.sky).view };
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("material"),
             layout: &self.mat_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(base) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(if pixel { &self.nearest_repeat } else { &self.linear }) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(if key.pixel { &self.nearest_repeat } else { &self.linear }) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(nor) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(lm) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(data(&key.maps[0])) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(data(&key.maps[1])) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(data(&key.maps[2])) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(data(&key.maps[3])) },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(sky) },
             ],
         });
-        self.materials.insert(key, bg);
+        self.materials.insert(key.clone(), bg);
+    }
+
+    /// The ground a heightmap describes, at a detail (made once).
+    fn ensure_terrain(&mut self, device: &wgpu::Device, vfs: &Vfs, heightmap: &str, detail: u32) {
+        let key = (heightmap.to_string(), detail);
+        if self.terrains.contains_key(&key) {
+            return;
+        }
+        let m = match gex_assets::terrain::cached(vfs, heightmap, detail) {
+            Ok(t) => {
+                let vertices = (0..t.positions.len())
+                    .map(|k| mesh::Vertex { pos: t.positions[k].into(), normal: t.normals[k].into(), uv: t.uvs[k].into(), uv2: [0.0, 0.0] })
+                    .collect();
+                Some(upload_mesh(device, &mesh::MeshData { vertices, indices: t.indices.clone() }))
+            }
+            Err(e) => {
+                self.problems.push(format!("terrain {}: {}", heightmap, e));
+                None
+            }
+        };
+        self.terrains.insert(key, m);
     }
 
     /// A custom material shader's pipeline (built once; errors are reported, not fatal).
@@ -1161,12 +1245,7 @@ impl Renderer {
         }
         let r = (|| -> Result<wgpu::RenderPipeline, String> {
             let user = vfs.read_text(path)?;
-            let src = format!(
-                "{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_custom(o: MeshOut) -> @location(0) vec4<f32> {{\n    var base = textureSample(tex, samp, o.uv) * o.color;\n    let nm = textureSample(normal_tex, samp, o.uv);\n    let lm = textureSample(lightmap_tex, samp, o.uv2);\n    base = material(base, o.uv, o.world, normalize(o.normal), g.post.z);\n    if (base.a < 0.01) {{\n        discard;\n    }}\n    return encode(finish3(shade(o, base, nm, lm)));\n}}\n",
-                include_str!("shaders.wgsl"),
-                path,
-                user
-            );
+            let src = custom_source(path, &user);
             // Check it first: a bad shader handed to the GPU would stop the program.
             let module = wgpu::naga::front::wgsl::parse_str(&src).map_err(|e| e.emit_to_string(&src))?;
             wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
@@ -1463,7 +1542,25 @@ impl Renderer {
                     }
                 };
                 let _ = i;
-                parts.push(GpuPart { mesh: upload_mesh(device, &mesh::MeshData { vertices: verts, indices: p.indices.clone() }), texture, color: p.color });
+                // The model's own data maps, kept with the other data maps under their keys.
+                let mut data_map = |t: &Option<ModelTexture>| match t {
+                    None => String::new(),
+                    Some(ModelTexture::Path(t)) => {
+                        self.ensure_normal(device, queue, vfs, t);
+                        t.clone()
+                    }
+                    Some(ModelTexture::Embedded { key, image }) => {
+                        if !self.normals.contains_key(key) {
+                            let t = make_tex(device, queue, &self.tex_layout, &self.linear, image.width, image.height, &image.pixels, true, wgpu::TextureFormat::Rgba8Unorm);
+                            self.normals.insert(key.clone(), Ok(t));
+                        }
+                        key.clone()
+                    }
+                };
+                let normal = data_map(&p.normal_tex);
+                let metal_rough = data_map(&p.metal_rough_tex);
+                let occlusion = data_map(&p.occlusion_tex);
+                parts.push(GpuPart { mesh: upload_mesh(device, &mesh::MeshData { vertices: verts, indices: p.indices.clone() }), texture, color: p.color, normal, metal_rough, occlusion });
             }
             // Baked light: stored as plain values (not colors), filtered smoothly, no mipmaps.
             let lightmap = data.lightmap.as_ref().map(|l| make_tex(device, queue, &self.tex_layout, &self.clamp, l.width, l.height, &l.pixels, false, wgpu::TextureFormat::Rgba8Unorm));
@@ -1608,6 +1705,7 @@ impl Renderer {
     fn geo(&self, g: &Geo) -> Option<(&wgpu::Buffer, &wgpu::Buffer, u32)> {
         match g {
             Geo::Prim(p) => self.meshes.get(p).map(|m| (&m.vb, &m.ib, m.count)),
+            Geo::Terrain(h, d) => self.terrains.get(&(h.clone(), *d))?.as_ref().map(|m| (&m.vb, &m.ib, m.count)),
             Geo::Part(path, i) => match self.models.get(path) {
                 Some(Ok(m)) => m.parts.get(*i).map(|p| (&p.mesh.vb, &p.mesh.ib, p.mesh.count)),
                 _ => None,
@@ -1711,6 +1809,17 @@ impl Renderer {
             for m in &list.meshes {
                 self.ensure_texture(device, queue, vfs, &m.texture, false);
                 self.ensure_normal(device, queue, vfs, &m.normal_map);
+                if gs.material_maps {
+                    for p in [&m.pbr.roughness_map, &m.pbr.metallic_map, &m.pbr.ao_map] {
+                        self.ensure_normal(device, queue, vfs, p);
+                    }
+                }
+                if gs.height_maps {
+                    self.ensure_normal(device, queue, vfs, &m.pbr.height_map);
+                }
+                if is_terrain(&m.mesh) {
+                    self.ensure_terrain(device, vfs, &m.heightmap, m.terrain_detail);
+                }
                 self.ensure_custom(device, vfs, &m.shader);
                 if gex_assets::model::is_model(&m.mesh) {
                     self.ensure_model(device, queue, vfs, &m.mesh);
@@ -1763,6 +1872,29 @@ impl Renderer {
                 let extra2 = [m.receive_shadows as i32 as f32, m.fog as i32 as f32, m.uv_scroll[0], m.uv_scroll[1]];
                 let pixel = m.pixel.unwrap_or(mesh_pixel);
                 let blend = m.blend_mode;
+                // Material maps: only the ones set (and turned on in the settings) are used.
+                let pb = &m.pbr;
+                let use_map = |p: &str, on: bool| if on && !p.is_empty() { p.to_string() } else { String::new() };
+                let own_maps = [
+                    use_map(&pb.roughness_map, gs.material_maps),
+                    use_map(&pb.metallic_map, gs.material_maps),
+                    use_map(&pb.height_map, gs.height_maps),
+                    use_map(&pb.ao_map, gs.material_maps),
+                ];
+                let pbr = [pb.metallic, pb.roughness_strength, pb.reflect, pb.ao_strength];
+                let flags_of = |maps: &[String; 4], packed: u32| {
+                    let mut f = packed;
+                    for (k, bit) in [MAP_ROUGH, MAP_METAL, MAP_HEIGHT, MAP_AO].into_iter().enumerate() {
+                        if !maps[k].is_empty() {
+                            f |= bit;
+                        }
+                    }
+                    if pb.height_invert {
+                        f |= MAP_HEIGHT_INVERT;
+                    }
+                    f as f32
+                };
+                let pbr2_of = |flags: f32| [pb.height_scale, pb.reflect_blur, flags, 0.0];
                 let on_top = m.on_top;
                 let (scale, _, centre) = m.model.to_scale_rotation_translation();
                 if gex_assets::model::is_model(&m.mesh) {
@@ -1818,11 +1950,31 @@ impl Renderer {
                         let pc = srgb_to_linear(part.color);
                         let c = [color[0] * pc[0], color[1] * pc[1], color[2] * pc[2], color[3] * pc[3]];
                         let texture = if m.texture.is_empty() { part.texture.clone() } else { m.texture.clone() };
+                        // The model's own maps fill in what the object doesn't set.
+                        let own = pb.model_maps && gs.material_maps;
+                        let mut maps = own_maps.clone();
+                        let mut packed = 0;
+                        if own && maps[0].is_empty() && !part.metal_rough.is_empty() {
+                            maps[0] = part.metal_rough.clone();
+                            packed |= MAP_ROUGH_PACKED;
+                        }
+                        if own && maps[1].is_empty() && !part.metal_rough.is_empty() {
+                            maps[1] = part.metal_rough.clone();
+                            packed |= MAP_METAL_PACKED;
+                        }
+                        if own && maps[3].is_empty() {
+                            maps[3] = part.occlusion.clone();
+                        }
+                        let normal = if m.normal_map.is_empty() && pb.model_maps && !part.normal.is_empty() { part.normal.clone() } else { m.normal_map.clone() };
+                        let mut mat = mat;
+                        mat[3] = (!normal.is_empty()) as i32 as f32 + if has_lm { 2.0 } else { 0.0 };
+                        let pbr2 = pbr2_of(flags_of(&maps, packed));
                         draws.push(Draw3 {
                             geo: if skinned { Geo::Skinned(m.object, m.mesh.clone(), i) } else { Geo::Part(m.mesh.clone(), i) },
                             lightmap: if has_lm { m.mesh.clone() } else { String::new() },
                             texture,
-                            normal: m.normal_map.clone(),
+                            normal,
+                            maps,
                             shader: m.shader.clone(),
                             pixel,
                             blend,
@@ -1834,8 +1986,31 @@ impl Renderer {
                             depth,
                             visible,
                         });
-                        inst.push(Instance { model: m.model.to_cols_array_2d(), color: c, uv, mat, extra0, extra1, extra2 });
+                        inst.push(Instance { model: m.model.to_cols_array_2d(), color: c, uv, mat, extra0, extra1, extra2, pbr, pbr2 });
                     }
+                } else if is_terrain(&m.mesh) {
+                    let key = (m.heightmap.clone(), m.terrain_detail.clamp(1, 1024));
+                    // Spans -0.5..0.5 across and 0..1 up in its own space.
+                    let c = m.model.transform_point3(Vec3::new(0.0, 0.5, 0.0));
+                    let pbr2 = pbr2_of(flags_of(&own_maps, 0));
+                    draws.push(Draw3 {
+                        geo: Geo::Terrain(key.0, key.1),
+                        lightmap: String::new(),
+                        texture: m.texture.clone(),
+                        normal: m.normal_map.clone(),
+                        maps: own_maps.clone(),
+                        shader: m.shader.clone(),
+                        pixel,
+                        blend,
+                        on_top,
+                        inst: inst.len() as u32,
+                        two_sided: m.two_sided.unwrap_or(false),
+                        transparent: color[3] < 0.999 || blend != Blend::Normal || on_top,
+                        shadow: m.cast_shadows,
+                        depth,
+                        visible: in_view(c, 0.87 * scale.max_element()),
+                    });
+                    inst.push(Instance { model: m.model.to_cols_array_2d(), color, uv, mat, extra0, extra1, extra2, pbr, pbr2 });
                 } else {
                     let prim = mesh::primitive(&m.mesh);
                     let radius = match prim {
@@ -1848,6 +2023,7 @@ impl Renderer {
                         lightmap: String::new(),
                         texture: m.texture.clone(),
                         normal: m.normal_map.clone(),
+                        maps: own_maps.clone(),
                         shader: m.shader.clone(),
                         pixel,
                         blend,
@@ -1859,7 +2035,8 @@ impl Renderer {
                         depth,
                         visible: in_view(centre, radius),
                     });
-                    inst.push(Instance { model: m.model.to_cols_array_2d(), color, uv, mat, extra0, extra1, extra2 });
+                    let pbr2 = pbr2_of(flags_of(&own_maps, 0));
+                    inst.push(Instance { model: m.model.to_cols_array_2d(), color, uv, mat, extra0, extra1, extra2, pbr, pbr2 });
                 }
             }
             // Opaque front to back (less overdraw), transparent back to front, "on top" last.
@@ -1969,6 +2146,7 @@ impl Renderer {
             grade2: [(gs.vignette + env.as_ref().map(|e| e.vignette).unwrap_or(0.0)).min(1.0), gs.grain, (gs.antialiasing == "fxaa") as i32 as f32, 0.0],
             screen: [size[0] as f32, size[1] as f32, 1.0 / size[0] as f32, 1.0 / size[1] as f32],
             user: list.post_values,
+            mat_opts: [gs.material_maps as i32 as f32, gs.height_maps as i32 as f32, gs.height_quality.clamp(4, 64) as f32, gs.reflections as i32 as f32],
             lights,
         };
         let mut g = g;
@@ -2242,9 +2420,10 @@ impl Renderer {
 
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("gex frame") });
         // Material bind groups for this frame's draws.
-        let keys: Vec<(String, String, String, bool)> = draws.iter().map(|d| (d.texture.clone(), d.normal.clone(), d.lightmap.clone(), d.pixel)).collect();
-        for (t, n, l, px) in keys {
-            self.material(device, queue, vfs, &t, &n, &l, px);
+        let mat_key = |d: &Draw3| MatKey { texture: d.texture.clone(), normal: d.normal.clone(), lightmap: d.lightmap.clone(), pixel: d.pixel, maps: d.maps.clone(), sky: sky_tex.clone() };
+        let keys: Vec<MatKey> = draws.iter().map(mat_key).collect();
+        for k in &keys {
+            self.material(device, queue, vfs, k);
         }
         // ---- shadow pass: two cascades side by side in one atlas ----
         if shadows {
@@ -2404,7 +2583,7 @@ impl Renderer {
                         current = Some(which);
                     }
                     let Some((vb, ib, count)) = self.geo(&d.geo) else { continue };
-                    let Some(mat) = self.materials.get(&(d.texture.clone(), d.normal.clone(), d.lightmap.clone(), d.pixel)) else { continue };
+                    let Some(mat) = self.materials.get(&mat_key(d)) else { continue };
                     pass.set_bind_group(1, mat, &[]);
                     pass.set_vertex_buffer(0, vb.slice(..));
                     pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
@@ -2676,6 +2855,22 @@ fn make_shadow_map(device: &wgpu::Device, size: u32, layout: &wgpu::BindGroupLay
     (view, bg, size)
 }
 
+/// A custom material shader's whole source: GEX's shaders, the user's material() and the
+/// fragment entry that uses it.
+fn custom_source(path: &str, user: &str) -> String {
+    format!(
+        "{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_custom(o0: MeshOut) -> @location(0) vec4<f32> {{\n    let o = with_parallax(o0);\n    var base = textureSample(tex, samp, o.uv) * o.color;\n    let nm = textureSample(normal_tex, samp, o.uv);\n    let lm = textureSample(lightmap_tex, samp, o.uv2);\n    base = material(base, o.uv, o.world, normalize(o.normal), g.post.z);\n    if (base.a < 0.01) {{\n        discard;\n    }}\n    return encode(finish3(shade(o, base, nm, lm)));\n}}\n",
+        include_str!("shaders.wgsl"),
+        path,
+        user
+    )
+}
+
+/// A Mesh3D whose mesh is "terrain" (ground from its heightmap).
+pub fn is_terrain(mesh: &str) -> bool {
+    mesh.eq_ignore_ascii_case("terrain")
+}
+
 fn upload_mesh(device: &wgpu::Device, m: &mesh::MeshData) -> GpuMesh {
     let verts: &[u8] = if m.vertices.is_empty() { &[0u8; 32] } else { bytemuck::cast_slice(&m.vertices) };
     let idx: &[u8] = if m.indices.is_empty() { &[0u8; 4] } else { bytemuck::cast_slice(&m.indices) };
@@ -2778,5 +2973,9 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{}: {}", name, e.emit_to_string(src)));
         }
+        // A custom material shader built on them.
+        let src = super::custom_source("test.wgsl", "fn material(base: vec4<f32>, uv: vec2<f32>, world: vec3<f32>, normal: vec3<f32>, time: f32) -> vec4<f32> {\n    return base;\n}");
+        let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("custom: {}", e.emit_to_string(&src)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("custom: {}", e.emit_to_string(&src)));
     }
 }

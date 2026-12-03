@@ -69,6 +69,32 @@ fn main() {
             n.transform.rotation.y = 60.0;
         });
     }
+    // GEX_SNAP_PBR=1 adds material-map objects and a terrain (pictures from GEX_SNAP_DIR:
+    // height.png, rough.png).
+    if std::env::var("GEX_SNAP_PBR").is_ok() {
+        add(&mut tree, ObjectKind::Mesh3D, Vec3::new(-2.6, 1.0, 2.6), &|n| {
+            n.props.insert("mesh".into(), Variant::Text("sphere".into()));
+            n.props.insert("metallic".into(), Variant::Num(1.0));
+            n.props.insert("reflect".into(), Variant::Num(0.8));
+            n.props.insert("color".into(), Variant::Color([1.0, 0.8, 0.4, 1.0]));
+            n.transform.scale = Vec3::splat(1.5);
+        });
+        add(&mut tree, ObjectKind::Mesh3D, Vec3::new(2.4, 1.0, 2.8), &|n| {
+            n.props.insert("height_map".into(), Variant::Res("res://height.png".into()));
+            n.props.insert("height_scale".into(), Variant::Num(0.1));
+            n.props.insert("texture".into(), Variant::Res("res://bricks.png".into()));
+            n.props.insert("roughness_map".into(), Variant::Res("res://rough.png".into()));
+            n.props.insert("specular".into(), Variant::Num(1.0));
+            n.transform.scale = Vec3::splat(1.6);
+            n.transform.rotation.y = 30.0;
+        });
+        add(&mut tree, ObjectKind::Mesh3D, Vec3::new(0.0, -0.5, -8.0), &|n| {
+            n.props.insert("mesh".into(), Variant::Text("terrain".into()));
+            n.props.insert("heightmap".into(), Variant::Res("res://hills.png".into()));
+            n.props.insert("color".into(), Variant::Color([0.4, 0.7, 0.3, 1.0]));
+            n.transform.scale = Vec3::new(16.0, 3.0, 8.0);
+        });
+    }
     let mut s = Object::new("S", ObjectKind::Sprite2D);
     s.transform.position = Vec3::new(100.0, 100.0, 0.0);
     s.props.insert("color".into(), Variant::Color([1.0, 0.3, 0.2, 1.0]));
@@ -97,7 +123,7 @@ fn main() {
     let size = [640u32, 360u32];
     let cams = Cameras::for_editor(mode_3d, &EditorCamera2D::default(), &EditorCamera3D::default(), size);
     let o = Overlay::default();
-    let dir = std::env::var("GEX_SNAP_MODEL").ok().and_then(|s| s.split(':').next().map(|d| d.to_string())).unwrap_or_else(|| ".".into());
+    let dir = std::env::var("GEX_SNAP_DIR").ok().or_else(|| std::env::var("GEX_SNAP_MODEL").ok().and_then(|s| s.split(':').next().map(|d| d.to_string()))).unwrap_or_else(|| ".".into());
     let vfs = gex_assets::Vfs::new(std::path::Path::new(&dir), &Default::default());
     let mut r = Renderer::new(&device, &queue);
     r.render(&device, &queue, &vfs, size, &list, &cams, &o);

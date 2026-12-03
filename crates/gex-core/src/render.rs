@@ -408,6 +408,63 @@ pub fn label_anchor(n: &crate::Object) -> Vec2 {
     Vec2::new(x, y)
 }
 
+/// Material maps and settings beyond the texture and normal map. Every one is off until set.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pbr {
+    pub roughness_map: String,
+    pub roughness_strength: f32,
+    pub metallic: f32,
+    pub metallic_map: String,
+    pub reflect: f32,
+    pub reflect_blur: f32,
+    pub height_map: String,
+    pub height_scale: f32,
+    pub height_invert: bool,
+    pub ao_map: String,
+    pub ao_strength: f32,
+    /// Models' own maps (glTF) where these are empty.
+    pub model_maps: bool,
+}
+
+impl Default for Pbr {
+    fn default() -> Self {
+        Pbr {
+            roughness_map: String::new(),
+            roughness_strength: 1.0,
+            metallic: 0.0,
+            metallic_map: String::new(),
+            reflect: 0.0,
+            reflect_blur: 0.0,
+            height_map: String::new(),
+            height_scale: 0.05,
+            height_invert: false,
+            ao_map: String::new(),
+            ao_strength: 1.0,
+            model_maps: true,
+        }
+    }
+}
+
+impl Pbr {
+    pub fn of(n: &crate::Object) -> Pbr {
+        let d = Pbr::default();
+        Pbr {
+            roughness_map: n.text("roughness_map").to_string(),
+            roughness_strength: n.num("roughness_strength", 1.0).clamp(0.0, 1.0) as f32,
+            metallic: n.num("metallic", 0.0).clamp(0.0, 1.0) as f32,
+            metallic_map: n.text("metallic_map").to_string(),
+            reflect: n.num("reflect", 0.0).clamp(0.0, 1.0) as f32,
+            reflect_blur: n.num("reflect_blur", 0.0).clamp(0.0, 1.0) as f32,
+            height_map: n.text("height_map").to_string(),
+            height_scale: n.num("height_scale", d.height_scale as f64).clamp(0.0, 1.0) as f32,
+            height_invert: n.prop("height_invert").is_some_and(|v| v.as_bool()),
+            ao_map: n.text("ao_map").to_string(),
+            ao_strength: n.num("ao_strength", 1.0).clamp(0.0, 1.0) as f32,
+            model_maps: n.prop("model_maps").is_none_or(|v| v.as_bool()),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct MeshDraw {
     pub object: ObjectId,
@@ -458,6 +515,10 @@ pub struct MeshDraw {
     pub uv_scroll: [f32; 2],
     /// Not drawn further than this from the camera (0 = always drawn).
     pub draw_distance: f32,
+    pub pbr: Pbr,
+    /// mesh "terrain": the heightmap picture and squares along each side.
+    pub heightmap: String,
+    pub terrain_detail: u32,
 }
 
 impl MeshDraw {
@@ -495,6 +556,9 @@ impl MeshDraw {
             uv_offset: [0.0; 2],
             uv_scroll: [0.0; 2],
             draw_distance: 0.0,
+            pbr: Pbr::default(),
+            heightmap: String::new(),
+            terrain_detail: 128,
         }
     }
 }
@@ -979,6 +1043,9 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                 emissive: n.num("emissive", 0.0) as f32,
                 unlit: n.prop("unlit").is_some_and(|v| v.as_bool()),
                 shader: n.text("shader").to_string(),
+                pbr: Pbr::of(n),
+                heightmap: n.text("heightmap").to_string(),
+                terrain_detail: n.num("terrain_detail", 128.0).clamp(1.0, 1024.0) as u32,
                 ..mesh_look(n, MeshDraw::new(id, model, n.text("mesh")))
             };
                 // A cube with faces of their own (a texture, or hidden) is drawn face by face.

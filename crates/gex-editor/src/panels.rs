@@ -38,6 +38,21 @@ pub fn add_object_menu(ui: &mut egui::Ui, st: &mut EditorState) {
                         ui.close();
                     }
                 }
+                if *title == "3D" {
+                    // A Mesh3D set up as ground from a heightmap.
+                    let r = crate::icons::row(ui, st, &crate::icons::Icon::Silk(crate::icons::kind(ObjectKind::Mesh3D).into()), RichText::new("Terrain"), false);
+                    if r.on_hover_text("A Mesh3D whose mesh is terrain: ground shaped by a heightmap picture (white highest). Set its heightmap and texture in the inspector; its scale is its size (y: the tallest hill).").clicked() {
+                        let id = st.add_object(ObjectKind::Mesh3D);
+                        let n = &mut st.tree.objects[id];
+                        n.name = "Terrain".into();
+                        n.transform.scale = gex_core::glam::Vec3::new(50.0, 5.0, 50.0);
+                        n.props.insert("mesh".into(), Variant::Text("terrain".into()));
+                        n.props.insert("collision".into(), Variant::Bool(true));
+                        n.props.insert("uv_scale_x".into(), Variant::Num(10.0));
+                        n.props.insert("uv_scale_y".into(), Variant::Num(10.0));
+                        ui.close();
+                    }
+                }
             });
         }
     });
@@ -1357,6 +1372,7 @@ fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &gex_assets::
                 crate::pixel::edit_picture(st, &e.path);
                 ui.close();
             }
+            crate::materials::asset_menu(ui, st, &e.path, e.is_dir);
             if e.name.ends_with(".jblueprint") && st.blueprint_res.as_deref() != Some(e.path.as_str()) && ui.button("Place in the current blueprint").tip("Adds an instance of this blueprint to the one being edited.").clicked() {
                 st.instance_blueprint(&e.path);
                 ui.close();

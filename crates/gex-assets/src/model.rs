@@ -24,6 +24,11 @@ pub struct Part {
     pub weights: Vec<[f32; 4]>,
     pub color: [f32; 4],
     pub texture: Option<Texture>,
+    /// Material maps that came with the model (glTF): a normal map, roughness in green and
+    /// metal in blue (glTF's packing), and ambient occlusion in red.
+    pub normal_tex: Option<Texture>,
+    pub metal_rough_tex: Option<Texture>,
+    pub occlusion_tex: Option<Texture>,
 }
 
 #[derive(Clone)]
@@ -427,11 +432,15 @@ fn load_gltf(vfs: &Vfs, path: &str) -> Result<ModelData, String> {
             }
             let mat = prim.material();
             let pbr = mat.pbr_metallic_roughness();
-            let texture = pbr.base_color_texture().and_then(|t| {
-                let i = t.texture().source().index();
+            let embedded = |t: gltf::Texture| {
+                let i = t.source().index();
                 images.get(i).map(|img| Texture::Embedded { key: format!("{}#{}", path, i), image: img.clone() })
-            });
-            out.parts.push(Part { positions, normals, uvs, uvs2: Vec::new(), indices, joints, weights, color: pbr.base_color_factor(), texture });
+            };
+            let texture = pbr.base_color_texture().and_then(|t| embedded(t.texture()));
+            let normal_tex = mat.normal_texture().and_then(|t| embedded(t.texture()));
+            let metal_rough_tex = pbr.metallic_roughness_texture().and_then(|t| embedded(t.texture()));
+            let occlusion_tex = mat.occlusion_texture().and_then(|t| embedded(t.texture()));
+            out.parts.push(Part { positions, normals, uvs, uvs2: Vec::new(), indices, joints, weights, color: pbr.base_color_factor(), texture, normal_tex, metal_rough_tex, occlusion_tex });
         }
     }
 

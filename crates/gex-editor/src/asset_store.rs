@@ -109,6 +109,8 @@ struct Store {
     selected: Option<String>,
     busy: Option<String>,
     note: String,
+    /// The material just downloaded (its folder), to put on a Mesh3D in one click.
+    material: Option<String>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 }
@@ -129,6 +131,7 @@ impl Default for Store {
             selected: None,
             busy: None,
             note: String::new(),
+            material: None,
             tx,
             rx,
         }
@@ -428,6 +431,7 @@ impl Store {
                             if new {
                                 st.file_undo.push(FileOp::Created(vec![res.clone()]));
                             }
+                            self.material = (!crate::materials::found(st, &res).is_empty()).then(|| res.clone());
                             st.asset_dir = res;
                             st.asset_selected = None;
                         }
@@ -685,6 +689,18 @@ impl Store {
         ui.horizontal(|ui| {
             if !self.note.is_empty() {
                 ui.label(RichText::new(&self.note).small());
+                ui.separator();
+            }
+            if let Some(dir) = self.material.clone() {
+                let any = !crate::materials::selected_meshes(st).is_empty();
+                let r = ui
+                    .add_enabled(any, egui::Button::new("Use on the selected Mesh3D"))
+                    .on_hover_text("Puts the material just downloaded on the selected Mesh3D: its color, normal, roughness, metal, height and occlusion pictures, each in its slot (any of them can be changed or cleared in the inspector).")
+                    .on_disabled_hover_text("Select a Mesh3D in the blueprint to put this material on it.");
+                if r.clicked() {
+                    let maps = crate::materials::found(st, &dir);
+                    self.note = crate::materials::apply(st, &maps);
+                }
                 ui.separator();
             }
             let (site, url) = match self.source {

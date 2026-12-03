@@ -88,6 +88,10 @@ exported game starts with them next time (playing in the editor always uses the 
 | `max_lights` | `8` | The most 3D lights used at once (the shadow-casting sun counts first). (0 to 16) |
 | `specular` | `true` | Shiny highlights on 3D surfaces. |
 | `normal_maps` | `true` | Surface bumps from normal-map textures. |
+| `material_maps` | `true` | Roughness, metal and ambient-occlusion maps on 3D surfaces (each Mesh3D's Material settings; models' own maps too). Off: those maps are ignored. |
+| `height_maps` | `true` | Depth from height maps (parallax): surfaces look raised and sunken as the camera moves. |
+| `height_quality` | `16` | Steps a height map is traced in (4–64): more is smoother at steep angles and costs more. |
+| `reflections` | `true` | 3D surfaces reflect the sky (each Mesh3D's `reflect` and `metallic`). |
 | `lights_2d` | `true` | 2D lighting (a Camera2D's ambient dark and Light2D objects). |
 
 ### Shadows

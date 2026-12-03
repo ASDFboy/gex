@@ -48,6 +48,8 @@ struct Globals {
     screen: vec4<f32>,
     // a full-screen shader's four values
     user: vec4<f32>,
+    // x = material maps on, y = height maps on, z = height steps, w = reflections on
+    mat_opts: vec4<f32>,
     lights: array<Light, 16>,
 };
 
@@ -59,6 +61,13 @@ struct Globals {
 // Meshes only: the normal map (flat blue when there's none), and baked light (maps).
 @group(1) @binding(2) var normal_tex: texture_2d<f32>;
 @group(1) @binding(3) var lightmap_tex: texture_2d<f32>;
+// Meshes only, each white when not set: roughness, metal, height and occlusion maps (glTF packs
+// roughness in green and metal in blue of one), and the sky for reflections.
+@group(1) @binding(4) var rough_tex: texture_2d<f32>;
+@group(1) @binding(5) var metal_tex: texture_2d<f32>;
+@group(1) @binding(6) var height_tex: texture_2d<f32>;
+@group(1) @binding(7) var ao_tex: texture_2d<f32>;
+@group(1) @binding(8) var sky_tex: texture_2d<f32>;
 
 fn encode(c: vec4<f32>) -> vec4<f32> {
     let lo = c.rgb * 12.92;
@@ -81,6 +90,11 @@ struct InstanceIn {
     @location(12) extra1: vec4<f32>,
     // x = receives shadows, y = fogged, zw = texture scroll per second
     @location(13) extra2: vec4<f32>,
+    // x = metallic, y = roughness map strength, z = reflect, w = occlusion strength
+    @location(14) pbr: vec4<f32>,
+    // x = height scale, y = reflection blur, z = map flags (1 rough, 2 metal, 4 height, 8 occlusion,
+    // 16 height inverted, 32/64 roughness in green/metal in blue (glTF's packing)), w = unused
+    @location(15) pbr2: vec4<f32>,
 };
 
 // Exposure, then the chosen tonemap (3D light can be brighter than the screen shows).
@@ -130,6 +144,8 @@ struct MeshOut {
     @location(6) extra0: vec4<f32>,
     @location(7) extra1: vec4<f32>,
     @location(8) extra2: vec4<f32>,
+    @location(9) pbr: vec4<f32>,
+    @location(10) pbr2: vec4<f32>,
 };
 
 @vertex
@@ -147,7 +163,81 @@ fn vs_mesh(v: MeshIn, i: InstanceIn) -> MeshOut {
     o.extra0 = i.extra0;
     o.extra1 = i.extra1;
     o.extra2 = i.extra2;
+    o.pbr = i.pbr;
+    o.pbr2 = i.pbr2;
     return o;
+}
+
+fn has_map(o: MeshOut, bit: u32) -> bool {
+    return (u32(o.pbr2.z + 0.5) & bit) != 0u;
+}
+
+// How deep a spot of the height map is (0 the top, 1 the bottom).
+fn depth_at(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, inverted: bool) -> f32 {
+    let h = textureSampleGrad(height_tex, samp, uv, dx, dy).r;
+    return select(1.0 - h, h, inverted);
+}
+
+// Parallax occlusion: where the eye's ray meets the surface the height map describes, as a
+// texture position. Unchanged without a height map.
+fn with_parallax(o: MeshOut) -> MeshOut {
+    var out = o;
+    // (Worked out before any branch: derivatives need every pixel together.)
+    let n = normalize(o.normal);
+    let dp1 = dpdx(o.world);
+    let dp2 = dpdy(o.world);
+    let duv1 = dpdx(o.uv);
+    let duv2 = dpdy(o.uv);
+    if (!has_map(o, 4u) || g.mat_opts.y < 0.5 || o.pbr2.x <= 0.0) {
+        return out;
+    }
+    let dp2perp = cross(dp2, n);
+    let dp1perp = cross(n, dp1);
+    let t = dp2perp * duv1.x + dp1perp * duv2.x;
+    let b = dp2perp * duv1.y + dp1perp * duv2.y;
+    let inv = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+    var view = normalize(g.eye.xyz - o.world);
+    // Seen from behind (two-sided): trace from that side.
+    let nn = select(n, -n, dot(n, view) < 0.0);
+    let vt = vec3<f32>(dot(view, t * inv), dot(view, b * inv), max(dot(view, nn), 0.05));
+    let inverted = has_map(o, 16u);
+    // More steps looking along the surface, fewer straight on.
+    let steps = clamp(mix(g.mat_opts.z, g.mat_opts.z * 0.35, vt.z), 4.0, 64.0);
+    let layer = 1.0 / steps;
+    let shift = vt.xy / vt.z * o.pbr2.x * layer;
+    var uv = o.uv;
+    var depth = 0.0;
+    var here = depth_at(uv, duv1, duv2, inverted);
+    var prev_uv = uv;
+    var prev_gap = 0.0;
+    for (var i = 0; i < 64; i = i + 1) {
+        if (depth >= here || f32(i) >= steps) {
+            break;
+        }
+        prev_uv = uv;
+        prev_gap = here - depth;
+        uv = uv - shift;
+        depth = depth + layer;
+        here = depth_at(uv, duv1, duv2, inverted);
+    }
+    // Between the last two steps, where the ray crossed.
+    let after = here - depth;
+    let w = after / (after - prev_gap + 1e-5);
+    out.uv = mix(uv, prev_uv, clamp(w, 0.0, 1.0));
+    return out;
+}
+
+// The sky in a direction: the Environment's panorama (blurrier at higher levels) or its colors.
+fn sky_color(dir: vec3<f32>, level: f32) -> vec3<f32> {
+    if (g.counts.y > 0.5) {
+        let u = atan2(dir.x, -dir.z) / 6.2831853 + 0.5;
+        let v = acos(clamp(dir.y, -1.0, 1.0)) / 3.14159265;
+        return textureSampleLevel(sky_tex, samp, vec2<f32>(u, v), level).rgb * g.fog_opts.z;
+    }
+    if (dir.y >= 0.0) {
+        return mix(g.sky_horizon.rgb, g.sky_top.rgb, pow(dir.y, 0.6)) * g.fog_opts.z;
+    }
+    return mix(g.sky_horizon.rgb, g.ground.rgb, pow(-dir.y, 0.4)) * g.fog_opts.z;
 }
 
 fn shadow_tap(c: f32, uv: vec2<f32>, z: f32) -> f32 {
@@ -214,6 +304,15 @@ fn surface_normal(o: MeshOut, nm: vec4<f32>) -> vec3<f32> {
 }
 
 fn shade(o: MeshOut, base: vec4<f32>, nm: vec4<f32>, lm: vec4<f32>) -> vec4<f32> {
+    // The material maps (each white when not set), read before any branch.
+    let rs = textureSample(rough_tex, samp, o.uv);
+    let ms = textureSample(metal_tex, samp, o.uv);
+    let aos = textureSample(ao_tex, samp, o.uv).r;
+    let maps = g.mat_opts.x > 0.5;
+    let rough = select(0.0, select(rs.r, rs.g, has_map(o, 32u)) * o.pbr.y, maps && has_map(o, 1u));
+    let metal = o.pbr.x * select(1.0, select(ms.r, ms.b, has_map(o, 64u)), maps && has_map(o, 2u));
+    let ao = mix(1.0, aos, select(0.0, o.pbr.w, maps && has_map(o, 8u)));
+    let shine = o.mat.x * (1.0 - rough);
     var n = surface_normal(o, nm);
     let baked = (u32(o.mat.w + 0.5) & 2u) != 0u;
     let view = normalize(g.eye.xyz - o.world);
@@ -221,10 +320,11 @@ fn shade(o: MeshOut, base: vec4<f32>, nm: vec4<f32>, lm: vec4<f32>) -> vec4<f32>
     if (dot(n, view) < 0.0) {
         n = -n;
     }
-    var light = g.ambient.rgb;
+    var light = g.ambient.rgb * ao;
+    var shiny = vec3<f32>(0.0);
     if (baked) {
         // A map's baked light (stored at half strength) replaces the sun and the ambient.
-        light = lm.rgb * 2.0;
+        light = lm.rgb * 2.0 * ao;
     }
     let count = i32(g.counts.x);
     for (var k = 0; k < count; k = k + 1) {
@@ -254,11 +354,23 @@ fn shade(o: MeshOut, base: vec4<f32>, nm: vec4<f32>, lm: vec4<f32>) -> vec4<f32>
         }
         let diff = max(dot(n, to_light), 0.0);
         let h = normalize(to_light + view);
-        let spec = pow(max(dot(n, h), 0.0), 8.0 + 120.0 * o.mat.x) * o.mat.x * l.extra.z * g.light_opts.y;
-        light = light + l.color.rgb * (diff + spec) * atten;
+        let spec = pow(max(dot(n, h), 0.0), 8.0 + 120.0 * shine) * shine * l.extra.z * g.light_opts.y;
+        light = light + l.color.rgb * diff * atten;
+        shiny = shiny + l.color.rgb * spec * atten;
     }
     let glow = base.rgb * o.mat.y * o.extra0.rgb;
-    var c = base.rgb * light + glow;
+    // Metal has little color of its own beside its highlights and reflections.
+    var c = base.rgb * light * (1.0 - 0.85 * metal) + base.rgb * shiny * (1.0 + 2.0 * metal) + glow;
+    // Reflections of the sky: stronger at glancing angles, blurrier when rough, tinted by metal.
+    let amount = o.pbr.z;
+    if (amount > 0.0 && g.mat_opts.w > 0.5) {
+        let fres = pow(1.0 - max(dot(n, view), 0.0), 5.0);
+        let k = clamp(amount + (1.0 - amount) * fres * amount, 0.0, 1.0);
+        let blur = clamp(o.pbr2.y + rough, 0.0, 1.0);
+        let r = reflect(-view, n);
+        let tint = mix(vec3<f32>(1.0), base.rgb, metal);
+        c = mix(c, sky_color(r, blur * 8.0) * tint, k);
+    }
     if (o.mat.z > 0.5 || g.light_opts.w < 0.5) {
         // Unlit (or lighting turned off): the texture as it is (plus glow).
         c = base.rgb + glow;
@@ -279,7 +391,8 @@ fn shade(o: MeshOut, base: vec4<f32>, nm: vec4<f32>, lm: vec4<f32>) -> vec4<f32>
 }
 
 @fragment
-fn fs_mesh(o: MeshOut) -> @location(0) vec4<f32> {
+fn fs_mesh(o0: MeshOut) -> @location(0) vec4<f32> {
+    let o = with_parallax(o0);
     let base = textureSample(tex, samp, o.uv) * o.color;
     let nm = textureSample(normal_tex, samp, o.uv);
     let lm = textureSample(lightmap_tex, samp, o.uv2);
@@ -291,7 +404,8 @@ fn fs_mesh(o: MeshOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_mesh_alpha(o: MeshOut) -> @location(0) vec4<f32> {
+fn fs_mesh_alpha(o0: MeshOut) -> @location(0) vec4<f32> {
+    let o = with_parallax(o0);
     let base = textureSample(tex, samp, o.uv) * o.color;
     let nm = textureSample(normal_tex, samp, o.uv);
     let lm = textureSample(lightmap_tex, samp, o.uv2);
@@ -300,7 +414,8 @@ fn fs_mesh_alpha(o: MeshOut) -> @location(0) vec4<f32> {
 
 // Multiply blending: the color comes out premultiplied, so clear parts leave things as they are.
 @fragment
-fn fs_mesh_mul(o: MeshOut) -> @location(0) vec4<f32> {
+fn fs_mesh_mul(o0: MeshOut) -> @location(0) vec4<f32> {
+    let o = with_parallax(o0);
     let base = textureSample(tex, samp, o.uv) * o.color;
     let nm = textureSample(normal_tex, samp, o.uv);
     let lm = textureSample(lightmap_tex, samp, o.uv2);

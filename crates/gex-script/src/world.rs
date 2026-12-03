@@ -1507,11 +1507,22 @@ impl Game {
                 continue;
             }
             let mesh = n.text("mesh").to_string();
+            let terrain = mesh.eq_ignore_ascii_case("terrain");
+            let detail = n.num("terrain_detail", 128.0).clamp(1.0, 1024.0) as u32;
             let m = st.tree.global_matrix(id);
-            let key = format!("{}{:?}", mesh, m);
+            let key = if terrain { format!("terrain {} {} {:?}", n.text("heightmap"), detail, m) } else { format!("{}{:?}", mesh, m) };
             keep.insert(id);
             if st.mesh_colliders.get(&id).is_none_or(|c| c.0 != key) {
-                let (v, t) = if gex_assets::model::is_model(&mesh) {
+                let (v, t) = if terrain {
+                    // Ground from a heightmap: its own triangles.
+                    match gex_assets::terrain::cached(&st.vfs, n.text("heightmap"), detail) {
+                        Ok(g) => (g.positions.clone(), g.indices.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()),
+                        Err(e) => {
+                            st.logs.push(LogLine { kind: LogKind::Error, text: format!("collision for {}: {}", n.name, e), file: None, line: 0 });
+                            (Vec::new(), Vec::new())
+                        }
+                    }
+                } else if gex_assets::model::is_model(&mesh) {
                     match gex_assets::model::cached(&st.vfs, &mesh) {
                         Ok(model) => model.triangles(),
                         Err(e) => {

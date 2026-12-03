@@ -45,6 +45,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("RAYCAST", "(x, y, dx, dy, length, ignore, layers)", "the first 2D body along a line: [object:, x:, y:, nx:, ny:, distance:] or NULL; layers (like \"world, enemies\") limits what it can hit"),
     ("RAYCAST_3D", "(x, y, z, dx, dy, dz, length, ignore, layers)", "the same in 3D"),
     ("DISTANCE", "(a, b)", "how far apart two objects are"),
+    ("HEIGHT_AT", "(terrain, x, z)", "how high a terrain Mesh3D's ground is at a world x, z (the world y there), or NULL off its edges"),
     ("PLAY_SOUND", "(file, volume, pitch, pan, echo)", "plays a sound file once (res:// or hl2://...); pan -1 left to 1 right, echo 0 to 1; gives its id"),
     ("ACHIEVE", "(name)", "unlocks an achievement: kept on this computer and sent to Steam, Newgrounds and Game Jolt where it's set up (Project settings → Online); gives TRUE the first time, and runs on_achievement(name)"),
     ("ACHIEVED", "(name)", "TRUE if an achievement has been unlocked (on this computer)"),
@@ -842,6 +843,19 @@ impl Host for EngineHost {
                         ("distance", num(h.distance as f64)),
                     ]),
                 })
+            }
+            "HEIGHT_AT" => {
+                let id = target(st, a.first())?;
+                let n = &st.tree.objects[id];
+                let detail = n.num("terrain_detail", 128.0).clamp(1.0, 1024.0) as u32;
+                let t = gex_assets::terrain::cached(&st.vfs, n.text("heightmap"), detail).map_err(|e| jlb::value::fault(format!("HEIGHT_AT: {}", e)))?;
+                let m = st.tree.global_matrix(id);
+                // Into the ground's own space, then the height there back out to the world.
+                let p = m.inverse().transform_point3(glam::Vec3::new(num_arg(&a, 1, 0.0) as f32, 0.0, num_arg(&a, 2, 0.0) as f32));
+                if p.x.abs() > 0.5 || p.z.abs() > 0.5 {
+                    return Ok(Value::Null);
+                }
+                Ok(num(m.transform_point3(glam::Vec3::new(p.x, t.height_at(p.x, p.z), p.z)).y as f64))
             }
             "DISTANCE" => {
                 let x = target(st, a.first())?;

@@ -204,6 +204,7 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 | `RAYCAST(x, y, dx, dy, length, ignore, layers)` | the first 2D body along a line: [object:, x:, y:, nx:, ny:, distance:] or NULL; layers (like "world, enemies") limits what it can hit |
 | `RAYCAST_3D(x, y, z, dx, dy, dz, length, ignore, layers)` | the same in 3D |
 | `DISTANCE(a, b)` | how far apart two objects are |
+| `HEIGHT_AT(terrain, x, z)` | how high a terrain Mesh3D's ground is at a world x, z (the world y), or NULL past its edges |
 | `FIND_PATH(tilemap, x1, y1, x2, y2)` | a walkable path through a TileMap2D: a table of [x:, y:] points, or NULL |
 
 ### Sound

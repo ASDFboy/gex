@@ -47,6 +47,7 @@ mod online_ui;
 mod asset_store;
 mod pixel;
 mod jlb_docs;
+mod materials;
 
 use std::path::PathBuf;
 

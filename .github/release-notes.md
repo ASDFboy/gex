@@ -2,6 +2,14 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.4:
+- Materials (every part optional: nothing looks different until you set it):
+  - Roughness maps (per-pixel gloss), metal (a number and/or a map, with highlights and reflections tinted by the surface), sky reflections (amount and blur, stronger at glancing angles), ambient-occlusion maps, and height maps for parallax depth (scale and invert). They're in each Mesh3D's Material settings.
+  - glTF models use their own normal, roughness/metal and occlusion maps (turn off with model_maps).
+  - One click: right-click a downloaded material folder → Use as material on the selected Mesh3D (Poly Haven, ambientCG and the usual names: color, normal, roughness, metal, displacement, AO), or the button that appears after downloading one in Find assets online. Right-click any picture → Use on the selected Mesh3D as → any slot.
+  - Settings → Graphics: material maps, height maps (and their quality) and reflections can each be turned off.
+- Terrain: a Mesh3D with mesh "terrain" is ground shaped by a heightmap picture (white highest), as detailed as you like; it has collision, and HEIGHT_AT(terrain, x, z) gives the ground's height at a point.
+
 New in 0.8.3:
 - Collisions:
   - Collider2Ds (and bodies) touch anything solid: solid TileMap2Ds and solid sprites. COLLIDING() lists them and on_collide_start/on_collide/on_collide_end run for them (the other object is the tile map or sprite). An object's own solid parts don't count against it.
