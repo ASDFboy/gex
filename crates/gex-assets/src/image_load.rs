@@ -12,6 +12,29 @@ pub struct Rgba {
     pub pixels: Vec<u8>,
 }
 
+/// A picture's sprite settings: its `.sprite` file, or for an Aseprite file the frames, speed
+/// and tags it has (a `.sprite` file beside one can still set its origin, mask and speed).
+pub fn picture_settings(vfs: &Vfs, path: &str) -> Option<gex_core::render::PictureSettings> {
+    let own = vfs.read_text(&gex_core::render::PictureSettings::file_for(path)).ok().and_then(|t| gex_core::render::PictureSettings::parse(&t));
+    if !crate::aseprite::is_aseprite(path) {
+        return own;
+    }
+    let from_file = crate::aseprite::settings(&vfs.read(path).ok()?)?;
+    Some(match own {
+        // The frames are always the file's (the sheet is laid out from them).
+        Some(mut s) => {
+            s.hframes = from_file.hframes;
+            s.vframes = from_file.vframes;
+            s.frames = from_file.frames;
+            if s.animations.is_empty() {
+                s.animations = from_file.animations;
+            }
+            s
+        }
+        None => from_file,
+    })
+}
+
 pub fn load_image(vfs: &Vfs, path: &str) -> Result<Rgba, String> {
     let lower = path.to_ascii_lowercase();
     if lower.ends_with(".vmt") {
@@ -37,6 +60,10 @@ pub fn decode_image(path: &str, bytes: &[u8]) -> Result<Rgba, String> {
     if lower.ends_with(".psd") {
         return psd(bytes).map_err(|e| format!("{}: {}", path, e));
     }
+    // Aseprite's own files: every frame, as a sheet.
+    if crate::aseprite::is_aseprite(&lower) {
+        return crate::aseprite::sheet(bytes).map(|s| s.0).map_err(|e| format!("{}: {}", path, e));
+    }
     // By its ending first (TGA has no signature to recognise it by), then by its contents.
     let by_name = image::ImageFormat::from_path(crate::model::map_base(path)).ok().and_then(|f| image::load_from_memory_with_format(bytes, f).ok());
     let img = match by_name {
@@ -50,7 +77,7 @@ pub fn decode_image(path: &str, bytes: &[u8]) -> Result<Rgba, String> {
 /// An image's size in pixels, reading as little of the file as it can.
 pub fn image_size(vfs: &Vfs, path: &str) -> Result<[u32; 2], String> {
     let lower = path.to_ascii_lowercase();
-    if !(lower.ends_with(".vmt") || lower.ends_with(".vtf") || lower.ends_with(".svg") || lower.ends_with(".psd")) {
+    if !(lower.ends_with(".vmt") || lower.ends_with(".vtf") || lower.ends_with(".svg") || lower.ends_with(".psd") || crate::aseprite::is_aseprite(&lower)) {
         // A file on disk: only its first bytes (where the size is written) are read.
         if let Some(p) = vfs.disk_file(path) {
             if let Ok(r) = image::ImageReader::open(&p).and_then(|r| r.with_guessed_format()) {

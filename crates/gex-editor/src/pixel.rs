@@ -1,10 +1,11 @@
 //! The Sprite editor: pixel art with layers, frames, tags (named animations) and onion skin,
 //! opened in a tab like the Sound maker.
 //!
-//! It edits pictures themselves (PNG, JPEG, GIF, BMP, TGA, WebP, TIFF, ICO, QOI, PNM), and
-//! reads Aseprite files. Frames are laid out as a sprite sheet in the picture, with the
-//! picture's sprite settings (`hero.png.sprite`: frames, speed and tags as animations), so a
-//! Sprite2D only needs the picture. Layers are for drawing: saving merges them into the picture.
+//! It edits pictures themselves (PNG, JPEG, GIF, BMP, TGA, WebP, TIFF, ICO, QOI, PNM) and
+//! Aseprite files. An Aseprite file is saved as one, with its layers, frames and their times,
+//! tags and palette (the engine shows it as a sheet of its frames). Other pictures get their
+//! frames laid out as a sprite sheet in the picture, with the picture's sprite settings
+//! (`hero.png.sprite`: frames, speed and tags as animations), and their layers merged.
 //! While it's open, the sprite is kept as text (the editor's undo and unsaved-changes dot work
 //! on that), but only the picture is ever written.
 
@@ -32,25 +33,19 @@ fn stem_of(res: &str) -> &str {
     res.rsplit_once('.').map(|(s, _)| s).filter(|s| !s.ends_with('/')).unwrap_or(res)
 }
 
-/// Aseprite's own files, read into the Sprite editor.
+/// Aseprite's own files: opened and saved as themselves, layers and all.
 pub fn is_aseprite(res: &str) -> bool {
-    let r = res.to_lowercase();
-    r.ends_with(".aseprite") || r.ends_with(".ase")
+    gex_assets::aseprite::is_aseprite(res)
 }
 
-/// A picture the Sprite editor opens (and saves to: Aseprite files save as a .png beside them).
+/// A picture the Sprite editor opens and saves to.
 pub fn is_pixel(res: &str) -> bool {
     WRITES.contains(&ext_of(res).as_str()) || is_aseprite(res)
 }
 
-/// The picture saving writes: the picture itself, or for an Aseprite file a .png of the
-/// same name.
+/// The picture saving writes (the picture itself).
 pub fn sheet_of(res: &str) -> String {
-    if is_aseprite(res) {
-        format!("{}.png", stem_of(res))
-    } else {
-        res.to_string()
-    }
+    res.to_string()
 }
 
 // ------------------------------------------------------------------------------------ the file
@@ -62,6 +57,13 @@ pub struct Layer {
     pub visible: bool,
     #[serde(default = "full")]
     pub opacity: u8,
+    /// Aseprite's blend mode (0: normal), kept for Aseprite files.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub blend: u16,
+}
+
+fn is_zero(v: &u16) -> bool {
+    *v == 0
 }
 
 fn yes() -> bool {
@@ -91,6 +93,9 @@ struct FileData {
     tags: Vec<Tag>,
     #[serde(default)]
     palette: Vec<String>,
+    /// Each frame's own time in milliseconds (an Aseprite file's), when they differ.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    durations: Vec<u16>,
 }
 
 /// A sprite in memory: every cel is width × height RGBA (not premultiplied).
@@ -104,6 +109,9 @@ pub struct Doc {
     pub cels: Vec<Vec<Vec<u8>>>,
     pub tags: Vec<Tag>,
     pub palette: Vec<[u8; 4]>,
+    /// Each frame's own time in milliseconds, kept from an Aseprite file (used while there's
+    /// one for every frame; otherwise every frame takes 1/fps).
+    pub durations: Vec<u16>,
 }
 
 /// A starting palette: PICO-8's sixteen colors and a few grays.
@@ -117,10 +125,11 @@ impl Doc {
             w,
             h,
             fps: 8.0,
-            layers: vec![Layer { name: "Layer 1".into(), visible: true, opacity: 255 }],
+            layers: vec![Layer { name: "Layer 1".into(), visible: true, opacity: 255, blend: 0 }],
             cels: vec![vec![vec![0; (w * h * 4) as usize]]],
             tags: Vec::new(),
             palette: DEFAULT_PALETTE.iter().map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8, 255]).collect(),
+            durations: Vec::new(),
         }
     }
 
@@ -165,7 +174,7 @@ impl Doc {
             cels.push(out);
         }
         let palette = f.palette.iter().filter_map(|h| parse_hex(h)).collect::<Vec<_>>();
-        Ok(Doc { w: f.width, h: f.height, fps: f.fps, layers: f.layers, cels, tags: f.tags, palette })
+        Ok(Doc { w: f.width, h: f.height, fps: f.fps, layers: f.layers, cels, tags: f.tags, palette, durations: f.durations })
     }
 
     pub fn to_text(&self) -> String {
@@ -178,6 +187,7 @@ impl Doc {
             cels,
             tags: self.tags.clone(),
             palette: self.palette.iter().map(|c| hex(*c)).collect(),
+            durations: self.durations.clone(),
         };
         ron::ser::to_string_pretty(&f, ron::ser::PrettyConfig::new().struct_names(false)).unwrap_or_default()
     }
@@ -249,34 +259,51 @@ impl Doc {
 
     /// From an Aseprite file: its image layers (not groups), frames, tags and speed.
     pub fn from_aseprite(bytes: &[u8]) -> Result<Doc, String> {
-        let a = asefile::AsepriteFile::read(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
-        let (w, h) = (a.width() as u32, a.height() as u32);
-        if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
-            return Err("odd size".into());
+        let a = gex_assets::aseprite::read(bytes)?;
+        if a.w > MAX_SIDE || a.h > MAX_SIDE {
+            return Err("too big for the Sprite editor".into());
         }
-        let ids: Vec<u32> = (0..a.num_layers()).filter(|i| matches!(a.layer(*i).layer_type(), asefile::LayerType::Image)).collect();
-        if ids.is_empty() || a.num_frames() == 0 {
-            return Err("no layers or frames".into());
+        let n = (a.w * a.h * 4) as usize;
+        let mut d = Doc::new(a.w, a.h);
+        d.layers = a.layers.iter().map(|l| Layer { name: l.name.clone(), visible: l.visible, opacity: l.opacity, blend: l.blend }).collect();
+        d.cels = a.frames.iter().map(|f| f.cels.iter().map(|c| c.clone().unwrap_or_else(|| vec![0; n])).collect()).collect();
+        d.tags = a.tags.iter().map(|t| Tag { name: t.name.replace([' ', ';', '=', ','], "_"), from: t.from as usize, to: t.to as usize }).collect();
+        let ms: Vec<u16> = a.frames.iter().map(|f| f.ms).collect();
+        let avg = ms.iter().map(|m| *m as u32).sum::<u32>() / ms.len().max(1) as u32;
+        d.fps = if avg > 0 { (1000.0 / avg as f32).clamp(0.5, 60.0) } else { 8.0 };
+        // Frames with times of their own keep them.
+        if ms.iter().any(|m| *m != ms[0]) {
+            d.durations = ms;
         }
-        let mut d = Doc::new(w, h);
-        d.layers = ids.iter().map(|i| {
-            let l = a.layer(*i);
-            Layer { name: l.name().to_string(), visible: l.is_visible(), opacity: l.opacity() }
-        }).collect();
-        d.cels = (0..a.num_frames()).map(|f| ids.iter().map(|l| a.frame(f).layer(*l).image().into_raw()).collect()).collect();
-        d.tags = (0..a.num_tags()).map(|t| {
-            let t = a.tag(t);
-            Tag { name: t.name().replace([' ', ';', '=', ','], "_"), from: t.from_frame() as usize, to: t.to_frame() as usize }
-        }).collect();
-        let ms: u32 = (0..a.num_frames()).map(|f| a.frame(f).duration()).sum::<u32>() / a.num_frames();
-        d.fps = if ms > 0 { (1000.0 / ms as f32).clamp(0.5, 60.0) } else { 8.0 };
-        if let Some(p) = a.palette() {
-            let colors: Vec<[u8; 4]> = (0..p.num_colors()).filter_map(|i| p.color(i)).map(|c| c.raw_rgba8()).filter(|c| c[3] > 0).take(256).collect();
-            if !colors.is_empty() {
-                d.palette = colors;
-            }
+        let colors: Vec<[u8; 4]> = a.palette.iter().copied().filter(|c| c[3] > 0).take(256).collect();
+        if !colors.is_empty() {
+            d.palette = colors;
         }
         Ok(d)
+    }
+
+    /// As an Aseprite file: its layers, frames (with their times), tags and palette.
+    pub fn to_aseprite(&self) -> Result<Vec<u8>, String> {
+        use gex_assets::aseprite as ase;
+        let uniform = (1000.0 / self.fps.max(0.5)).round() as u16;
+        let own = self.durations.len() == self.frames();
+        let s = ase::Sprite {
+            w: self.w,
+            h: self.h,
+            layers: self.layers.iter().map(|l| ase::Layer { name: l.name.clone(), visible: l.visible, opacity: l.opacity, blend: l.blend }).collect(),
+            frames: self
+                .cels
+                .iter()
+                .enumerate()
+                .map(|(f, row)| ase::Frame {
+                    ms: if own { self.durations[f] } else { uniform },
+                    cels: row.iter().map(|px| px.chunks_exact(4).any(|p| p[3] > 0).then(|| px.clone())).collect(),
+                })
+                .collect(),
+            tags: self.tags.iter().map(|t| ase::Tag { name: t.name.clone(), from: t.from as u16, to: t.to as u16 }).collect(),
+            palette: self.palette.clone(),
+        };
+        ase::write(&s)
     }
 
     /// The `animations` text a Sprite2D takes ("idle=0-3; run=4-9").
@@ -1015,6 +1042,18 @@ pub fn save_picture(st: &mut EditorState, res: &str) -> Result<(), String> {
     LAST_PALETTE.with(|p| *p.borrow_mut() = Some(doc.palette.clone()));
     let sheet = sheet_of(res);
     let path = st.project.res_to_path(&sheet).ok_or("not in the project")?;
+    // An Aseprite file stays one, with its layers; its frames and tags are in it already (the
+    // engine reads them from it), so no sprite settings are written.
+    if is_aseprite(res) {
+        let bytes = doc.to_aseprite()?;
+        gex_core::project::write_if_changed(&path, &bytes).map_err(|e| e.to_string())?;
+        st.forget_picture_meta(&sheet);
+        if let Some(r) = &mut st.renderer {
+            r.reload_textures();
+        }
+        st.status = format!("saved {}", sheet);
+        return Ok(());
+    }
     let img = image::DynamicImage::ImageRgba8(doc.sheet());
     let fmt = image::ImageFormat::from_path(&path).map_err(|e| e.to_string())?;
     // Formats without see-through pixels get colors only (or grays).
@@ -1055,9 +1094,6 @@ pub fn edit_picture(st: &mut EditorState, picture: &str) {
     if !is_pixel(picture) {
         st.status = format!("the Sprite editor can't save {} files (it opens PNG, JPEG, GIF, BMP, TGA, WebP, TIFF, ICO, QOI and PNM pictures)", ext_of(picture));
         return;
-    }
-    if is_aseprite(picture) {
-        st.log(gex_script::LogKind::Info, format!("{} saves as {} (Aseprite's own file stays as it was)", picture, sheet_of(picture)));
     }
     st.open_in_tab(picture, None);
 }
@@ -1287,7 +1323,7 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
                             let img = img.to_rgba8();
                             ed.checkpoint();
                             let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Picture".into());
-                            ed.doc.layers.insert(ed.layer + 1, Layer { name, visible: true, opacity: 255 });
+                            ed.doc.layers.insert(ed.layer + 1, Layer { name, visible: true, opacity: 255, blend: 0 });
                             let blank = ed.doc.blank();
                             for row in &mut ed.doc.cels {
                                 row.insert(ed.layer + 1, blank.clone());
@@ -2069,7 +2105,10 @@ fn timeline_ui(ui: &mut egui::Ui, ed: &mut Ed) {
         if ui.button(if playing { "■ Stop" } else { "▶ Play" }).tip("Plays the frames, or the tag the current frame is in (Enter)").clicked() {
             ed.playing = if playing { None } else { Some(ui.input(|i| i.time)) };
         }
-        let r = ui.add(egui::DragValue::new(&mut ed.doc.fps).range(0.5..=60.0).speed(0.1).suffix(" fps")).tip("Frames a second (written to the sheet's sprite settings)");
+        let r = ui.add(egui::DragValue::new(&mut ed.doc.fps).range(0.5..=60.0).speed(0.1).suffix(" fps")).tip("Frames a second (every frame the same; written to the picture's sprite settings, or into an Aseprite file)");
+        if r.changed() {
+            ed.doc.durations.clear();
+        }
         if r.changed() {
             ed.version += 1;
         }
@@ -2132,7 +2171,7 @@ fn timeline_ui(ui: &mut egui::Ui, ed: &mut Ed) {
         if ui.button("+ Layer").clicked() {
             ed.checkpoint();
             let n = ed.doc.layers.len() + 1;
-            ed.doc.layers.insert(ed.layer + 1, Layer { name: format!("Layer {}", n), visible: true, opacity: 255 });
+            ed.doc.layers.insert(ed.layer + 1, Layer { name: format!("Layer {}", n), visible: true, opacity: 255, blend: 0 });
             let blank = ed.doc.blank();
             for row in &mut ed.doc.cels {
                 row.insert(ed.layer + 1, blank.clone());
@@ -2375,7 +2414,7 @@ mod tests {
     fn files_keep_everything() {
         let mut d = Doc::new(4, 3);
         d.cels[0][0][0..4].copy_from_slice(&[255, 0, 0, 255]);
-        d.layers.push(Layer { name: "top".into(), visible: false, opacity: 128 });
+        d.layers.push(Layer { name: "top".into(), visible: false, opacity: 128, blend: 0 });
         for row in &mut d.cels {
             row.push(vec![7; 48]);
         }
@@ -2390,7 +2429,7 @@ mod tests {
     #[test]
     fn layers_stack_and_sheets_lay_out() {
         let mut d = Doc::new(2, 1);
-        d.layers.push(Layer { name: "b".into(), visible: true, opacity: 255 });
+        d.layers.push(Layer { name: "b".into(), visible: true, opacity: 255, blend: 0 });
         d.cels[0].push(vec![0; 8]);
         d.cels[0][0][0..4].copy_from_slice(&[0, 0, 255, 255]);
         d.cels[0][1][0..4].copy_from_slice(&[255, 0, 0, 255]);
@@ -2463,6 +2502,40 @@ mod tests {
         assert_eq!(d.fps, 10.0);
     }
 
+    /// An Aseprite file is opened and saved as one: layers, tags and frame times kept, and
+    /// the engine sees the new pixels (as a sheet, with its tags as animations).
+    #[test]
+    fn aseprite_files_stay_aseprite_files() {
+        let dir = std::env::temp_dir().join(format!("gex-sprite-ase-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let p = crate::templates::create_demo(&dir).unwrap();
+        let mut st = crate::state::EditorState::new(p);
+        std::fs::write(dir.join("hero.aseprite"), include_bytes!("../testdata/tiny.aseprite")).unwrap();
+        st.open_script("res://hero.aseprite", None);
+        let mut d = Doc::parse(&st.scripts["res://hero.aseprite"].text).unwrap();
+        d.cels[1][1][0..4].copy_from_slice(&[0, 200, 0, 255]);
+        d.durations = vec![100, 300];
+        st.scripts.get_mut("res://hero.aseprite").unwrap().text = d.to_text();
+        st.save_script("res://hero.aseprite");
+        assert!(!st.scripts["res://hero.aseprite"].dirty());
+        let bytes = std::fs::read(dir.join("hero.aseprite")).unwrap();
+        assert_eq!(&bytes[4..6], &[0xE0, 0xA5], "still an Aseprite file");
+        assert!(!dir.join("hero.png").exists() && !dir.join("hero.aseprite.sprite").exists(), "nothing beside it");
+        let back = Doc::from_aseprite(&bytes).unwrap();
+        assert_eq!(back.layers, d.layers);
+        assert_eq!(back.cels, d.cels);
+        assert_eq!(back.tags, d.tags);
+        assert_eq!(back.durations, vec![100, 300]);
+        // The engine: a sheet of the two frames, with the tag as an animation.
+        let img = gex_assets::load_image(&st.vfs, "res://hero.aseprite").unwrap();
+        assert_eq!((img.width, img.height), (4, 2));
+        let s = gex_assets::picture_settings(&st.vfs, "res://hero.aseprite").unwrap();
+        assert_eq!((s.hframes, s.vframes), (2, 1));
+        assert_eq!(gex_core::tiles::animation_frames(&s.animations, "walk"), Some(vec![0, 1]));
+        assert!(gex_assets::formats::is_image("res://hero.aseprite"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn turns_outlines_and_colors() {
         let mut d = Doc::new(3, 2);
@@ -2515,7 +2588,7 @@ mod tests {
         assert_eq!(doc.tags, vec![Tag { name: "walk".into(), from: 0, to: 1 }]);
         // A second layer and a third frame, then saved: the picture and its settings.
         let mut d = doc.clone();
-        d.layers.push(Layer { name: "top".into(), visible: true, opacity: 255 });
+        d.layers.push(Layer { name: "top".into(), visible: true, opacity: 255, blend: 0 });
         for row in &mut d.cels {
             let mut px = vec![0; 16];
             px[4..8].copy_from_slice(&[0, 255, 0, 255]);

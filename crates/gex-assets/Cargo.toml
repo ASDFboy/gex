@@ -23,3 +23,4 @@ resvg = { version = "0.45", default-features = false }
 roxmltree = "0.20"
 dot_vox = "5"
 miniz_oxide = "0.8"
+asefile = { package = "ah-asefile", version = "0.4" }

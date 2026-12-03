@@ -61,7 +61,7 @@ impl Images {
             .metas
             .borrow_mut()
             .entry(path.to_string())
-            .or_insert_with(|| vfs.read_text(&gex_core::render::PictureSettings::file_for(path)).ok().and_then(|t| gex_core::render::PictureSettings::parse(&t)).map(Rc::new))
+            .or_insert_with(|| gex_assets::picture_settings(vfs, path).map(Rc::new))
             .clone()?;
         Some((m, self.size(vfs, path)?))
     }

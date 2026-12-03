@@ -1450,7 +1450,7 @@ fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &gex_assets::
                     ui.close();
                 }
             }
-            if !e.is_dir && crate::pixel::is_pixel(&e.name) && ui.button("Edit in Sprite editor").tip("Draws on the picture pixel by pixel, with layers and frames; saving writes the picture itself (layers merged, frames as a sheet with its sprite settings). Aseprite files come in with their layers, frames and tags, and save as a .png beside them").clicked() {
+            if !e.is_dir && crate::pixel::is_pixel(&e.name) && ui.button("Edit in Sprite editor").tip("Draws on the picture pixel by pixel, with layers and frames; saving writes the picture itself (layers merged, frames as a sheet with its sprite settings). Aseprite files are opened and saved as Aseprite files, with their layers, frames and tags").clicked() {
                 crate::pixel::edit_picture(st, &e.path);
                 ui.close();
             }

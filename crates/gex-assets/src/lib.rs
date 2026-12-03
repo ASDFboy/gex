@@ -5,6 +5,7 @@
 //! local Half-Life 2 install. Mounted files are always read in place: nothing here
 //! copies them, and `Vfs::redistributable` lets export tools leave them out.
 
+pub mod aseprite;
 pub mod builtin;
 pub mod formats;
 pub mod image_load;
@@ -17,7 +18,7 @@ pub mod vmt;
 pub mod vpk;
 pub mod vtf;
 
-pub use image_load::{decode_image, image_size, load_image, Rgba};
+pub use image_load::{decode_image, image_size, load_image, picture_settings, Rgba};
 pub use vfs::{Entry, Vfs};
 
 #[cfg(test)]

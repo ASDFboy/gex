@@ -348,7 +348,7 @@ impl EditorState {
             .borrow_mut()
             .entry(path.to_string())
             .or_insert_with(|| {
-                let p = gex_core::render::PictureSettings::parse(&self.vfs.read_text(&gex_core::render::PictureSettings::file_for(path)).ok()?)?;
+                let p = gex_assets::picture_settings(&self.vfs, path)?;
                 let size = gex_assets::image_size(&self.vfs, path).ok()?;
                 Some((std::rc::Rc::new(p), size))
             })

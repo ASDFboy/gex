@@ -140,7 +140,7 @@ impl Vfs {
                 }
                 if e.is_dir() {
                     stack.push(e.path());
-                } else if name.ends_with(".sprite") {
+                } else if name.ends_with(".sprite") || crate::aseprite::is_aseprite(&name) {
                     return true;
                 }
             }

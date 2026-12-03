@@ -14,7 +14,7 @@ use crate::vfs::Vfs;
 
 /// Pictures: anything here can be a sprite, a texture or an icon.
 pub const IMAGES: &[&str] = &[
-    "png", "jpg", "jpeg", "jfif", "gif", "bmp", "tga", "webp", "tif", "tiff", "ico", "qoi", "dds", "hdr", "exr", "pbm", "pgm", "ppm", "pnm", "pam", "ff", "svg", "psd", "vtf", "vmt",
+    "png", "jpg", "jpeg", "jfif", "gif", "bmp", "tga", "webp", "tif", "tiff", "ico", "qoi", "dds", "hdr", "exr", "pbm", "pgm", "ppm", "pnm", "pam", "ff", "svg", "psd", "vtf", "vmt", "aseprite", "ase",
 ];
 /// 3D models (Mesh3D's mesh).
 pub const MODELS: &[&str] = &["glb", "gltf", "obj", "fbx", "dae", "3ds", "stl", "ply", "vox", "mdl", "bsp"];

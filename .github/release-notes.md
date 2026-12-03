@@ -2,6 +2,10 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.7:
+- Aseprite files (.aseprite, .ase) work everywhere a picture does: give one to a Sprite2D (or anything that takes a picture) and it shows its frames as a sprite sheet, with its tags as animations to play with ANIMATE, nothing to set up. A .sprite settings file beside it can still set its origin, mask and speed.
+- The Sprite editor saves Aseprite files as Aseprite files, keeping layers (opacity and blend modes), frames and their times, tags and palette: edit in GEX and Aseprite back and forth. Nothing extra is written beside them.
+
 New in 0.8.6:
 - Origin: every object's Transform has Origin x, y and z: the point of the object that sits at its position and that it turns and scales around. What it draws, how it's clicked and its collision shape move by it; what's inside it doesn't. Scripts: self.origin_x, origin_y, origin_z (TWEEN and the Timeline can change them too).
 - Sprite editor: it edits pictures themselves (PNG, JPEG, GIF, BMP, TGA, WebP, TIFF, ICO, QOI, PNM), saving in their own format; the .pixel file is gone. Frames are saved as a sheet in the picture with its sprite settings, tags included as the picture's animations (a Sprite2D showing it can play them). + Asset → Sprite makes a .png. Layers are merged when saved. Aseprite files still open, and save as a .png beside them.

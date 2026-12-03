@@ -67,7 +67,9 @@ are opened and saved in their own format (an animated GIF opens with its frames)
 drawing and are merged when it's saved. Frames are saved as a sprite sheet in the picture, with
 the picture's sprite settings (frames, speed, and the tags as animations, which a Sprite2D showing
 it can play with `animation`/ANIMATE without animations of its own), so any Sprite2D can show it.
-Aseprite files open with their layers, frames and tags, and save as a .png of the same name.
+Aseprite files (.aseprite, .ase) are opened and saved as Aseprite files, keeping their layers
+(with opacity and blend modes), frames and their times, tags and palette, so you can go back and
+forth between GEX and Aseprite.
 **Use on Sprite2D** gives the selected Sprite2D the sheet, with the tags as its `animations`.
 **Sprite → Export animated GIF** saves a .gif for sharing.
 
@@ -234,7 +236,7 @@ What GEX reads, by file ending. Drag any of them from Assets onto a property or 
 
 | Kind | Formats |
 |---|---|
-| Pictures (sprites, textures, icons) | PNG, JPEG, GIF (first frame), BMP, TGA, WebP, TIFF, ICO, QOI, DDS, HDR, EXR, PBM/PGM/PPM/PAM, farbfeld, SVG (drawn at its own size), Photoshop .psd (the flattened picture), and from a Source game .vtf and .vmt |
+| Pictures (sprites, textures, icons) | PNG, JPEG, GIF (first frame), BMP, TGA, WebP, TIFF, ICO, QOI, DDS, HDR, EXR, PBM/PGM/PPM/PAM, farbfeld, SVG (drawn at its own size), Photoshop .psd (the flattened picture), Aseprite .aseprite/.ase (every frame as a sprite sheet, its tags as animations), and from a Source game .vtf and .vmt |
 | 3D models (Mesh3D's `mesh`) | glTF (.glb, .gltf; with skeletons and animations), FBX (binary and text, 2011 or newer), COLLADA (.dae), Wavefront .obj, 3D Studio .3ds, STL, PLY, MagicaVoxel .vox (a voxel is 10 cm), and from a Source game .mdl models and .bsp maps |
 | Sounds and music | WAV, MP3, MP2, OGG Vorbis, Opus, FLAC, AIFF, CAF, M4A/MP4 (AAC, ALAC), Matroska/WebM audio, and tracker music: .mod, .xm, .s3m, .it |
 
