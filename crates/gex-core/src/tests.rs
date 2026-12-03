@@ -241,3 +241,31 @@ fn z_alone_orders_2d_drawing() {
     assert_eq!(crate::render::draw_order(&t, id("G/Under")), -3.0);
     assert_eq!(crate::render::draw_order(&t, id("Map")), 0.0);
 }
+
+/// The origin is the point at the object's position: what it draws moves by it (scaled and
+/// turned with it), its children don't, and blueprints keep it (and leave it out when it's 0).
+#[test]
+fn origin_moves_what_an_object_draws() {
+    use crate::{BlueprintTree, Object, ObjectKind};
+    use glam::Vec3;
+    let mut t = BlueprintTree::new();
+    let root = t.add(None, Object::new("R", ObjectKind::Object2D));
+    let mut s = Object::new("S", ObjectKind::Sprite2D);
+    s.transform.position = Vec3::new(100.0, 50.0, 0.0);
+    s.transform.scale = Vec3::new(2.0, 2.0, 1.0);
+    s.transform.origin = Vec3::new(10.0, 5.0, 0.0);
+    let sid = t.add(Some(root), s);
+    let c = t.add(Some(sid), Object::new("C", ObjectKind::Sprite2D));
+    let list = crate::render::extract(&t);
+    let at = |id| list.sprites.iter().find(|x| x.object == id).unwrap().model.w_axis.truncate().truncate();
+    assert_eq!(at(sid), glam::Vec2::new(80.0, 40.0), "moved back by origin × scale");
+    assert_eq!(at(c), glam::Vec2::new(100.0, 50.0), "children stay at the position");
+    assert_eq!(t.content_matrix(sid).w_axis.truncate(), Vec3::new(80.0, 40.0, 0.0));
+    assert_eq!(t.global_matrix(sid).w_axis.truncate(), Vec3::new(100.0, 50.0, 0.0));
+    let text = crate::blueprint::save(&t, &|_: &str| Err("none".to_string())).unwrap();
+    assert!(text.contains("origin"), "{}", text);
+    let back = crate::blueprint::load(&text, &|_: &str| Err("none".to_string())).unwrap();
+    let b = back.find_path(None, "R/S").unwrap();
+    assert_eq!(back.objects[b].transform.origin, Vec3::new(10.0, 5.0, 0.0));
+    assert!(!text.contains("origin: (0") , "a 0 origin isn't written");
+}

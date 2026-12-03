@@ -54,16 +54,20 @@ vframes and pivot), plays through its frames by itself (its `picture_speed` mult
 speed; 0 stops it) and is sized to one frame when the picture is put on it. DRAW_SPRITE uses
 them too.
 
-**Drawing sprites (the Sprite editor).** Right-click a folder in Assets → **New sprite (pixel
-art)**, or right-click a picture → **Edit in Sprite editor**. It opens in a tab with:
+**Drawing sprites (the Sprite editor).** **+ Asset → Sprite** (a new .png), or right-click a
+picture → **Edit in Sprite editor**. It opens in a tab with:
 - Tools: pencil (pixel-perfect lines), eraser, line, rectangle, ellipse, fill, color picker
   (or Alt+click), select and move. Brush size and mirror drawing work with them.
 - A palette. Load any palette from lospec.com by its name.
 - Layers with opacity, and animation frames with onion skin and a Play preview.
 - Tags: name a run of frames as an animation (Shift+click frame numbers, then **+ Tag**).
 
-The source is a `.pixel` file. Saving it also writes the sprite sheet beside it (`hero.pixel` →
-`hero.png`, frames in rows) and that picture's sprite settings, so any Sprite2D can show it.
+It edits the picture itself: PNG, JPEG, GIF, BMP, TGA, WebP, TIFF, ICO, QOI and PNM pictures
+are opened and saved in their own format (an animated GIF opens with its frames). Layers are for
+drawing and are merged when it's saved. Frames are saved as a sprite sheet in the picture, with
+the picture's sprite settings (frames, speed, and the tags as animations, which a Sprite2D showing
+it can play with `animation`/ANIMATE without animations of its own), so any Sprite2D can show it.
+Aseprite files open with their layers, frames and tags, and save as a .png of the same name.
 **Use on Sprite2D** gives the selected Sprite2D the sheet, with the tags as its `animations`.
 **Sprite → Export animated GIF** saves a .gif for sharing.
 

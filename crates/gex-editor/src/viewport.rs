@@ -130,11 +130,11 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
                 } else {
                     Vec3::new(n.num("width", 1.0) as f32, n.num("height", 1.0) as f32, n.num("depth", 1.0) as f32)
                 };
-                box_lines(&mut o, tree.global_matrix(id) * Mat4::from_scale(size), color);
+                box_lines(&mut o, tree.content_matrix(id) * Mat4::from_scale(size), color);
             }
         }
         if let Some(sel) = st.selected.filter(|s| tree.contains(*s)) {
-            let m = tree.global_matrix(sel);
+            let m = tree.content_matrix(sel);
             if tree.objects[sel].kind == ObjectKind::Mesh3D {
                 box_lines(&mut o, m * Mat4::from_scale(Vec3::splat(1.02)), SEL);
             } else {
@@ -156,7 +156,7 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
 
         for sel in st.selection.iter().copied().chain(st.selected).filter(|s| tree.contains(*s)) {
             let n = &tree.objects[sel];
-            let m = tree.global_matrix(sel);
+            let m = tree.content_matrix(sel);
             // UI is outlined over the UI layer (drawn on top of this).
             if n.kind.is_ui() {
                 continue;

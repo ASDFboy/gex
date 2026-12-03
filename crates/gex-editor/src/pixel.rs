@@ -1,10 +1,12 @@
 //! The Sprite editor: pixel art with layers, frames, tags (named animations) and onion skin,
-//! opened in a script tab like the Sound maker.
+//! opened in a tab like the Sound maker.
 //!
-//! A `.pixel` file is the source: RON text with every cel as a PNG in base64. Saving it also
-//! writes the sprite sheet beside it (`hero.pixel` → `hero.png`, frames in rows) and that
-//! picture's sprite settings (`hero.png.sprite`: frames and speed), so a Sprite2D only needs
-//! the picture. Editing works on pixels in memory; the text is written when a stroke ends.
+//! It edits pictures themselves (PNG, JPEG, GIF, BMP, TGA, WebP, TIFF, ICO, QOI, PNM), and
+//! reads Aseprite files. Frames are laid out as a sprite sheet in the picture, with the
+//! picture's sprite settings (`hero.png.sprite`: frames, speed and tags as animations), so a
+//! Sprite2D only needs the picture. Layers are for drawing: saving merges them into the picture.
+//! While it's open, the sprite is kept as text (the editor's undo and unsaved-changes dot work
+//! on that), but only the picture is ever written.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -17,8 +19,18 @@ use crate::docs::Tip as _;
 use crate::state::EditorState;
 use crate::theme;
 
-pub const EXT: &str = ".pixel";
 const MAX_SIDE: u32 = 2048;
+
+/// Picture formats the Sprite editor writes back to.
+const WRITES: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "tga", "webp", "tif", "tiff", "ico", "qoi", "pbm", "pgm", "ppm", "pnm", "pam"];
+
+fn ext_of(res: &str) -> String {
+    res.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+}
+
+fn stem_of(res: &str) -> &str {
+    res.rsplit_once('.').map(|(s, _)| s).filter(|s| !s.ends_with('/')).unwrap_or(res)
+}
 
 /// Aseprite's own files, read into the Sprite editor.
 pub fn is_aseprite(res: &str) -> bool {
@@ -26,13 +38,19 @@ pub fn is_aseprite(res: &str) -> bool {
     r.ends_with(".aseprite") || r.ends_with(".ase")
 }
 
+/// A picture the Sprite editor opens (and saves to: Aseprite files save as a .png beside them).
 pub fn is_pixel(res: &str) -> bool {
-    res.ends_with(EXT)
+    WRITES.contains(&ext_of(res).as_str()) || is_aseprite(res)
 }
 
-/// The sprite sheet a .pixel file writes.
+/// The picture saving writes: the picture itself, or for an Aseprite file a .png of the
+/// same name.
 pub fn sheet_of(res: &str) -> String {
-    format!("{}.png", res.strip_suffix(EXT).unwrap_or(res))
+    if is_aseprite(res) {
+        format!("{}.png", stem_of(res))
+    } else {
+        res.to_string()
+    }
 }
 
 // ------------------------------------------------------------------------------------ the file
@@ -452,9 +470,6 @@ pub fn parse_hex(s: &str) -> Option<[u8; 4]> {
     }
 }
 
-pub fn new_text(w: u32, h: u32) -> String {
-    Doc::new(w, h).to_text()
-}
 
 // ------------------------------------------------------------------------------------ drawing
 
@@ -924,23 +939,95 @@ pub fn take_keys(undo: bool, redo: bool, delete: bool, copy: bool, cut: bool, pa
     })
 }
 
-/// After the .pixel file is saved: its sprite sheet and settings.
-pub fn write_sheet(st: &mut EditorState, res: &str) {
-    let Some(text) = st.scripts.get(res).map(|s| s.text.clone()) else { return };
-    let doc = match Doc::parse(&text) {
-        Ok(d) => d,
-        Err(e) => {
-            st.status = format!("{}: {}", res, e);
-            return;
+thread_local! {
+    /// The palette last used: new sprites start with it.
+    static LAST_PALETTE: RefCell<Option<Vec<[u8; 4]>>> = const { RefCell::new(None) };
+}
+
+/// A picture read into the Sprite editor (as the text it's kept in while open): frames from
+/// its sprite settings (or a GIF's animation, or an Aseprite file's layers, frames and tags).
+pub fn load_text(st: &EditorState, res: &str) -> Result<String, String> {
+    let path = st.project.res_to_path(res).ok_or("not in the project")?;
+    let mut doc = if is_aseprite(res) {
+        Doc::from_aseprite(&std::fs::read(&path).map_err(|e| e.to_string())?)?
+    } else {
+        let settings = st.picture_meta(res).map(|(m, _)| (*m).clone());
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        let animated = if ext_of(res) == "gif" && settings.as_ref().is_none_or(|s| s.hframes * s.vframes <= 1) { gif_frames(&bytes) } else { None };
+        match animated {
+            Some(d) => d,
+            None => {
+                let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.to_rgba8();
+                if img.width() > MAX_SIDE * 8 || img.height() > MAX_SIDE * 8 {
+                    return Err("too big for the Sprite editor".into());
+                }
+                let s = settings.clone().unwrap_or_default();
+                let mut d = Doc::from_picture(&img, s.hframes, s.vframes, s.count());
+                d.fps = if s.fps > 0.0 { s.fps } else { 8.0 };
+                d.tags = tags_of(&s.animations, d.frames());
+                d
+            }
         }
     };
-    let sheet = sheet_of(res);
-    let Some(path) = st.project.res_to_path(&sheet) else { return };
-    if let Err(e) = doc.sheet().save(&path) {
-        st.status = format!("couldn't write {}: {}", sheet, e);
-        return;
+    if let Some(p) = LAST_PALETTE.with(|p| p.borrow().clone()) {
+        if !is_aseprite(res) {
+            doc.palette = p;
+        }
     }
+    Ok(doc.to_text())
+}
+
+/// A GIF's frames (None for one that isn't animated).
+fn gif_frames(bytes: &[u8]) -> Option<Doc> {
+    use image::AnimationDecoder as _;
+    let dec = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let frames = dec.into_frames().collect_frames().ok()?;
+    if frames.len() < 2 {
+        return None;
+    }
+    let (w, h) = frames[0].buffer().dimensions();
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+        return None;
+    }
+    let mut d = Doc::new(w, h);
+    let ms: u32 = frames.iter().map(|f| { let (n, dn) = f.delay().numer_denom_ms(); n / dn.max(1) }).sum::<u32>() / frames.len() as u32;
+    d.fps = if ms > 0 { (1000.0 / ms as f32).clamp(0.5, 60.0) } else { 8.0 };
+    d.cels = frames.into_iter().map(|f| vec![f.into_buffer().into_raw()]).collect();
+    Some(d)
+}
+
+/// Tags from a picture's animations ("idle=0-3; run=4-9"): runs of frames only.
+fn tags_of(animations: &str, frames: usize) -> Vec<Tag> {
+    crate::sprites::parse(animations)
+        .into_iter()
+        .filter_map(|(name, f)| {
+            let (a, b) = (*f.first()? as usize, *f.last()? as usize);
+            (a < frames).then(|| Tag { name, from: a, to: b.min(frames - 1) })
+        })
+        .collect()
+}
+
+/// Saving: the sprite into its picture (layers merged, frames as a sheet in the picture's own
+/// format), and the picture's sprite settings (frames, speed, tags as animations).
+pub fn save_picture(st: &mut EditorState, res: &str) -> Result<(), String> {
+    let text = st.scripts.get(res).map(|s| s.text.clone()).ok_or("not open")?;
+    let doc = Doc::parse(&text)?;
+    LAST_PALETTE.with(|p| *p.borrow_mut() = Some(doc.palette.clone()));
+    let sheet = sheet_of(res);
+    let path = st.project.res_to_path(&sheet).ok_or("not in the project")?;
+    let img = image::DynamicImage::ImageRgba8(doc.sheet());
+    let fmt = image::ImageFormat::from_path(&path).map_err(|e| e.to_string())?;
+    // Formats without see-through pixels get colors only (or grays).
+    let img = match ext_of(&sheet).as_str() {
+        "jpg" | "jpeg" | "ppm" | "pnm" => image::DynamicImage::ImageRgb8(img.to_rgb8()),
+        "pgm" | "pbm" => image::DynamicImage::ImageLuma8(img.to_luma8()),
+        _ => img,
+    };
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut bytes, fmt).map_err(|e| format!("couldn't write {}: {}", sheet, e))?;
+    gex_core::project::write_if_changed(&path, bytes.get_ref()).map_err(|e| e.to_string())?;
     let settings_res = gex_core::render::PictureSettings::file_for(&sheet);
+    let had = st.project.res_to_path(&settings_res).is_some_and(|p| p.is_file());
     let mut s = st.project.read_text(&settings_res).ok().and_then(|t| gex_core::render::PictureSettings::parse(&t)).unwrap_or_default();
     let (across, down) = doc.sheet_grid();
     s.hframes = across;
@@ -948,77 +1035,36 @@ pub fn write_sheet(st: &mut EditorState, res: &str) {
     s.frames = if across * down == doc.frames() as u32 { 0 } else { doc.frames() as u32 };
     // Frames play by themselves only when there are no tags (animations played with ANIMATE).
     s.fps = if doc.frames() > 1 && doc.tags.is_empty() { doc.fps } else { 0.0 };
-    if let Some(p) = st.project.res_to_path(&settings_res) {
-        let _ = gex_core::project::write_if_changed(&p, s.to_text().as_bytes());
+    s.animations = doc.animations();
+    // A single picture with nothing to say needs no settings file.
+    if had || doc.frames() > 1 || !doc.tags.is_empty() {
+        if let Some(p) = st.project.res_to_path(&settings_res) {
+            let _ = gex_core::project::write_if_changed(&p, s.to_text().as_bytes());
+        }
     }
     st.forget_picture_meta(&sheet);
     if let Some(r) = &mut st.renderer {
         r.reload_textures();
     }
-    st.status = format!("saved {} and {}", res, sheet);
+    st.status = format!("saved {}", sheet);
+    Ok(())
 }
 
-/// A picture opened in the Sprite editor: its .pixel (made from the picture the first time).
+/// A picture (or Aseprite file) opened in the Sprite editor, as a tab.
 pub fn edit_picture(st: &mut EditorState, picture: &str) {
-    let stem = picture.rsplit_once('.').map(|(s, _)| s).unwrap_or(picture);
-    let res = format!("{}{}", stem, EXT);
-    let exists = st.project.res_to_path(&res).is_some_and(|p| p.is_file());
-    // An Aseprite file changed since its .pixel was made (or last changed) is read again.
-    let newer = |a: &str, b: &str| {
-        let t = |r: &str| st.project.res_to_path(r).and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok());
-        matches!((t(a), t(b)), (Some(x), Some(y)) if x > y)
-    };
-    if is_aseprite(picture) && (!exists || newer(picture, &res)) {
-        let doc = st.project.res_to_path(picture).ok_or("not in the project".to_string()).and_then(|p| std::fs::read(p).map_err(|e| e.to_string())).and_then(|b| Doc::from_aseprite(&b));
-        match doc {
-            Ok(d) => {
-                let Some(p) = st.project.res_to_path(&res) else { return };
-                if let Err(e) = std::fs::write(&p, d.to_text()) {
-                    st.status = format!("couldn't make {}: {}", res, e);
-                    return;
-                }
-                if !exists {
-                    st.file_undo.push(crate::state::FileOp::Created(vec![res.clone()]));
-                }
-                // Open already: show the new one.
-                if let Some(s) = st.scripts.get_mut(&res) {
-                    s.text = d.to_text();
-                    s.saved = s.text.clone();
-                }
-            }
-            Err(e) => {
-                st.status = format!("couldn't read {}: {}", picture, e);
-                return;
-            }
-        }
-    } else if !exists {
-        let img = match st.project.res_to_path(picture).ok_or("not in the project".to_string()).and_then(|p| image::open(&p).map_err(|e| e.to_string())) {
-            Ok(i) => i.to_rgba8(),
-            Err(e) => {
-                st.status = format!("couldn't open {}: {}", picture, e);
-                return;
-            }
-        };
-        if img.width() > MAX_SIDE * 8 || img.height() > MAX_SIDE * 8 {
-            st.status = format!("{} is too big for the Sprite editor", picture);
-            return;
-        }
-        let s = st.picture_meta(picture).map(|(m, _)| m).unwrap_or_default();
-        let doc = Doc::from_picture(&img, s.hframes, s.vframes, s.count());
-        let mut doc = doc;
-        doc.fps = if s.fps > 0.0 { s.fps } else { 8.0 };
-        let Some(p) = st.project.res_to_path(&res) else { return };
-        if let Err(e) = std::fs::write(&p, doc.to_text()) {
-            st.status = format!("couldn't make {}: {}", res, e);
-            return;
-        }
-        st.file_undo.push(crate::state::FileOp::Created(vec![res.clone()]));
-        // Saving writes the sheet to the picture's own name only when it's a .png.
-        if !picture.to_lowercase().ends_with(".png") {
-            st.log(gex_script::LogKind::Info, format!("{} saves as {} (the original stays as it was)", res, sheet_of(&res)));
-        }
+    if !is_pixel(picture) {
+        st.status = format!("the Sprite editor can't save {} files (it opens PNG, JPEG, GIF, BMP, TGA, WebP, TIFF, ICO, QOI and PNM pictures)", ext_of(picture));
+        return;
     }
-    st.open_script(&res, None);
+    if is_aseprite(picture) {
+        st.log(gex_script::LogKind::Info, format!("{} saves as {} (Aseprite's own file stays as it was)", picture, sheet_of(picture)));
+    }
+    st.open_in_tab(picture, None);
+}
+
+/// A new, empty picture's bytes (a see-through PNG).
+pub fn new_png(w: u32, h: u32) -> Vec<u8> {
+    png(w, h, &vec![0; (w * h * 4) as usize])
 }
 
 // ------------------------------------------------------------------------------------ the tab
@@ -1043,12 +1089,7 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                         eds.insert(res.to_string(), e);
                     }
                     Err(err) => {
-                        ui.colored_label(theme::bad(), format!("This sprite file can't be read: {}", err));
-                        if ui.button("Start it over as a new 32×32 sprite").clicked() {
-                            if let Some(s) = st.scripts.get_mut(res) {
-                                s.text = new_text(32, 32);
-                            }
-                        }
+                        ui.colored_label(theme::bad(), format!("This picture can't be opened in the Sprite editor: {}", err));
                         return;
                     }
                 }
@@ -1140,7 +1181,7 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
     // The top bar.
     ui.horizontal(|ui| {
         let dirty = st.scripts.get(res).is_some_and(|s| s.dirty()) || ed.changed;
-        if ui.add_enabled(dirty, egui::Button::new("Save")).tip(format!("Writes the sprite and its sheet, {} (Ctrl+S)", sheet_of(res).trim_start_matches("res://"))).clicked() {
+        if ui.add_enabled(dirty, egui::Button::new("Save")).tip(format!("Writes {} (layers merged; frames as a sheet, with its sprite settings) (Ctrl+S)", sheet_of(res).trim_start_matches("res://"))).clicked() {
             if ed.changed {
                 ed.changed = false;
                 let t = ed.doc.to_text();
@@ -1273,7 +1314,7 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
                 ui.close();
             }
             if ui.button("Export this frame as PNG").clicked() {
-                let out = format!("{}_frame{}.png", res.strip_suffix(EXT).unwrap_or(res), ed.frame);
+                let out = format!("{}_frame{}.png", stem_of(res), ed.frame);
                 let img = image::RgbaImage::from_raw(ed.doc.w, ed.doc.h, ed.doc.composite(ed.frame));
                 st.status = match (img, st.project.res_to_path(&out)) {
                     (Some(i), Some(p)) => i.save(p).map(|_| format!("saved {}", out)).unwrap_or_else(|e| e.to_string()),
@@ -1456,7 +1497,7 @@ fn n_name(st: &EditorState, id: gex_core::ObjectId) -> String {
 }
 
 fn export_gif(st: &EditorState, res: &str, doc: &Doc) -> String {
-    let out = format!("{}.gif", res.strip_suffix(EXT).unwrap_or(res));
+    let out = if ext_of(res) == "gif" { format!("{}_animated.gif", stem_of(res)) } else { format!("{}.gif", stem_of(res)) };
     let Some(path) = st.project.res_to_path(&out) else { return "couldn't export".into() };
     let r = gif(doc).and_then(|b| std::fs::write(&path, b).map_err(|e| e.to_string()));
     match r {
@@ -2451,5 +2492,60 @@ mod tests {
         assert_eq!((t[0].from, t[0].to), (3, 5));
         shift_tags(&mut t, 4, -1);
         assert_eq!((t[0].from, t[0].to), (3, 4));
+    }
+
+    /// Pictures are opened and saved as themselves: frames as a sheet with its sprite settings
+    /// (tags as animations), layers merged, other formats written in their own format.
+    #[test]
+    fn pictures_open_and_save_as_themselves() {
+        let dir = std::env::temp_dir().join(format!("gex-sprite-pictures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let p = crate::templates::create_demo(&dir).unwrap();
+        let mut st = crate::state::EditorState::new(p);
+        // A 4×2 picture cut into two 2×2 frames, with a tag.
+        let mut img = image::RgbaImage::new(4, 2);
+        img.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+        img.put_pixel(3, 1, image::Rgba([0, 0, 255, 255]));
+        img.save(dir.join("hero.png")).unwrap();
+        let s = gex_core::render::PictureSettings { hframes: 2, animations: "walk=0-1".into(), ..Default::default() };
+        std::fs::write(dir.join("hero.png.sprite"), s.to_text()).unwrap();
+        st.open_script("res://hero.png", None);
+        let doc = Doc::parse(&st.scripts["res://hero.png"].text).unwrap();
+        assert_eq!((doc.w, doc.h, doc.frames()), (2, 2, 2));
+        assert_eq!(doc.tags, vec![Tag { name: "walk".into(), from: 0, to: 1 }]);
+        // A second layer and a third frame, then saved: the picture and its settings.
+        let mut d = doc.clone();
+        d.layers.push(Layer { name: "top".into(), visible: true, opacity: 255 });
+        for row in &mut d.cels {
+            let mut px = vec![0; 16];
+            px[4..8].copy_from_slice(&[0, 255, 0, 255]);
+            row.push(px);
+        }
+        d.cels.push(vec![vec![255; 16], vec![0; 16]]);
+        st.scripts.get_mut("res://hero.png").unwrap().text = d.to_text();
+        st.save_script("res://hero.png");
+        assert!(!st.scripts["res://hero.png"].dirty());
+        let back = image::open(dir.join("hero.png")).unwrap().to_rgba8();
+        assert_eq!(back.dimensions(), (6, 2), "three frames across");
+        assert_eq!(back.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        assert_eq!(back.get_pixel(1, 0).0, [0, 255, 0, 255], "layers merged");
+        assert_eq!(back.get_pixel(5, 1).0, [255; 4]);
+        let s = gex_core::render::PictureSettings::parse(&std::fs::read_to_string(dir.join("hero.png.sprite")).unwrap()).unwrap();
+        assert_eq!((s.hframes, s.vframes), (3, 1));
+        assert_eq!(gex_core::tiles::animation_frames(&s.animations, "walk"), Some(vec![0, 1]));
+        // Another format stays that format; no sprite file of its own appears beside it.
+        image::RgbaImage::from_pixel(3, 3, image::Rgba([10, 20, 30, 255])).save(dir.join("tile.bmp")).unwrap();
+        st.open_script("res://tile.bmp", None);
+        let mut d = Doc::parse(&st.scripts["res://tile.bmp"].text).unwrap();
+        d.cels[0][0][0..4].copy_from_slice(&[200, 100, 50, 255]);
+        st.scripts.get_mut("res://tile.bmp").unwrap().text = d.to_text();
+        st.save_script("res://tile.bmp");
+        let back = image::open(dir.join("tile.bmp")).unwrap().to_rgba8();
+        assert_eq!(back.get_pixel(0, 0).0, [200, 100, 50, 255]);
+        assert!(!dir.join("tile.bmp.sprite").exists());
+        // A new sprite is a .png.
+        let r = st.new_pixel_file("res://").unwrap();
+        assert!(r.ends_with(".png") && image::open(dir.join(r.trim_start_matches("res://"))).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

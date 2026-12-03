@@ -2,6 +2,13 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.6:
+- Origin: every object's Transform has Origin x, y and z: the point of the object that sits at its position and that it turns and scales around. What it draws, how it's clicked and its collision shape move by it; what's inside it doesn't. Scripts: self.origin_x, origin_y, origin_z (TWEEN and the Timeline can change them too).
+- Sprite editor: it edits pictures themselves (PNG, JPEG, GIF, BMP, TGA, WebP, TIFF, ICO, QOI, PNM), saving in their own format; the .pixel file is gone. Frames are saved as a sheet in the picture with its sprite settings, tags included as the picture's animations (a Sprite2D showing it can play them). + Asset → Sprite makes a .png. Layers are merged when saved. Aseprite files still open, and save as a .png beside them.
+- Every color picker has a Hex field: paste or type #rgb, #rrggbb or #rrggbbaa, and Copy copies the code.
+- Instances start folded in the Blueprint panel.
+- GEX remembers how wide you made the Blueprint and Assets panels and how tall Properties/Events is, across projects and restarts.
+
 New in 0.8.5:
 - Color picker: the color-wheel button at the top (or Edit → Pick a color), then click anything in GEX: its color's hex code (#rrggbb) is copied, and the picker turns itself off. Esc or a right click cancels.
 - Assets panel:

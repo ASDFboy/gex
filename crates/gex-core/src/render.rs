@@ -793,11 +793,15 @@ pub struct PictureSettings {
     pub fps: f32,
     /// How the mouse finds it: "box", "ellipse" or "precise" (its visible pixels).
     pub mask: String,
+    /// Named runs of frames ("idle=0-3; run=4-9"): a Sprite2D showing the picture plays them
+    /// with ANIMATE when it has no animations of its own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub animations: String,
 }
 
 impl Default for PictureSettings {
     fn default() -> Self {
-        PictureSettings { hframes: 1, vframes: 1, frames: 0, origin: [0.0, 0.0], fps: 0.0, mask: "box".into() }
+        PictureSettings { hframes: 1, vframes: 1, frames: 0, origin: [0.0, 0.0], fps: 0.0, mask: "box".into(), animations: String::new() }
     }
 }
 
@@ -888,7 +892,8 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
         if !vis {
             continue;
         }
-        let mut model = world;
+        // What it draws sits with its origin at its position.
+        let mut model = if n.transform.origin == Vec3::ZERO { world } else { world * n.transform.origin_offset() };
         // 2D things are flat: their z (with their parents') is the order they draw in,
         // higher on top.
         let z = if n.kind.is_2d() {

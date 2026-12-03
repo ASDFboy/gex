@@ -255,6 +255,9 @@ fn get_prop(st: &WorldState, id: ObjectId, k: &str) -> Value {
         "scale_x" => num(t.scale.x as f64),
         "scale_y" => num(t.scale.y as f64),
         "scale_z" => num(t.scale.z as f64),
+        "origin_x" => num(t.origin.x as f64),
+        "origin_y" => num(t.origin.y as f64),
+        "origin_z" => num(t.origin.z as f64),
         "visible" => Value::Bool(n.visible),
         _ => n.props.get(k).map(to_value).unwrap_or(Value::Null),
     }
@@ -280,6 +283,9 @@ pub(crate) fn set_prop(st: &mut WorldState, id: ObjectId, k: &str, v: &Value) ->
         "scale_x" => t.scale.x = f,
         "scale_y" => t.scale.y = f,
         "scale_z" => t.scale.z = f,
+        "origin_x" => t.origin.x = f,
+        "origin_y" => t.origin.y = f,
+        "origin_z" => t.origin.z = f,
         "visible" => n.visible = var.as_bool(),
         _ => {
             n.props.insert(k.to_string(), var);
@@ -618,7 +624,7 @@ fn live_transform(it: &Interp, st: &mut WorldState, id: ObjectId) -> Option<gex_
     let Value::Table(t, _) = &*v else { return None };
     let n = st.tree.get_mut(id)?;
     let old = n.transform.clone();
-    for k in ["x", "y", "z", "rotation", "rotation_x", "rotation_y", "scale_x", "scale_y", "scale_z"] {
+    for k in ["x", "y", "z", "rotation", "rotation_x", "rotation_y", "scale_x", "scale_y", "scale_z", "origin_x", "origin_y", "origin_z"] {
         if let Some(s) = t.named.get(k) {
             if let Value::Num(f) = &*s.borrow() {
                 crate::world::apply_prop(n, k, gex_core::Variant::Num(f.to_f64()));

@@ -2763,8 +2763,10 @@ impl Session {
 
     fn local_changes(&mut self, st: &mut EditorState) {
         // Scripts and blueprints opened or closed here.
-        if st.scripts.len() != self.open_scripts.len() || st.scripts.keys().any(|k| !self.open_scripts.contains(k)) {
-            let scripts: HashSet<String> = st.scripts.keys().cloned().collect();
+        // (Pictures open in the Sprite editor go over as files when they're saved.)
+        let shared = |k: &String| !crate::pixel::is_pixel(k);
+        if st.scripts.keys().filter(|k| shared(k)).count() != self.open_scripts.len() || st.scripts.keys().filter(|k| shared(k)).any(|k| !self.open_scripts.contains(k)) {
+            let scripts: HashSet<String> = st.scripts.keys().filter(|k| shared(k)).cloned().collect();
             for res in scripts.difference(&self.open_scripts.clone()) {
                 if self.host {
                     match self.scripts.get(res) {

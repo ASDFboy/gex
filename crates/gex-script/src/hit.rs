@@ -145,7 +145,7 @@ pub fn point_on(st: &mut WorldState, id: ObjectId, p: Vec2, precise: bool) -> bo
     if !st.tree.visible_in_tree(id) {
         return false;
     }
-    let m = st.tree.global_matrix(id);
+    let m = st.tree.content_matrix(id);
     let mut m2 = m;
     m2.w_axis.z = 0.0;
     let local = m2.inverse().transform_point3(p.extend(0.0)).truncate();
@@ -266,7 +266,7 @@ pub fn objects_in(st: &mut WorldState, lo: Vec2, hi: Vec2) -> Vec<ObjectId> {
             continue;
         }
         let Some((a, b)) = local_box(st, id) else { continue };
-        let m = st.tree.global_matrix(id);
+        let m = st.tree.content_matrix(id);
         let corners = [a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)].map(|c| m.transform_point3(c.extend(0.0)).truncate());
         let (mn, mx) = corners.iter().fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(mn, mx), c| (mn.min(*c), mx.max(*c)));
         if mn.x <= hi.x && mx.x >= lo.x && mn.y <= hi.y && mx.y >= lo.y {

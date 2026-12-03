@@ -84,11 +84,38 @@ pub struct Prefs {
     pub ui_zoom: f32,
     /// Script text bigger or smaller (Ctrl+wheel over a script).
     pub code_zoom: f32,
+    /// The panels' sizes as they were last dragged to.
+    pub panels: PanelSizes,
+}
+
+/// How wide the side panels and how tall Properties/Events were dragged to (0: the theme's own).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelSizes {
+    /// Assets / Data.
+    pub assets: f32,
+    /// Blueprint, with Properties / Events.
+    pub side: f32,
+    /// Properties / Events, under (or over) the blueprint's objects.
+    pub inspector: f32,
+}
+
+/// Keeps a panel's size once it's been dragged (when the mouse is let go of).
+pub fn keep_panel_size(ctx: &eframe::egui::Context, which: fn(&mut PanelSizes) -> &mut f32, size: f32) {
+    if ctx.input(|i| i.pointer.any_down()) || size <= 0.0 {
+        return;
+    }
+    let mut p = prefs();
+    let v = which(&mut p.panels);
+    if (*v - size).abs() > 1.0 {
+        *v = size;
+        set_prefs(p);
+    }
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { scope: Scope::default(), defaults: ViewTools::default(), neo_scripts: false, more_prefabs: false, grid: Grid::default(), ui_zoom: 1.0, code_zoom: 1.0 }
+        Prefs { scope: Scope::default(), defaults: ViewTools::default(), neo_scripts: false, more_prefabs: false, grid: Grid::default(), ui_zoom: 1.0, code_zoom: 1.0, panels: PanelSizes::default() }
     }
 }
 

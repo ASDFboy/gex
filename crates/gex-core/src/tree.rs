@@ -232,6 +232,16 @@ impl BlueprintTree {
         self.walk().into_iter().filter(|id| self.objects[*id].groups.iter().any(|g| g == group)).collect()
     }
 
+    /// Where the object's own content (what it draws, its shape) is: its global matrix with
+    /// its origin moved to its position.
+    pub fn content_matrix(&self, id: ObjectId) -> Mat4 {
+        let m = self.global_matrix(id);
+        match self.objects.get(id) {
+            Some(n) if n.transform.origin != glam::Vec3::ZERO => m * n.transform.origin_offset(),
+            _ => m,
+        }
+    }
+
     /// The object's transform combined with all of its parents'.
     pub fn global_matrix(&self, id: ObjectId) -> Mat4 {
         let mut m = Mat4::IDENTITY;

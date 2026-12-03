@@ -457,7 +457,8 @@ fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::BlueprintTre
         });
     } else {
         let cid = ui.make_persistent_id(("tree", id));
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), cid, true)
+        // An instance starts folded: what's inside it is its blueprint's business.
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), cid, n.instance_of.is_none())
             .show_header(ui, |ui| draw_label(ui, action))
             .body(|ui| {
                 for c in &n.children {
@@ -511,11 +512,18 @@ fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId) {
     egui::Grid::new("xform").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
         let flat = kind.is_2d();
         // Menus and buttons are placed by x and y only (their size is their width and height).
+        let origin_tip = "The origin: the point of the object (in its own pixels or metres) that sits at its position, and that it turns and scales around. What it draws and its shape move by it; what's inside it doesn't. Scripts: self.origin_x, origin_y, origin_z.";
         if kind.is_ui() {
             ui.label("Position");
             ui.horizontal(|ui| {
                 drag(ui, &mut t.position.x, 1.0, "x ");
                 drag(ui, &mut t.position.y, 1.0, "y ");
+            });
+            ui.end_row();
+            ui.label("Origin").tip(origin_tip);
+            ui.horizontal(|ui| {
+                drag(ui, &mut t.origin.x, 1.0, "x ");
+                drag(ui, &mut t.origin.y, 1.0, "y ");
             });
             ui.end_row();
             return;
@@ -547,6 +555,13 @@ fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId) {
             if !flat {
                 drag(ui, &mut t.scale.z, 0.01, "z ");
             }
+        });
+        ui.end_row();
+        ui.label("Origin").tip(origin_tip);
+        ui.horizontal(|ui| {
+            drag(ui, &mut t.origin.x, speed, "x ");
+            drag(ui, &mut t.origin.y, speed, "y ");
+            drag(ui, &mut t.origin.z, speed, "z ");
         });
         ui.end_row();
     });
@@ -1435,7 +1450,7 @@ fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &gex_assets::
                     ui.close();
                 }
             }
-            if !e.is_dir && (gex_assets::image_load::is_image(&e.name) || crate::pixel::is_aseprite(&e.name)) && ui.button("Edit in Sprite editor").tip("Draws on it pixel by pixel, with layers and frames: a .pixel file beside it keeps them, and saving writes the picture (as a .png). Aseprite files come in with their layers, frames and tags").clicked() {
+            if !e.is_dir && crate::pixel::is_pixel(&e.name) && ui.button("Edit in Sprite editor").tip("Draws on the picture pixel by pixel, with layers and frames; saving writes the picture itself (layers merged, frames as a sheet with its sprite settings). Aseprite files come in with their layers, frames and tags, and save as a .png beside them").clicked() {
                 crate::pixel::edit_picture(st, &e.path);
                 ui.close();
             }
@@ -1491,7 +1506,7 @@ fn open_tip(name: &str) -> &'static str {
 }
 
 fn is_text_asset(name: &str) -> bool {
-    [".jlb", ".neo", ".sfx", ".pixel", ".txt", ".vmt", ".wgsl", ".json", ".md"].iter().any(|x| name.ends_with(x))
+    [".jlb", ".neo", ".sfx", ".txt", ".vmt", ".wgsl", ".json", ".md"].iter().any(|x| name.ends_with(x))
 }
 
 /// Opens a project file: a blueprint in its tab, a script or text in the script editor,
@@ -1621,7 +1636,7 @@ fn new_asset_menu(ui: &mut egui::Ui, st: &mut EditorState, dir: &str) {
 /// own tab already), and its name is asked for.
 fn made_asset(ui: &egui::Ui, st: &mut EditorState, r: String) {
     let name = r.rsplit('/').next().unwrap_or("").to_string();
-    if is_text_asset(&name) {
+    if is_text_asset(&name) || crate::pixel::is_pixel(&name) {
         st.open_in_tab(&r, None);
     }
     set_dialog(ui.ctx(), AssetDialog::Rename(r, name));
@@ -1649,7 +1664,7 @@ fn new_asset_rows(ui: &mut egui::Ui, st: &mut EditorState, dir: &str) -> Option<
             made = st.new_script_file(dir, neo);
         }
     }
-    if row(ui, st, crate::icons::file("x.pixel"), "Sprite", "A picture to draw pixel by pixel, with layers and animation frames (the Sprite editor). Saving it also writes a .png sheet for Sprite2D") {
+    if row(ui, st, crate::icons::file("x.png"), "Sprite", "A new .png to draw pixel by pixel, with layers and animation frames (the Sprite editor)") {
         made = st.new_pixel_file(dir);
     }
     if row(ui, st, crate::icons::file("x.sfx"), "Sfx", "A retro sound made from a few numbers (the Sound maker): coins, lasers, jumps, explosions...") {

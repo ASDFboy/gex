@@ -690,11 +690,20 @@ pub struct Transform {
     /// Euler angles in degrees (applied Y, then X, then Z). 2D objects use only `z`.
     pub rotation: Vec3,
     pub scale: Vec3,
+    /// The origin: the point of the object (in its own space: pixels in 2D, metres in 3D) that
+    /// sits at its position, and that it turns and scales around. What the object draws, and
+    /// how it's clicked and collides, moves by it; its children don't.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub origin: Vec3,
+}
+
+fn is_zero(v: &Vec3) -> bool {
+    *v == Vec3::ZERO
 }
 
 impl Default for Transform {
     fn default() -> Self {
-        Transform { position: Vec3::ZERO, rotation: Vec3::ZERO, scale: Vec3::ONE }
+        Transform { position: Vec3::ZERO, rotation: Vec3::ZERO, scale: Vec3::ONE, origin: Vec3::ZERO }
     }
 }
 
@@ -705,6 +714,10 @@ impl Transform {
     }
     pub fn matrix(&self) -> Mat4 {
         Mat4::from_scale_rotation_translation(self.scale, self.quat(), self.position)
+    }
+    /// From the object's own content to where it's placed (the origin moved to 0, 0, 0).
+    pub fn origin_offset(&self) -> Mat4 {
+        Mat4::from_translation(-self.origin)
     }
     pub fn is_default(&self) -> bool {
         *self == Transform::default()

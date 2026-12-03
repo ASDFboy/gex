@@ -809,7 +809,7 @@ impl Game {
         let st = self.st.borrow();
         let Some(n) = st.tree.get(id) else { return };
         let t = &n.transform;
-        let base: [(&str, f64); 9] = [
+        let base: [(&str, f64); 12] = [
             ("x", t.position.x as f64),
             ("y", t.position.y as f64),
             ("z", t.position.z as f64),
@@ -819,6 +819,9 @@ impl Game {
             ("scale_x", t.scale.x as f64),
             ("scale_y", t.scale.y as f64),
             ("scale_z", t.scale.z as f64),
+            ("origin_x", t.origin.x as f64),
+            ("origin_y", t.origin.y as f64),
+            ("origin_z", t.origin.z as f64),
         ];
         let count = 2 + base.len() + n.props.len();
         let table = Interp::env_get(env, "self");
@@ -1357,7 +1360,10 @@ impl Game {
                     continue;
                 }
                 let name = n.text("animation").to_string();
-                let Some(frames) = gex_core::tiles::animation_frames(n.text("animations"), &name) else { continue };
+                // Its own animations, or the ones its picture's sprite settings name.
+                let own = n.text("animations");
+                let from_picture = if own.is_empty() { st.images.meta(&st.vfs, n.text("texture")).map(|(p, _)| p.animations.clone()) } else { None };
+                let Some(frames) = gex_core::tiles::animation_frames(from_picture.as_deref().unwrap_or(own), &name) else { continue };
                 if frames.is_empty() {
                     continue;
                 }
@@ -1451,7 +1457,7 @@ impl Game {
                 continue;
             }
             keep.insert(id);
-            let m = st.tree.global_matrix(id);
+            let m = st.tree.content_matrix(id);
             let key = format!("{}|{}|{:?}|{:?}|{:?}", n.text("tiles"), n.text("solid_tiles"), n.props.get("tile_width"), n.props.get("tile_height"), m);
             if let Some((k, b)) = st.tile_boxes.get(&id) {
                 if *k == key {
@@ -1491,7 +1497,7 @@ impl Game {
                 continue;
             }
             // The sprite's own box (or circle), turned and scaled the way it is.
-            let m = st.tree.global_matrix(id);
+            let m = st.tree.content_matrix(id);
             let (w, h) = (n.num("width", 32.0) as f32, n.num("height", 32.0) as f32);
             let mid = (glam::Vec2::splat(0.5) - gex_core::render::pivot_of(n)) * glam::Vec2::new(w, h);
             let center = m.transform_point3(mid.extend(0.0)).truncate();
@@ -1516,7 +1522,7 @@ impl Game {
             let mesh = n.text("mesh").to_string();
             let terrain = mesh.eq_ignore_ascii_case("terrain");
             let detail = n.num("terrain_detail", 128.0).clamp(1.0, 1024.0) as u32;
-            let m = st.tree.global_matrix(id);
+            let m = st.tree.content_matrix(id);
             let key = if terrain { format!("terrain {} {} {:?}", n.text("heightmap"), detail, m) } else { format!("{}{:?}", mesh, m) };
             keep.insert(id);
             if st.mesh_colliders.get(&id).is_none_or(|c| c.0 != key) {
@@ -2378,6 +2384,9 @@ pub(crate) fn apply_prop(n: &mut gex_core::Object, k: &str, v: Variant) {
         "scale_x" => tr.scale.x = f,
         "scale_y" => tr.scale.y = f,
         "scale_z" => tr.scale.z = f,
+        "origin_x" => tr.origin.x = f,
+        "origin_y" => tr.origin.y = f,
+        "origin_z" => tr.origin.z = f,
         "visible" => n.visible = v.as_bool(),
         _ => match n.props.get_mut(k) {
             Some(slot) => *slot = v,
@@ -2497,7 +2506,7 @@ pub(crate) fn self_table(rc: &Rc<RefCell<WorldState>>, id: ObjectId) -> (Value, 
     let st = rc.borrow();
     let Some(n) = st.tree.get(id) else { return (Value::Null, Vec::new()) };
     let t = &n.transform;
-    let base: [(&str, Variant); 11] = [
+    let base: [(&str, Variant); 14] = [
         ("name", Variant::Text(n.name.clone())),
         ("x", Variant::Num(t.position.x as f64)),
         ("y", Variant::Num(t.position.y as f64)),
@@ -2508,6 +2517,9 @@ pub(crate) fn self_table(rc: &Rc<RefCell<WorldState>>, id: ObjectId) -> (Value, 
         ("scale_x", Variant::Num(t.scale.x as f64)),
         ("scale_y", Variant::Num(t.scale.y as f64)),
         ("scale_z", Variant::Num(t.scale.z as f64)),
+        ("origin_x", Variant::Num(t.origin.x as f64)),
+        ("origin_y", Variant::Num(t.origin.y as f64)),
+        ("origin_z", Variant::Num(t.origin.z as f64)),
         ("visible", Variant::Bool(n.visible)),
     ];
     let mut snap: SelfSnap = Vec::with_capacity(base.len() + n.props.len());

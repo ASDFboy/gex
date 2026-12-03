@@ -113,7 +113,8 @@ fn shape_key(tree: &BlueprintTree, id: ObjectId, scale: Vec3, settings: &Physics
     // Rounded: a turned object's scale comes back out of its matrix with noise in the last
     // digits, and that must not count as a new shape (the body would be rebuilt every step).
     let r = |v: f32| (v * 1000.0).round() / 1000.0;
-    let mut s = format!("{:?}|{}", [r(scale.x), r(scale.y), r(scale.z)], settings.sleeping);
+    let o = n.transform.origin;
+    let mut s = format!("{:?}|{}|{:?}", [r(scale.x), r(scale.y), r(scale.z)], settings.sleeping, [o.x, o.y, o.z]);
     for k in ["body", "shape", "width", "height", "depth", "radius", "density", "mass", "can_sleep", "layer", "mask"] {
         s.push_str(&format!("|{:?}", n.props.get(k)));
     }
@@ -286,6 +287,8 @@ impl World2 {
             "capsule" => d2::ColliderBuilder::capsule_y((h / 2.0 - r).max(0.001), r),
             _ => d2::ColliderBuilder::cuboid(w / 2.0, h / 2.0),
         }
+        // Its shape sits with its origin at its position.
+        .translation(d2::Vector::new(-n.transform.origin.x * scale.x, -n.transform.origin.y * scale.y) / PIXELS_PER_METRE)
         .collision_groups(groups2(layers.of(tree, id)));
         let mass = num(tree, id, "mass", 0.0);
         let col = if mass > 0.0 { col.mass(mass) } else { col.density(num(tree, id, "density", 1.0).max(0.001)) };
@@ -699,6 +702,8 @@ impl World3 {
             }
             _ => d3::ColliderBuilder::cuboid(half.x, half.y, half.z),
         }
+        // Its shape sits with its origin at its position.
+        .translation(-n.transform.origin * scale)
         .collision_groups(groups3(layers.of(tree, id)));
         let mass = num(tree, id, "mass", 0.0);
         let col = if mass > 0.0 { col.mass(mass) } else { col.density(num(tree, id, "density", 1.0).max(0.001)) };

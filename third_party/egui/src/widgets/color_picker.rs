@@ -487,6 +487,52 @@ fn rgba_edit_ui(ui: &mut Ui, [r, g, b, a]: &mut [f32; 4], alpha: Alpha) -> bool 
     edited
 }
 
+/// GEX: a hex code field under the picker: shows the color as #rrggbb (#rrggbbaa when it's
+/// see-through), and takes one typed or pasted in (#rgb, #rrggbb or #rrggbbaa, # optional).
+fn hex_edit_ui(ui: &mut Ui, hsvag: &mut HsvaGamma, alpha: Alpha) {
+    let id = ui.id().with("gex hex code");
+    let [r, g, b, a] = Hsva::from(*hsvag).to_srgba_unmultiplied();
+    let current = if alpha != Alpha::Opaque && a < 255 { format!("#{r:02x}{g:02x}{b:02x}{a:02x}") } else { format!("#{r:02x}{g:02x}{b:02x}") };
+    let mut text: String = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| current.clone());
+    ui.horizontal(|ui| {
+        ui.label("Hex");
+        let resp = ui.add(crate::TextEdit::singleline(&mut text).desired_width(96.0).hint_text("#rrggbb"));
+        if resp.changed() {
+            if let Some((nr, ng, nb, na)) = parse_hex_code(&text) {
+                let na = if alpha == Alpha::Opaque { 255 } else { na.unwrap_or(a) };
+                *hsvag = HsvaGamma::from(Hsva::from_srgba_unmultiplied([nr, ng, nb, na]));
+            }
+        }
+        if ui.small_button("Copy").on_hover_text("Copies the hex code").clicked() {
+            ui.ctx().copy_text(current.clone());
+        }
+        // While it's being typed in, it keeps what was typed; otherwise it follows the color.
+        if resp.has_focus() {
+            ui.data_mut(|d| d.insert_temp(id, text));
+        } else {
+            ui.data_mut(|d| d.remove::<String>(id));
+        }
+    });
+}
+
+/// "#rgb", "#rrggbb" or "#rrggbbaa" (the # and spaces optional): the color, and its alpha if given.
+fn parse_hex_code(s: &str) -> Option<(u8, u8, u8, Option<u8>)> {
+    let h = s.trim().trim_start_matches('#');
+    if !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    match h.len() {
+        3 => {
+            let d = |i: usize| u8::from_str_radix(&h[i..i + 1], 16).ok().map(|v| v * 17);
+            Some((d(0)?, d(1)?, d(2)?, None))
+        }
+        6 => Some((byte(0)?, byte(2)?, byte(4)?, None)),
+        8 => Some((byte(0)?, byte(2)?, byte(4)?, Some(byte(6)?))),
+        _ => None,
+    }
+}
+
 /// Shows a color picker where the user can change the given [`Hsva`] color.
 ///
 /// Returns `true` on change.
@@ -494,6 +540,7 @@ pub fn color_picker_hsva_2d(ui: &mut Ui, hsva: &mut Hsva, alpha: Alpha) -> bool 
     let mut hsvag = HsvaGamma::from(*hsva);
     ui.vertical(|ui| {
         color_picker_hsvag_2d(ui, &mut hsvag, alpha);
+        hex_edit_ui(ui, &mut hsvag, alpha);
     });
     let new_hasva = Hsva::from(hsvag);
     if *hsva == new_hasva {

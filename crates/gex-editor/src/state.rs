@@ -1421,12 +1421,12 @@ impl EditorState {
         Some(res)
     }
 
-    /// A new sprite (.pixel) in `dir`, opened in the Sprite editor.
+    /// A new sprite (a 32×32 see-through .png) in `dir`, opened in the Sprite editor.
     pub fn new_pixel_file(&mut self, dir: &str) -> Option<String> {
         let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
-        let res = crate::files::free_name(&self.project, dir, "new_sprite.pixel")?;
+        let res = crate::files::free_name(&self.project, dir, "new_sprite.png")?;
         let path = self.project.res_to_path(&res)?;
-        if let Err(e) = std::fs::write(&path, crate::pixel::new_text(32, 32)) {
+        if let Err(e) = std::fs::write(&path, crate::pixel::new_png(32, 32)) {
             self.log(LogKind::Error, e.to_string());
             return None;
         }
@@ -1654,7 +1654,18 @@ impl EditorState {
 
     pub fn open_script(&mut self, res: &str, line: Option<usize>) {
         if !self.scripts.contains_key(res) {
-            let text = self.project.read_text(res).unwrap_or_default();
+            // A picture opens in the Sprite editor, kept as its text while it's open.
+            let text = if crate::pixel::is_pixel(res) {
+                match crate::pixel::load_text(self, res) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        self.status = format!("couldn't open {}: {}", res, e);
+                        return;
+                    }
+                }
+            } else {
+                self.project.read_text(res).unwrap_or_default()
+            };
             self.scripts.insert(
                 res.to_string(),
                 Script { res: res.to_string(), saved: text.clone(), text, problems: Vec::new(), checked_text: String::from("\0"), goto_line: None, vim: Default::default(), find: None },
@@ -1676,6 +1687,18 @@ impl EditorState {
     }
 
     pub fn save_script(&mut self, res: &str) {
+        // A picture in the Sprite editor: written as the picture.
+        if crate::pixel::is_pixel(res) {
+            match crate::pixel::save_picture(self, res) {
+                Ok(()) => {
+                    if let Some(s) = self.scripts.get_mut(res) {
+                        s.saved = s.text.clone();
+                    }
+                }
+                Err(e) => self.status = format!("couldn't save {}: {}", res, e),
+            }
+            return;
+        }
         let Some(s) = self.scripts.get_mut(res) else { return };
         let Some(p) = self.project.res_to_path(res) else { return };
         // Not changed since it was opened or saved: left as it is.
@@ -1687,10 +1710,6 @@ impl EditorState {
             Ok(_) => {
                 s.saved = s.text.clone();
                 self.status = format!("saved {}", res);
-                if crate::pixel::is_pixel(res) {
-                    crate::pixel::write_sheet(self, res);
-                    return;
-                }
                 if gex_core::neo::is_script(&res) {
                     // A running game picks the change up at once.
                     if let Some(p) = &self.playing {

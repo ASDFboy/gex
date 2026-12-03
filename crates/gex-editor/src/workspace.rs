@@ -115,6 +115,12 @@ impl Default for Layout {
     }
 }
 
+/// A panel's size as it was last dragged to, or the theme's.
+fn kept(which: fn(&crate::view_tools::PanelSizes) -> f32, theme: f32) -> f32 {
+    let v = which(&crate::view_tools::prefs().panels);
+    if v > 0.0 { v } else { theme }
+}
+
 fn file(dir: &Path) -> PathBuf {
     dir.join(".gex").join("layout.ron")
 }
@@ -279,10 +285,12 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
         use crate::themes::Place;
         match layout.assets {
             Place::Right => {
-                egui::Panel::right("ws assets").resizable(true).default_size(layout.assets_width).size_range(180.0..=700.0).frame(glass).show(ui, |ui| assets(ui, st));
+                let r = egui::Panel::right("ws assets").resizable(true).default_size(kept(|p| p.assets, layout.assets_width)).size_range(180.0..=700.0).frame(glass).show(ui, |ui| assets(ui, st));
+                crate::view_tools::keep_panel_size(ui.ctx(), |p| &mut p.assets, r.response.rect.width());
             }
             Place::Left => {
-                egui::Panel::left("ws assets left").resizable(true).default_size(layout.assets_width).size_range(180.0..=700.0).frame(glass).show(ui, |ui| assets(ui, st));
+                let r = egui::Panel::left("ws assets left").resizable(true).default_size(kept(|p| p.assets, layout.assets_width)).size_range(180.0..=700.0).frame(glass).show(ui, |ui| assets(ui, st));
+                crate::view_tools::keep_panel_size(ui.ctx(), |p| &mut p.assets, r.response.rect.width());
             }
             Place::Floating => {
                 floating(ui.ctx(), "Assets", layout.assets_width, glass, |ui| assets(ui, st));
@@ -643,7 +651,7 @@ fn blueprint_tab(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, res: &
         // (Kept from covering the object list when the column gets shorter, as when the
         // console opens.)
         let room = ui.available_height();
-        (if layout.properties_above { egui::Panel::top("blueprint tab inspector") } else { egui::Panel::bottom("blueprint tab inspector") }).resizable(true).default_size(room * 0.5).size_range(80.0..=(room - 90.0).max(80.0)).frame(egui::Frame::NONE.inner_margin(if layout.properties_above { egui::Margin { bottom: 6, ..Default::default() } } else { egui::Margin { top: 6, ..Default::default() } })).show(ui, |ui| {
+        let shown = (if layout.properties_above { egui::Panel::top("blueprint tab inspector") } else { egui::Panel::bottom("blueprint tab inspector") }).resizable(true).default_size(kept(|p| p.inspector, room * 0.5)).size_range(80.0..=(room - 90.0).max(80.0)).frame(egui::Frame::NONE.inner_margin(if layout.properties_above { egui::Margin { bottom: 6, ..Default::default() } } else { egui::Margin { top: 6, ..Default::default() } })).show(ui, |ui| {
             let id = egui::Id::new("blueprint tab side events");
             let mut page: usize = ui.data(|d| d.get_temp(id).unwrap_or(0));
             theme::tab_row(ui, &["Properties", "Events"], &mut page);
@@ -671,15 +679,19 @@ fn blueprint_tab(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, res: &
                 st.inspector_mem.none_shown();
             }
         });
+        crate::view_tools::keep_panel_size(ui.ctx(), |p| &mut p.inspector, shown.response.rect.height());
         theme::title(ui, "Blueprint");
         panels::hierarchy(ui, st);
         };
     use crate::themes::Place;
     let side_rect = match layout.blueprint {
-        Place::Left => egui::Panel::left("blueprint tab side").resizable(true).default_size(layout.blueprint_width).frame(glass).show(ui, |ui| side_ui(ui, st)).response.rect,
-        Place::Right => egui::Panel::right("blueprint tab side right").resizable(true).default_size(layout.blueprint_width).frame(glass).show(ui, |ui| side_ui(ui, st)).response.rect,
+        Place::Left => egui::Panel::left("blueprint tab side").resizable(true).default_size(kept(|p| p.side, layout.blueprint_width)).frame(glass).show(ui, |ui| side_ui(ui, st)).response.rect,
+        Place::Right => egui::Panel::right("blueprint tab side right").resizable(true).default_size(kept(|p| p.side, layout.blueprint_width)).frame(glass).show(ui, |ui| side_ui(ui, st)).response.rect,
         Place::Floating => floating(ui.ctx(), "Blueprint", layout.blueprint_width, glass, |ui| side_ui(ui, st)).unwrap_or(egui::Rect::from_min_size(ui.max_rect().left_bottom(), Vec2::new(layout.blueprint_width, 0.0))),
     };
+    if layout.blueprint != Place::Floating {
+        crate::view_tools::keep_panel_size(ui.ctx(), |p| &mut p.side, side_rect.width());
+    }
     // Messages (bottom left) take the width of this column.
     crate::app::status_column(ui.ctx(), side_rect);
     // (Not a themed panel: the view covers it.)
