@@ -437,6 +437,7 @@ impl eframe::App for PlayerApp {
         // The renderer goes while the window's still there (wgpu's OpenGL backend on Windows
         // panics if it's dropped after).
         self.renderer = None;
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
         crate::startup::CLOSING.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
