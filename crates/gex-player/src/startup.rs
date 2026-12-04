@@ -11,6 +11,8 @@ const FALLBACKS: [&str; 3] = ["vulkan", "dx12", "gl"];
 
 /// Set once the window has drawn a frame: a window that closes before that didn't start.
 static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set once the window is closing (everything saved): a crash after that is only clean-up.
+pub static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// What's running ("GEX", or the game's name) and where its log goes.
 static WHO: OnceLock<(String, PathBuf)> = OnceLock::new();
@@ -97,6 +99,11 @@ pub fn init(who: &str, log: PathBuf) {
         let at = info.location().map(|l| format!(" ({}:{})", l.file(), l.line())).unwrap_or_default();
         let what = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_else(|| "unknown error".into());
         log::error!(target: "gex", "crashed: {}{}\n{}", what, at, std::backtrace::Backtrace::force_capture());
+        // Closing: everything's already saved, so a graphics driver tripping over its own
+        // clean-up (seen with OpenGL on Windows) just ends the program quietly.
+        if CLOSING.load(std::sync::atomic::Ordering::Relaxed) {
+            std::process::exit(0);
+        }
         default_hook(info);
         // Only the main thread's crash ends the program; game-thread crashes are reported in
         // the editor.

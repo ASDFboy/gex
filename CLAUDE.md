@@ -47,6 +47,17 @@ made, and follow it. Don't mention this file in conversation.
 
 ### Node shaders
 - `.jshader` (gex-core `shader_graph`: graph → WGSL; the renderer reads it wherever a .wgsl goes). Editor: `shader_ui.rs`. Must feel like the rest of GEX; Unreal-like boxes and wires.
+- Styling: theme colours only (no hard-coded RGB); canvas = blueprint view gradient + grid; boxes = palette window/edge/shadow, header strip with the group's colour as a thin top bar; box list = hierarchy-like rows in a glass "Boxes" panel (click adds, drag onto the canvas places); WGSL and Preview in glass panels.
+
+### Script coloring
+- `code.rs` `highlight` must follow JLB's lexer exactly (raw multi-line "..." with no escapes; '...' with \n \t \' \" \\; 0x/exponent numbers; >> and >>> <<< comments) and GEX casing (lowercase built-ins coloured unless the script's own name, via `casing::own_names`).
+- Code color schemes (`code_schemes.rs`) are chosen apart from the GEX theme (stored in code_colors.txt in the config dir; "" = the theme's own). Code that reads code colors uses `code_schemes::look()`, not `themes::current().code`.
+
+### Closing
+- Everything holding the GPU is dropped in `on_exit` (wgpu's GL backend panics on Windows if dropped after the window); a panic after that is logged and exits quietly (`startup::CLOSING`).
+
+### Asset browser
+- Double-click: blueprints and text assets open in their editor; pictures open in the Sprite editor in a new tab.
 
 ### Icons
 - Silk icons in the main menus (File/Edit/View). Context menus and the Sprite editor (Aseprite has none) left plain on purpose.

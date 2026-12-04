@@ -1688,6 +1688,12 @@ impl eframe::App for EditorApp {
                 std::thread::sleep(std::time::Duration::from_millis(150));
             }
         }
+        // Everything holding the graphics card goes now, while the window (and, on the OpenGL
+        // backend, its drawing context) is still there: dropped later, after the window is gone,
+        // wgpu's OpenGL backend panics on Windows ("The handle is invalid").
+        self.st = None;
+        crate::shader_ui::release_gpu();
+        gex_player::startup::CLOSING.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 

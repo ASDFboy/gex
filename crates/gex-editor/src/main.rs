@@ -13,6 +13,7 @@
 mod app;
 pub use gex_player::{gamepad, hitch, text, ui_layer};
 mod code;
+mod code_schemes;
 mod export;
 mod files;
 mod panels;

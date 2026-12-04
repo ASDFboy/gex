@@ -329,8 +329,13 @@ pub(crate) fn asset_interact(ui: &egui::Ui, st: &mut EditorState, r: &egui::Resp
         }
     }
     asset_context_menu(r, st, &gex_assets::vfs::Entry { name: name.to_string(), path: path.to_string(), is_dir: false }, in_project);
-    if r.double_clicked() && in_project && st.playing.is_none() && (name.ends_with(".jblueprint") || is_text_asset(name)) {
-        open_asset(st, path);
+    if r.double_clicked() && in_project && st.playing.is_none() {
+        if name.ends_with(".jblueprint") || is_text_asset(name) {
+            open_asset(st, path);
+        } else if crate::pixel::is_pixel(name) {
+            // A picture: the Sprite editor, in its own tab.
+            crate::pixel::edit_picture(st, path);
+        }
     }
 }
 

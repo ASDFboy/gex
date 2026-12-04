@@ -16,7 +16,7 @@ colors!(pink, green, orange, yellow, purple, cyan, gray, gray_light, bg_deep, ac
 /// The code colors of the theme in use.
 macro_rules! code_colors {
     ($($f:ident => $name:ident),*) => {
-        $(#[inline] #[allow(dead_code)] pub fn $f() -> Color32 { crate::themes::current().code.$name.color.c() })*
+        $(#[inline] #[allow(dead_code)] pub fn $f() -> Color32 { crate::code_schemes::look().$name.color.c() })*
     };
 }
 code_colors!(c_keyword => keyword, c_builtin => builtin, c_engine => engine, c_event => event, c_string => string, c_number => number, c_comment => comment);

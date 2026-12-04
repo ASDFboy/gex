@@ -2,6 +2,13 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.11:
+- The node shader editor looks like the rest of GEX: glass panels, the blueprint view's background and grid, boxes drawn like GEX's windows in the theme's colours, a box list like the hierarchy (click a box, or drag it onto the canvas), and a tidier Preview panel with its mesh and picture choices in its header.
+- Double-clicking a picture in the asset browser opens it in the Sprite editor, in its own tab.
+- Script coloring fixed for the whole language: 'single-quoted' text (with its \n \t codes shown), "double-quoted" text over several lines and with backslashes in it (C:\games\), 0x and 2.5e1 numbers, TRUE/FALSE/NULL, function names, and built-ins written in small letters (unless the script uses that name itself, as GEX does when it runs).
+- 26 code color schemes, apart from GEX's theme: Monokai, Dracula, One Dark/Light, VS Code Dark+/Light+, GitHub Dark/Light, Solarized Dark/Light, Nord, Gruvbox Dark/Light, Tokyo Night, Catppuccin Mocha/Latte, Night Owl, Material Palenight, Ayu Dark/Light, Tomorrow Night, Cobalt2, Everforest, Rosé Pine, Kanagawa and Xcode Light (GEX settings → Appearance → Code).
+- Fixed: GEX (and exported games) could crash when closed on computers using OpenGL (Windows: "The handle is invalid").
+
 New in 0.8.10:
 - Node shaders in 3D: a 3D material's Output also takes emission (light of its own) and normal (for the lighting), and there are new 3D boxes: Camera, Fresnel (rims), Noise 3D, Triplanar (no UVs needed) and Bump (a height made into a raised look).
 - The node shader editor has a live preview in its corner: a lit sphere, cube or plane for 3D (drag to turn), or a picture for 2D.

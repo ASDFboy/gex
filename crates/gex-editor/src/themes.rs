@@ -236,6 +236,12 @@ pub struct CodeLook {
     pub comment: Ink,
     pub plain: Ink,
     pub punctuation: Ink,
+    /// Names of functions (where they're made and called); None: like other names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub function: Option<Ink>,
+    /// TRUE, FALSE, NULL and backslash codes in text; None: like numbers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub constant: Option<Ink>,
     /// The code font ("" for the built-in one) and its size.
     pub font: String,
     pub size: f32,
@@ -277,6 +283,8 @@ impl Default for CodeLook {
             comment: ink(comment),
             plain: ink(p.text),
             punctuation: ink(p.text_dim),
+            function: None,
+            constant: None,
             font: String::new(),
             size: 14.0,
             letter_spacing: 0.0,
@@ -609,6 +617,8 @@ impl CodeLook {
             plain: Ink { color: p.text, ..self.plain },
             punctuation: Ink { color: p.text_dim, ..self.punctuation },
             cursor: p.accent,
+            function: None,
+            constant: None,
             ..self.clone()
         }
     }

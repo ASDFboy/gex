@@ -50,32 +50,58 @@ thread_local! {
     static EDS: RefCell<HashMap<String, Ed>> = RefCell::new(HashMap::new());
 }
 
+/// Lets go of the preview's renderer and the GPU handle (on closing GEX, while the window's there).
+pub fn release_gpu() {
+    PREVIEW.with(|p| *p.borrow_mut() = (None, None));
+    RS.with(|r| *r.borrow_mut() = None);
+}
+
 pub fn new_shader_text() -> String {
     Graph::new(Kind::Sprite).to_text()
 }
 
 /// A wire's or dot's color, by what it carries.
+/// The theme's hues, so boxes and wires look like the rest of GEX in any theme.
 fn type_color(t: T) -> Color32 {
     match t {
-        T::F => Color32::from_rgb(150, 200, 110),
-        T::V2 => Color32::from_rgb(110, 180, 230),
-        T::V3 => Color32::from_rgb(220, 180, 90),
-        T::V4 => Color32::from_rgb(220, 120, 200),
+        T::F => theme::green(),
+        T::V2 => theme::cyan(),
+        T::V3 => theme::yellow(),
+        T::V4 => theme::pink(),
     }
 }
 
 fn group_color(g: &str) -> Color32 {
     match g {
-        "Output" => Color32::from_rgb(170, 70, 70),
-        "Input" => Color32::from_rgb(60, 110, 160),
-        "Constant" => Color32::from_rgb(90, 120, 70),
-        "Math" => Color32::from_rgb(80, 80, 95),
-        "Vector" => Color32::from_rgb(100, 90, 60),
-        "Color" => Color32::from_rgb(130, 70, 120),
-        "UV" => Color32::from_rgb(60, 120, 120),
-        _ => Color32::from_rgb(110, 90, 140),
+        "Output" => theme::accent(),
+        "Input" => theme::cyan(),
+        "Constant" => theme::green(),
+        "Math" => theme::gray_light(),
+        "Vector" => theme::yellow(),
+        "Color" => theme::pink(),
+        "UV" => theme::purple(),
+        "3D" => theme::orange(),
+        _ => theme::mix(theme::purple(), theme::pink(), 0.5),
     }
 }
+
+/// A glass panel like the editor's others, with a small title.
+fn panel(ui: &mut egui::Ui, r: Rect, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let clip = ui.clip_rect();
+    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r));
+    c.set_clip_rect(r.intersect(clip));
+    egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(6.0).show(&mut c, |ui| {
+        ui.set_min_size(r.size() - Vec2::splat(12.0));
+        if !title.is_empty() {
+            theme::title(ui, title);
+        }
+        add(ui);
+    });
+}
+
+/// Dragged from the box list onto the canvas: that box, put where it's let go.
+#[derive(Clone, Copy)]
+struct NewBox(&'static str);
 
 /// A box's rows: max(inputs, outputs), plus one for a constant's value.
 fn rows(o: &Op, kind: Kind) -> usize {
@@ -177,37 +203,36 @@ fn editor(ui: &mut egui::Ui, st: &mut EditorState, res: &str, ed: &mut Ed) {
     let code = ed.graph.to_wgsl();
     let apply_id = egui::Id::new("jshader apply");
     let mut apply: bool = ui.data(|d| d.get_temp(apply_id)).unwrap_or(true);
-    // The top bar.
+    // The tool bar, as over the blueprint view.
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
         let dirty = st.scripts.get(res).is_some_and(|s| s.dirty());
         if ui.add_enabled(dirty, egui::Button::image_and_text(crate::icons::image(ui.ctx(), "disk"), "Save")).tip(crate::shortcuts::tip("Writes the file", "save")).clicked() {
             st.save_script(res);
             ed.pending = false;
             ed.reload = true;
         }
-        ui.checkbox(&mut apply, "Apply as you change").tip("Writes the file as you change it, so the blueprint view (and a game started from it) shows it at once");
         ui.separator();
-        ui.label("For");
         let mut kind = ed.graph.kind;
-        egui::ComboBox::from_id_salt("jshader kind").selected_text(kind.name()).show_ui(ui, |ui| {
-            for k in Kind::ALL {
-                ui.selectable_value(&mut kind, k, k.name()).on_hover_text(match k {
-                    Kind::Sprite => "A Sprite2D's shader (or DRAW_SPRITE's shader:)",
-                    Kind::Post => "Over the whole finished picture (the graphics setting post_shader, or POST_SHADER)",
-                    Kind::Material => "A Mesh3D's shader: the surface before lighting",
-                });
-            }
-        });
+        for k in Kind::ALL {
+            ui.selectable_value(&mut kind, k, k.name()).on_hover_text(match k {
+                Kind::Sprite => "For a Sprite2D's shader (or DRAW_SPRITE's shader:)",
+                Kind::Post => "Over the whole finished picture (the graphics setting post_shader, or POST_SHADER)",
+                Kind::Material => "For a Mesh3D's shader: the surface, with emission and normal for the lighting",
+            });
+        }
         if kind != ed.graph.kind {
             ed.undo.push(ed.graph.clone());
             ed.graph.kind = kind;
         }
+        ui.separator();
+        ui.checkbox(&mut apply, "Apply as you change").tip("Writes the file as you change it, so the blueprint view (and a game started from it) shows it at once. Off: Ctrl+S");
         // Put it to use.
         match ed.graph.kind {
             Kind::Sprite | Kind::Material => {
                 let want = if ed.graph.kind == Kind::Sprite { gex_core::ObjectKind::Sprite2D } else { gex_core::ObjectKind::Mesh3D };
                 let sel = st.selected.filter(|id| st.tree.objects.get(*id).is_some_and(|n| n.kind == want));
-                if ui.add_enabled(sel.is_some(), egui::Button::new(format!("Use on the selected {}", if want == gex_core::ObjectKind::Sprite2D { "Sprite2D" } else { "Mesh3D" }))).tip("Sets its shader property to this file").clicked() {
+                if ui.add_enabled(sel.is_some(), egui::Button::new(format!("Use on the selected {}", if want == gex_core::ObjectKind::Sprite2D { "Sprite2D" } else { "Mesh3D" }))).tip("Sets its shader property to this file (select one in the blueprint first)").clicked() {
                     if let Some(id) = sel {
                         st.will_change("shader");
                         st.tree.objects[id].props.insert("shader".into(), gex_core::Variant::Res(res.to_string()));
@@ -226,62 +251,61 @@ fn editor(ui: &mut egui::Ui, st: &mut EditorState, res: &str, ed: &mut Ed) {
                 }
             }
         }
-        ui.separator();
-        match &code {
-            Ok(_) => ui.label(RichText::new("✔ makes a shader").small().color(theme::text_dim())),
-            Err(e) => ui.label(RichText::new(format!("✖ {}", e)).small().color(theme::bad())),
-        };
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.toggle_value(&mut ed.show_code, "WGSL").on_hover_text("The shader code the boxes make (to learn from, or to copy into a .wgsl)");
-            if ui.toggle_value(&mut ed.preview, "Preview").on_hover_text("The shader on a mesh (3D) or a picture, in the corner of the canvas, as it was last applied").changed() && !ed.preview {
+            ui.checkbox(&mut ed.show_code, "WGSL").on_hover_text("The shader code the boxes make (to learn from, or to copy into a .wgsl)");
+            if ui.checkbox(&mut ed.preview, "Preview").on_hover_text("The shader on a mesh (3D) or a picture, in the corner of the canvas, as it was last applied").changed() && !ed.preview {
                 PREVIEW.with(|p| *p.borrow_mut() = (None, None));
             }
-            if ed.preview {
-                if ed.graph.kind == Kind::Material {
-                    egui::ComboBox::from_id_salt("jshader mesh").selected_text(MESHES[ed.mesh]).width(70.0).show_ui(ui, |ui| {
-                        for (i, m) in MESHES.iter().enumerate() {
-                            ui.selectable_value(&mut ed.mesh, i, *m);
-                        }
-                    });
-                }
-                let name = PICTURES.iter().find(|p| p.1 == ed.picture).map(|p| p.0).unwrap_or("Picture");
-                egui::ComboBox::from_id_salt("jshader picture").selected_text(name).width(80.0).show_ui(ui, |ui| {
-                    for (n, p) in PICTURES {
-                        ui.selectable_value(&mut ed.picture, p.to_string(), *n);
-                    }
-                }).response.on_hover_text("The picture the preview uses (a 3D mesh's texture, for the Picture and Triplanar boxes)");
-            }
+            match &code {
+                Ok(_) => ui.label(RichText::new("Makes a shader").small().color(theme::good())),
+                Err(e) => ui.label(RichText::new(e.as_str()).small().color(theme::bad())),
+            };
         });
     });
     ui.data_mut(|d| d.insert_temp(apply_id, apply));
     let full = ui.available_rect_before_wrap();
-    let list_w = 170.0;
-    let code_w = if ed.show_code { (full.width() * 0.35).clamp(220.0, 520.0) } else { 0.0 };
+    let list_w = 190.0;
+    let code_w = if ed.show_code { (full.width() * 0.32).clamp(240.0, 520.0) } else { 0.0 };
     let list = Rect::from_min_max(full.min, Pos2::new(full.min.x + list_w, full.max.y));
     let canvas = Rect::from_min_max(Pos2::new(list.max.x + 4.0, full.min.y), Pos2::new(full.max.x - code_w - if ed.show_code { 4.0 } else { 0.0 }, full.max.y));
     let code_rect = Rect::from_min_max(Pos2::new(full.max.x - code_w, full.min.y), full.max);
-    let clip = ui.clip_rect();
-    let mut child = |r: Rect| {
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r));
-        c.set_clip_rect(r.intersect(clip));
-        c
-    };
-    // The boxes to add.
-    {
-        let mut ui = child(list);
-        ui.add(egui::TextEdit::singleline(&mut ed.find).hint_text("Find a box").desired_width(list_w - 8.0));
-        let at = Pos2::new((canvas.width() / 2.0 - ed.pan.x) / ed.zoom - W / 2.0, (canvas.height() / 2.0 - ed.pan.y) / ed.zoom - 40.0);
-        egui::ScrollArea::vertical().id_salt("jshader boxes").auto_shrink([false, false]).show(&mut ui, |ui| {
-            if let Some(o) = box_list(ui, &ed.find) {
-                add_box(ed, o, at);
-            }
+    // The boxes to add (click, or drag onto the canvas), and what the selected one does.
+    let at = Pos2::new((canvas.width() / 2.0 - ed.pan.x) / ed.zoom - W / 2.0, (canvas.height() / 2.0 - ed.pan.y) / ed.zoom - 40.0);
+    let sel_help = ed.selected.and_then(|id| ed.graph.node(id)).and_then(|n| op(&n.op)).map(|o| (o.name, o.group, o.help));
+    let mut picked = None;
+    panel(ui, list, "Boxes", |ui| {
+        ui.add(egui::TextEdit::singleline(&mut ed.find).hint_text("Find a box").desired_width(f32::INFINITY));
+        ui.add_space(2.0);
+        let low = if sel_help.is_some() { 96.0 } else { 0.0 };
+        egui::ScrollArea::vertical().id_salt("jshader boxes").auto_shrink([false, false]).max_height((ui.available_height() - low).max(60.0)).show(ui, |ui| {
+            picked = box_list(ui, &ed.find);
         });
+        if let Some((name, group, help)) = sel_help {
+            ui.separator();
+            theme::title(ui, "Selected box");
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
+                ui.painter().rect_filled(r, 2.0, group_color(group));
+                ui.label(RichText::new(name).strong().color(theme::text()));
+                ui.label(RichText::new(group).small().color(theme::text_dim()));
+            });
+            ui.label(RichText::new(help).small().color(theme::text_dim()));
+        }
+    });
+    if let Some(o) = picked {
+        add_box(ed, o, at);
     }
     if ed.show_code {
-        let mut ui = child(code_rect);
-        egui::ScrollArea::both().id_salt("jshader code").auto_shrink([false, false]).show(&mut ui, |ui| {
-            let mut t = code.clone().unwrap_or_else(|e| e);
-            ui.add(egui::TextEdit::multiline(&mut t).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY).interactive(true));
+        panel(ui, code_rect, "WGSL", |ui| {
+            if ui.small_button("Copy").on_hover_text("The code, to paste into a .wgsl file").clicked() {
+                if let Ok(c) = &code {
+                    ui.ctx().copy_text(c.clone());
+                }
+            }
+            egui::ScrollArea::both().id_salt("jshader code").auto_shrink([false, false]).show(ui, |ui| {
+                let mut t = code.clone().unwrap_or_else(|e| e);
+                ui.add(egui::TextEdit::multiline(&mut t).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY).background_color(crate::themes::palette().code_bg.c()).interactive(true));
+            });
         });
     }
     canvas_ui(ui, canvas, ed, &ctx, &mut st.status);
@@ -291,7 +315,8 @@ fn editor(ui: &mut egui::Ui, st: &mut EditorState, res: &str, ed: &mut Ed) {
     ui.allocate_rect(full, Sense::hover());
 }
 
-/// The boxes by group; the one clicked.
+/// The boxes by group, as rows like the hierarchy's; the one clicked. Each can also be
+/// dragged onto the canvas.
 fn box_list(ui: &mut egui::Ui, find: &str) -> Option<&'static Op> {
     let q = find.to_lowercase();
     let mut picked = None;
@@ -303,11 +328,33 @@ fn box_list(ui: &mut egui::Ui, find: &str) -> Option<&'static Op> {
         if o.group != group {
             group = o.group;
             ui.add_space(4.0);
-            ui.label(RichText::new(group).small().color(theme::text_dim()));
+            theme::title(ui, group);
         }
-        let r = ui.add(egui::Button::new(RichText::new(o.name)).fill(theme::alpha(group_color(o.group), 70)).min_size(Vec2::new(150.0, 0.0))).tip(o.help);
-        if r.clicked() {
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::click_and_drag());
+        let resp = resp.tip(o.help);
+        if ui.is_rect_visible(r) {
+            let p = ui.painter();
+            if resp.hovered() || resp.dragged() {
+                p.rect_filled(r, 3.0, crate::themes::palette().selection.c().gamma_multiply(0.45));
+            }
+            let sw = Rect::from_center_size(Pos2::new(r.left() + 9.0, r.center().y), Vec2::new(4.0, 12.0));
+            p.rect_filled(sw, 1.5, group_color(o.group));
+            p.text(Pos2::new(r.left() + 18.0, r.center().y), egui::Align2::LEFT_CENTER, o.name, egui::FontId::proportional(13.0), theme::text());
+        }
+        if resp.clicked() {
             picked = Some(o);
+        }
+        if resp.drag_started() {
+            egui::DragAndDrop::set_payload(ui.ctx(), NewBox(o.name));
+        }
+        if resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            if let Some(at) = ui.ctx().pointer_latest_pos() {
+                let tip = Rect::from_min_size(at + Vec2::new(10.0, 6.0), Vec2::new(120.0, 20.0));
+                let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.id().with("jshader drag")));
+                p.rect(tip, 3.0, crate::themes::palette().window.c(), Stroke::new(1.0, group_color(o.group)), egui::StrokeKind::Inside);
+                p.text(tip.left_center() + Vec2::new(6.0, 0.0), egui::Align2::LEFT_CENTER, o.name, egui::FontId::proportional(12.0), theme::text());
+            }
         }
     }
     picked
@@ -351,12 +398,31 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, ed: &mut Ed, ctx: &egui::Context, st
     let gkind = ed.graph.kind;
     let origin = rect.min + ed.pan;
     let to_canvas = |p: Pos2| ((p - origin) / zoom).to_pos2();
+    // A box dragged in from the list goes where it's let go.
+    if let Some(nb) = bg.dnd_release_payload::<NewBox>() {
+        if let (Some(o), Some(m)) = (op(nb.0), ui.input(|i| i.pointer.interact_pos())) {
+            add_box(ed, o, to_canvas(m) - Vec2::new(W / 2.0, HEAD / 2.0));
+        }
+    }
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, 0.0, theme::bg_deep());
-    // A grid, as in the blueprint view.
+    let pal = crate::themes::palette();
+    p.add(theme::vgradient(rect, pal.view_top.c(), pal.view_bottom.c()));
+    // A grid, as in the blueprint view (every fourth line a little stronger).
     let step = 24.0 * zoom;
     if step > 6.0 {
-        let line = Stroke::new(1.0, theme::alpha(theme::gray(), 34));
+        let line = Stroke::new(1.0, Color32::from_white_alpha(10));
+        let major = Stroke::new(1.0, Color32::from_white_alpha(20));
+        let big = step * 4.0;
+        let mut x = rect.left() + (ed.pan.x % big + big) % big;
+        while x < rect.right() {
+            p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], major);
+            x += big;
+        }
+        let mut y = rect.top() + (ed.pan.y % big + big) % big;
+        while y < rect.bottom() {
+            p.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], major);
+            y += big;
+        }
         let mut x = rect.left() + (ed.pan.x % step + step) % step;
         while x < rect.right() {
             p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], line);
@@ -396,13 +462,21 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, ed: &mut Ed, ctx: &egui::Context, st
             continue;
         }
         let selected = ed.selected == Some(id);
-        p.rect_filled(r, 5.0 * zoom, theme::alpha(Color32::from_gray(28), 245));
+        // Drawn like GEX's windows: the theme's window fill and edge, a header strip, and the
+        // group's colour as a thin bar along its top.
+        let rad = (crate::themes::current().form.window_radius * zoom).min(8.0 * zoom);
+        let cr = |nw: bool, sw: bool| egui::CornerRadius { nw: if nw { rad as u8 } else { 0 }, ne: if nw { rad as u8 } else { 0 }, sw: if sw { rad as u8 } else { 0 }, se: if sw { rad as u8 } else { 0 } };
+        p.add(egui::epaint::Shadow { offset: [0, (3.0 * zoom) as i8], blur: (10.0 * zoom) as u8, spread: 0, color: pal.shadow.c() }.as_shape(r, cr(true, true)));
+        p.rect_filled(r, cr(true, true), pal.window.c());
         let head = Rect::from_min_size(r.min, Vec2::new(r.width(), HEAD * zoom));
-        p.rect_filled(head, egui::CornerRadius { nw: (5.0 * zoom) as u8, ne: (5.0 * zoom) as u8, sw: 0, se: 0 }, group_color(o.group));
-        p.rect_stroke(r, 5.0 * zoom, Stroke::new(if selected { 2.0 } else { 1.0 }, if selected { theme::accent() } else { Color32::from_gray(70) }), egui::StrokeKind::Outside);
+        p.rect_filled(head, cr(true, false), theme::mix(pal.header_top.c(), group_color(o.group), 0.18));
+        p.line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0, pal.header_line.c()));
+        let bar = Rect::from_min_size(r.min, Vec2::new(r.width(), (2.5 * zoom).max(1.5)));
+        p.rect_filled(bar, cr(true, false), group_color(o.group));
+        p.rect_stroke(r, cr(true, true), Stroke::new(if selected { 1.5 } else { 1.0 }, if selected { theme::accent() } else { pal.window_edge.c() }), egui::StrokeKind::Outside);
         let font = egui::FontId::proportional(13.0 * zoom);
         let small = egui::FontId::proportional(11.5 * zoom);
-        p.text(head.left_center() + Vec2::new(7.0 * zoom, 0.0), egui::Align2::LEFT_CENTER, o.name, font, Color32::WHITE);
+        p.text(head.left_center() + Vec2::new(7.0 * zoom, 1.0 * zoom), egui::Align2::LEFT_CENTER, o.name, font, theme::text());
         // Moving it by its title.
         let hr = ui.interact(head, ui.id().with(("jshader head", id)), Sense::click_and_drag()).on_hover_text(o.help);
         if hr.drag_started() {
@@ -441,7 +515,7 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, ed: &mut Ed, ctx: &egui::Context, st
             let wired = ed.graph.link_into(id, i);
             let dot = Rect::from_center_size(at, Vec2::splat(12.0 * zoom));
             let dr = ui.interact(dot, ui.id().with(("jshader in", id, i)), Sense::drag());
-            p.circle(at, 4.5 * zoom, if wired.is_some() { type_color(t) } else { Color32::from_gray(40) }, Stroke::new(1.5, type_color(t)));
+            p.circle(at, 4.5 * zoom, if wired.is_some() { type_color(t) } else { pal.field.c() }, Stroke::new(1.5, type_color(t)));
             if dr.drag_started() {
                 if let Some(l) = wired {
                     // Picking a wire up by its end.
@@ -453,12 +527,12 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, ed: &mut Ed, ctx: &egui::Context, st
                 drop_on = Some((id, i));
             }
             let label_at = at + Vec2::new(9.0 * zoom, 0.0);
-            let g = p.text(label_at, egui::Align2::LEFT_CENTER, *name, small.clone(), Color32::from_gray(200));
+            let g = p.text(label_at, egui::Align2::LEFT_CENTER, *name, small.clone(), theme::text());
             if wired.is_none() && zoom >= 0.7 {
                 let field = Rect::from_min_max(Pos2::new(g.right() + 5.0 * zoom, at.y - 9.0 * zoom), Pos2::new(r.center().x + 18.0 * zoom, at.y + 9.0 * zoom));
                 match (def, t) {
                     (Def::Expr(e), _) if n.typed(i).is_none() => {
-                        p.text(field.left_center(), egui::Align2::LEFT_CENTER, format!("({})", e), small.clone(), Color32::from_gray(130));
+                        p.text(field.left_center(), egui::Align2::LEFT_CENTER, format!("({})", e), small.clone(), theme::text_dim());
                     }
                     (_, T::V4) => {
                         let v = value_of(&n, o, i).unwrap_or([1.0; 4]);
@@ -502,7 +576,7 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, ed: &mut Ed, ctx: &egui::Context, st
             let dr = ui.interact(dot, ui.id().with(("jshader out", id, k)), Sense::drag()).on_hover_text(format!("{} ({})", if name.is_empty() { "result" } else { name }, t.label()));
             p.circle(at, 4.5 * zoom, type_color(t), Stroke::new(1.5, type_color(t)));
             if !name.is_empty() {
-                p.text(at - Vec2::new(9.0 * zoom, 0.0), egui::Align2::RIGHT_CENTER, *name, small.clone(), Color32::from_gray(200));
+                p.text(at - Vec2::new(9.0 * zoom, 0.0), egui::Align2::RIGHT_CENTER, *name, small.clone(), theme::text());
             }
             if dr.drag_started() {
                 start_wire = Some((id, k));
@@ -743,7 +817,8 @@ fn preview_scene(ed: &Ed, res: &str, px: [u32; 2]) -> (gex_core::render::RenderL
             }
             tree.add(Some(root), s);
             let mut list = gex_core::render::extract(&tree);
-            list.clear = [0.16, 0.16, 0.19, 1.0];
+            let bg = crate::themes::palette().view_bottom.c();
+            list.clear = [bg.r() as f32 / 255.0, bg.g() as f32 / 255.0, bg.b() as f32 / 255.0, 1.0];
             if kind == Kind::Post {
                 list.graphics.post_shader = gex_core::settings::FileSetting(res.to_string());
             }
@@ -760,7 +835,32 @@ fn preview(ui: &mut egui::Ui, canvas: Rect, ed: &mut Ed, res: &str, vfs: &gex_as
     if size < 90.0 {
         return;
     }
-    let r = Rect::from_min_size(Pos2::new(canvas.right() - size - 10.0, canvas.bottom() - size - 10.0), Vec2::splat(size));
+    // A glass panel like the editor's others: a header with what it shows on, then the picture.
+    let head_h = 28.0;
+    let outer = Rect::from_min_size(Pos2::new(canvas.right() - size - 22.0, canvas.bottom() - size - head_h - 22.0), Vec2::new(size + 12.0, size + head_h + 12.0));
+    let rad = crate::themes::current().form.window_radius.min(8.0);
+    ui.painter().add(egui::epaint::Shadow { offset: [0, 4], blur: 14, spread: 0, color: crate::themes::palette().shadow.c() }.as_shape(outer, rad));
+    ui.painter().rect(outer, rad, theme::glass_fill(), theme::glass_edge(), egui::StrokeKind::Inside);
+    let head = Rect::from_min_size(outer.min + Vec2::new(6.0, 4.0), Vec2::new(size, head_h - 4.0));
+    let mut hu = ui.new_child(egui::UiBuilder::new().max_rect(head).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    hu.spacing_mut().item_spacing.x = 4.0;
+    hu.label(RichText::new("PREVIEW").small().strong().color(theme::text_dim()));
+    hu.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let name = PICTURES.iter().find(|p| p.1 == ed.picture).map(|p| p.0).unwrap_or("Picture");
+        egui::ComboBox::from_id_salt("jshader picture").selected_text(name).width(78.0).show_ui(ui, |ui| {
+            for (n, p) in PICTURES {
+                ui.selectable_value(&mut ed.picture, p.to_string(), *n);
+            }
+        }).response.on_hover_text("The picture the preview uses (a 3D mesh's texture, for the Picture and Triplanar boxes)");
+        if ed.graph.kind == Kind::Material {
+            egui::ComboBox::from_id_salt("jshader mesh").selected_text(MESHES[ed.mesh]).width(64.0).show_ui(ui, |ui| {
+                for (i, m) in MESHES.iter().enumerate() {
+                    ui.selectable_value(&mut ed.mesh, i, *m);
+                }
+            });
+        }
+    });
+    let r = Rect::from_min_size(Pos2::new(outer.left() + 6.0, outer.top() + head_h + 6.0), Vec2::splat(size));
     let resp = ui.interact(r, ui.id().with("jshader preview"), Sense::drag());
     if resp.dragged() && ed.graph.kind == Kind::Material {
         ed.yaw -= resp.drag_delta().x * 0.01;
@@ -778,11 +878,13 @@ fn preview(ui: &mut egui::Ui, canvas: Rect, ed: &mut Ed, res: &str, vfs: &gex_as
         }
         gex_player::paint::paint_list(ui, &rs, renderer, tex, vfs, r, &list, &cams, &gex_render::Overlay::default(), ed.graph.kind != Kind::Material);
     });
-    ui.painter().rect_stroke(r, 4.0, Stroke::new(1.0, Color32::from_gray(80)), egui::StrokeKind::Outside);
-    let hint = if ed.graph.kind == Kind::Material { "Preview · drag to turn" } else { "Preview" };
-    ui.painter().text(r.left_top() + Vec2::new(6.0, 4.0), egui::Align2::LEFT_TOP, hint, egui::FontId::proportional(11.0), Color32::from_gray(200));
+    ui.painter().rect_stroke(r, rad.min(4.0), Stroke::new(1.0, crate::themes::palette().window_edge.c()), egui::StrokeKind::Outside);
+    let moved = resp.dragged();
+    if ed.graph.kind == Kind::Material {
+        resp.on_hover_text("Drag to turn it");
+    }
     // A shader that changes over time keeps the preview going (only while it shows).
-    if ed.graph.moves() || resp.dragged() {
+    if ed.graph.moves() || moved {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
     }
 }

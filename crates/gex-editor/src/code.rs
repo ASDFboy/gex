@@ -26,11 +26,43 @@ pub fn builtin_doc(word: &str) -> Option<(String, String)> {
     crate::jlb_docs::builtin(&upper)
 }
 
+thread_local! {
+    /// The last few colourings (the editor asks every frame; the text rarely changes).
+    static HIGHLIGHTS: std::cell::RefCell<Vec<(u64, LayoutJob)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// JLB coloured for showing: keywords, built-ins and GEX commands (in either case, unless the
+/// script uses that name itself), both kinds of text (with backslash codes), numbers, comments,
+/// $vars, events, function names, TRUE/FALSE/NULL.
 pub fn highlight(text: &str, font: FontId) -> LayoutJob {
+    let look = crate::code_schemes::look();
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut h);
+        font.size.to_bits().hash(&mut h);
+        font.family.hash(&mut h);
+        (std::rc::Rc::as_ptr(&look) as usize).hash(&mut h);
+        h.finish()
+    };
+    if let Some(j) = HIGHLIGHTS.with(|c| c.borrow().iter().find(|e| e.0 == key).map(|e| e.1.clone())) {
+        return j;
+    }
+    let job = highlight_job(text, font, &look);
+    HIGHLIGHTS.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= 8 {
+            c.remove(0);
+        }
+        c.push((key, job.clone()));
+    });
+    job
+}
+
+pub fn highlight_job(text: &str, font: FontId, k: &crate::themes::CodeLook) -> LayoutJob {
+    use crate::themes::Ink;
     let mut job = LayoutJob::default();
-    let look = crate::themes::current();
-    let k = &look.code;
-    let fmt = |c: crate::themes::Ink| TextFormat {
+    let fmt = |c: Ink| TextFormat {
         font_id: font.clone(),
         color: c.color.c(),
         italics: c.italic,
@@ -39,79 +71,162 @@ pub fn highlight(text: &str, font: FontId) -> LayoutJob {
         extra_letter_spacing: k.letter_spacing,
         ..Default::default()
     };
-    let engine: Vec<&str> = gex_script::commands::COMMANDS.iter().map(|c| c.0).collect();
+    let function = k.function.unwrap_or(k.plain);
+    let constant = k.constant.unwrap_or(k.number);
+    let own = gex_script::casing::own_names(text);
     let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let n = chars.len();
     let at = |i: usize| chars.get(i).map(|c| c.1).unwrap_or('\0');
     let byte = |i: usize| chars.get(i).map(|c| c.0).unwrap_or(text.len());
+    let next_solid = |mut i: usize| {
+        while at(i) == ' ' || at(i) == '\t' {
+            i += 1;
+        }
+        i
+    };
+    let push = |job: &mut LayoutJob, a: usize, b: usize, ink: Ink| {
+        if b > a {
+            job.append(&text[byte(a)..byte(b)], 0.0, fmt(ink));
+        }
+    };
+    // The word before (in capitals), for DEF name.
+    let mut last_word = String::new();
     let mut i = 0;
-    while i < chars.len() {
+    while i < n {
         let c = at(i);
         let start = i;
-        let color: crate::themes::Ink;
-        if c == '>' && at(i + 1) == '>' && at(i + 2) == '>' {
-            // Block comment to <<<
-            i += 3;
-            while i < chars.len() && !(at(i) == '<' && at(i + 1) == '<' && at(i + 2) == '<') {
-                i += 1;
-            }
-            i = (i + 3).min(chars.len());
-            color = k.comment;
-        } else if c == '>' && at(i + 1) == '>' {
-            while i < chars.len() && at(i) != '\n' {
-                i += 1;
-            }
-            color = k.comment;
-        } else if c == '"' {
-            i += 1;
-            while i < chars.len() && at(i) != '"' && at(i) != '\n' {
-                if at(i) == '\\' {
+        if c == '>' && at(i + 1) == '>' {
+            if at(i + 2) == '>' {
+                // A block comment, to <<<.
+                i += 3;
+                while i < n && !(at(i) == '<' && at(i + 1) == '<' && at(i + 2) == '<') {
                     i += 1;
+                }
+                i = (i + 3).min(n);
+            } else {
+                while i < n && at(i) != '\n' {
+                    i += 1;
+                }
+            }
+            push(&mut job, start, i, k.comment);
+            continue;
+        }
+        if c == '"' {
+            // Exactly as written, over lines too; no backslash codes.
+            i += 1;
+            while i < n && at(i) != '"' {
+                i += 1;
+            }
+            i = (i + 1).min(n);
+            push(&mut job, start, i, k.string);
+            continue;
+        }
+        if c == '\'' {
+            // Backslash codes (\n \t \' \" \\) stand out.
+            i += 1;
+            let mut from = start;
+            while i < n && at(i) != '\'' {
+                if at(i) == '\\' {
+                    push(&mut job, from, i, k.string);
+                    let e = (i + 2).min(n);
+                    push(&mut job, i, e, constant);
+                    i = e;
+                    from = i;
+                    continue;
                 }
                 i += 1;
             }
-            i = (i + 1).min(chars.len());
-            color = k.string;
-        } else if c.is_ascii_digit() {
-            while i < chars.len() && (at(i).is_ascii_alphanumeric() || at(i) == '.' || at(i) == '_') {
-                i += 1;
+            i = (i + 1).min(n);
+            push(&mut job, from, i, k.string);
+            continue;
+        }
+        if c.is_ascii_digit() || (c == '.' && at(i + 1).is_ascii_digit() && !is_word(at(i.wrapping_sub(1)))) {
+            if c == '0' && matches!(at(i + 1), 'x' | 'X') {
+                i += 2;
+                while at(i).is_ascii_hexdigit() {
+                    i += 1;
+                }
+            } else {
+                while at(i).is_ascii_digit() || (at(i) == '.' && at(i + 1).is_ascii_digit()) {
+                    i += 1;
+                }
+                if matches!(at(i), 'e' | 'E') && (at(i + 1).is_ascii_digit() || (matches!(at(i + 1), '+' | '-') && at(i + 2).is_ascii_digit())) {
+                    i += 2;
+                    while at(i).is_ascii_digit() {
+                        i += 1;
+                    }
+                }
             }
-            color = k.number;
-        } else if c == '$' {
+            push(&mut job, start, i, k.number);
+            continue;
+        }
+        if c == '$' && is_word(at(i + 1)) {
             // A variable set per instance in Properties.
             i += 1;
-            while i < chars.len() && is_word(at(i)) {
+            while is_word(at(i)) {
                 i += 1;
             }
-            color = k.event;
-        } else if is_word(c) {
-            while i < chars.len() && is_word(at(i)) {
+            push(&mut job, start, i, k.event);
+            continue;
+        }
+        if c.is_alphabetic() || c == '_' {
+            while i < n && (at(i).is_alphanumeric() || at(i) == '_') {
                 i += 1;
             }
-            let w0 = &text[byte(start)..byte(i)];
-            // Built-ins in small letters work in GEX (see gex_script::casing): shown as built-ins.
-            let upper = w0.to_ascii_uppercase();
-            let small_builtin = w0.chars().all(|c| !c.is_ascii_uppercase()) && prev_char(&chars, start) != '.' && gex_script::casing::is_builtin(&upper);
-            let w = if small_builtin { upper.as_str() } else { w0 };
-            color = if w.chars().all(|c| !c.is_ascii_lowercase()) && w.chars().any(|c| c.is_ascii_uppercase()) {
-                if jlb::lexer::KEYWORDS.contains(&w) || matches!(w, "AND" | "OR" | "NOT" | "XOR" | "NAND" | "NOR" | "XNOR" | "FUNC" | "RTRN" | "TEXT" | "STRING" | "STR") {
+            let w = &text[byte(start)..byte(i)];
+            let after = at(next_solid(i));
+            let call = after == '(';
+            let dotted = prev_char(&chars, start) == '.';
+            // [frame: 3]: an entry's name, not a built-in.
+            let entry = after == ':' && at(next_solid(next_solid(i) + 1)) != '=';
+            let caps = w.chars().any(|c| c.is_ascii_uppercase()) && !w.chars().any(|c| c.is_ascii_lowercase());
+            let small = !w.chars().any(|c| c.is_ascii_uppercase());
+            let upper = w.to_ascii_uppercase();
+            // Built-ins in small letters work in GEX (see gex_script::casing) unless the script
+            // uses the name itself.
+            let builtin_word = (caps || (small && !dotted && !entry && !own.contains(w))) && gex_script::casing::is_builtin(&upper);
+            let ink = if builtin_word {
+                let kw = jlb::lexer::find_word(&upper).unwrap_or(upper.as_str());
+                if matches!(kw, "TRUE" | "FALSE" | "NULL") {
+                    constant
+                } else if jlb::lexer::KEYWORDS.contains(&kw) || jlb::lexer::word_op(&upper).is_some() || upper == "TEXT" {
                     k.keyword
-                } else if engine.contains(&w) {
+                } else if gex_script::commands::COMMANDS.iter().any(|c| c.0 == upper) {
                     k.engine
                 } else {
                     k.builtin
                 }
-            } else if w.starts_with("on_") || w.starts_with("when_") {
-                k.event
-            } else if w == "self" {
+            } else if w == "self" && !dotted {
                 k.keyword
+            } else if (w.starts_with("on_") || w.starts_with("when_")) && !dotted {
+                k.event
+            } else if call || matches!(last_word.as_str(), "DEF" | "FUNC" | "TASK") {
+                function
             } else {
                 k.plain
             };
-        } else {
-            i += 1;
-            color = k.punctuation;
+            last_word = upper;
+            push(&mut job, start, i, ink);
+            continue;
         }
-        job.append(&text[byte(start)..byte(i)], 0.0, fmt(color));
+        // Punctuation and spaces, as one run.
+        while i < n {
+            let d = at(i);
+            if d.is_alphanumeric() || d == '_' || d == '"' || d == '\'' || d == '$' || (d == '>' && at(i + 1) == '>') {
+                break;
+            }
+            if !d.is_whitespace() {
+                last_word.clear();
+            }
+            i += 1;
+            if d == '.' && at(i).is_ascii_digit() {
+                break;
+            }
+        }
+        if i == start {
+            i += 1;
+        }
+        push(&mut job, start, i, k.punctuation);
     }
     job
 }
@@ -538,8 +653,8 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         }
     }
 
-    let look = crate::themes::current();
-    let k = &look.code;
+    let look = crate::code_schemes::look();
+    let k = &*look;
     // Ctrl+wheel over the script zooms its text (kept for every script); Ctrl+0 puts it back.
     let mut zoom = crate::view_tools::prefs().code_zoom;
     if ui.rect_contains_pointer(ui.available_rect_before_wrap()) {
@@ -938,6 +1053,34 @@ mod tests {
         let typed = format!("{}\n{}", &text[..at], &text[at + 1..]);
         let c: Vec<char> = typed.chars().collect();
         indent_after_enter(&c, at + 1).unwrap_or((typed.clone(), at + 1))
+    }
+
+    #[test]
+    fn colors_every_kind_of_word() {
+        let k = crate::code_schemes::find("Monokai").unwrap().apply(&crate::themes::CodeLook::default());
+        let src = "def jump(h) {\n\tif key_down(\"a\\\") AND x > 0x1F { PRINT('a\\tb') }\n\tmove = 2\n\tmove(1) >> note\n\tRETURN TRUE\n}\n$speed";
+        let job = super::highlight_job(src, super::FontId::monospace(12.0), &k);
+        let ink = |w: &str| {
+            let at = src.find(w).unwrap();
+            let s = job.sections.iter().find(|s| s.byte_range.start.0 <= at && at < s.byte_range.end.0).unwrap();
+            assert!(s.byte_range.end.0 >= at + w.len(), "{} is all one color", w);
+            s.format.color
+        };
+        assert_eq!(ink("def"), k.keyword.color.c());
+        assert_eq!(ink("jump"), k.function.unwrap().color.c());
+        assert_eq!(ink("if"), k.keyword.color.c());
+        assert_eq!(ink("key_down"), k.engine.color.c());
+        // Double quotes are as written: the backslash doesn't run on past the end.
+        assert_eq!(ink("\"a\\\""), k.string.color.c());
+        assert_eq!(ink("AND"), k.keyword.color.c());
+        assert_eq!(ink("0x1F"), k.number.color.c());
+        assert_eq!(ink("PRINT"), k.builtin.color.c());
+        assert_eq!(ink("\\t"), k.constant.unwrap().color.c());
+        // The script's own `move` isn't the command MOVE.
+        assert_ne!(ink("move"), k.engine.color.c());
+        assert_eq!(ink(">> note"), k.comment.color.c());
+        assert_eq!(ink("TRUE"), k.constant.unwrap().color.c());
+        assert_eq!(ink("$speed"), k.event.color.c());
     }
 
     #[test]

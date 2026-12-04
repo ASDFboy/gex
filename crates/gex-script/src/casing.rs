@@ -88,29 +88,7 @@ pub fn upper_builtins(src: &str) -> String {
     let mut c: Vec<char> = src.chars().collect();
     let ws = words(&c);
     let text = |c: &[char], w: &(usize, usize)| c[w.0..w.1].iter().collect::<String>();
-    // The script's own names: assigned (`x = `, `x += `), defined (`def f(a, b)`), looped over
-    // (`for i`), declared (`local x`).
-    let mut own: HashSet<String> = HashSet::new();
-    let mut in_def_inputs = false;
-    for (k, w) in ws.iter().enumerate() {
-        let word = text(&c, w);
-        let next = next_char(&c, w.1);
-        let prev_word = k.checked_sub(1).map(|p| text(&c, &ws[p]).to_ascii_uppercase());
-        let assigned = next == '=' && next_char(&c, next_index(&c, w.1) + 1) != '=';
-        let op_assign = matches!(next, '+' | '-' | '*' | '/' | '^' | '%' | '@') && next_char(&c, next_index(&c, w.1) + 1) == '=';
-        let declared = matches!(prev_word.as_deref(), Some("DEF" | "FUNC" | "FOR" | "LOCAL" | "GLOBAL" | "CONST" | "TASK" | "FUNCTION"));
-        if prev_word.as_deref().is_some_and(|p| p == "DEF" || p == "FUNC") {
-            in_def_inputs = true;
-        } else if in_def_inputs && prev_char(&c, w.0) != '(' && prev_char(&c, w.0) != ',' {
-            in_def_inputs = false;
-        }
-        let input = in_def_inputs && matches!(prev_char(&c, w.0), '(' | ',');
-        // (A property used with a dot, self.done, is an own name too: it can be used bare.)
-        let property = prev_char(&c, w.0) == '.';
-        if (assigned || op_assign || declared || input || property) && word.chars().all(|ch| !ch.is_uppercase()) {
-            own.insert(word);
-        }
-    }
+    let own = own_in(&c, &ws);
     for w in &ws {
         let word = text(&c, w);
         if word.chars().any(|ch| ch.is_uppercase()) || own.contains(&word) {
@@ -128,6 +106,41 @@ pub fn upper_builtins(src: &str) -> String {
         }
     }
     c.into_iter().collect()
+}
+
+/// The script's own names (in small letters): these win over a built-in's name.
+pub fn own_names(src: &str) -> HashSet<String> {
+    let c: Vec<char> = src.chars().collect();
+    let ws = words(&c);
+    own_in(&c, &ws)
+}
+
+fn own_in(c: &[char], ws: &[(usize, usize)]) -> HashSet<String> {
+    let text = |c: &[char], w: &(usize, usize)| c[w.0..w.1].iter().collect::<String>();
+    // The script's own names: assigned (`x = `, `x += `), defined (`def f(a, b)`), looped over
+    // (`for i`), declared (`local x`).
+    let mut own: HashSet<String> = HashSet::new();
+    let mut in_def_inputs = false;
+    for (k, w) in ws.iter().enumerate() {
+        let word = text(c, w);
+        let next = next_char(c, w.1);
+        let prev_word = k.checked_sub(1).map(|p| text(c, &ws[p]).to_ascii_uppercase());
+        let assigned = next == '=' && next_char(c, next_index(c, w.1) + 1) != '=';
+        let op_assign = matches!(next, '+' | '-' | '*' | '/' | '^' | '%' | '@') && next_char(c, next_index(c, w.1) + 1) == '=';
+        let declared = matches!(prev_word.as_deref(), Some("DEF" | "FUNC" | "FOR" | "LOCAL" | "GLOBAL" | "CONST" | "TASK" | "FUNCTION"));
+        if prev_word.as_deref().is_some_and(|p| p == "DEF" || p == "FUNC") {
+            in_def_inputs = true;
+        } else if in_def_inputs && prev_char(c, w.0) != '(' && prev_char(c, w.0) != ',' {
+            in_def_inputs = false;
+        }
+        let input = in_def_inputs && matches!(prev_char(c, w.0), '(' | ',');
+        // (A property used with a dot, self.done, is an own name too: it can be used bare.)
+        let property = prev_char(c, w.0) == '.';
+        if (assigned || op_assign || declared || input || property) && word.chars().all(|ch| !ch.is_uppercase()) {
+            own.insert(word);
+        }
+    }
+    own
 }
 
 /// Where the next character that isn't a space or tab is.

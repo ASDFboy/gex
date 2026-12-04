@@ -432,6 +432,13 @@ impl eframe::App for PlayerApp {
         });
         repaint_capped(&ctx, self.list.graphics.fps_cap, frame_start);
     }
+
+    fn on_exit(&mut self) {
+        // The renderer goes while the window's still there (wgpu's OpenGL backend on Windows
+        // panics if it's dropped after).
+        self.renderer = None;
+        crate::startup::CLOSING.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// How long a script error stays on the game's screen.

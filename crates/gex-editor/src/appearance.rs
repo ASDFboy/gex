@@ -365,20 +365,70 @@ fn slider(ui: &mut egui::Ui, label: &str, help: &str, v: &mut f32, range: std::o
     });
 }
 
-const SAMPLE: &str = ">> A sample of how code looks\nDEF on_update(dt) {\n\tIF KEY_DOWN(\"right\") AND $speed > 0 {\n\t\tx = x + $speed * dt\n\t}\n\tPRINT(\"score: \" + score)\n}";
+const SAMPLE: &str = ">> A sample of how code looks\ndef on_update(dt) {\n\tif key_down(\"right\") AND $speed > 0 {\n\t\tx = x + $speed * dt\n\t\tjump(0x1F, TRUE)\n\t}\n\tPRINT('score:\\t' + ROUND(score))\n}\n\ndef jump(h, big) {\n\tRETURN h * 2.5e1\n}";
+
+const CARD_SAMPLE: &str = "def on_ready() {\n\tIF x > 1 { say(\"hi\") }\n} >> note";
+
+/// A small card showing a code scheme (None: the GEX theme's own colors).
+fn scheme_card(ui: &mut egui::Ui, name: &str, k: &crate::themes::CodeLook, current: bool) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(176.0, 74.0), egui::Sense::click());
+    if ui.is_rect_visible(r) {
+        let p = ui.painter();
+        let code = egui::Rect::from_min_size(r.min, egui::vec2(r.width(), 52.0));
+        let bg = if k.background.c().a() > 0 { k.background.c() } else { theme::bg_deep() };
+        p.rect_filled(code, 4.0, bg);
+        let job = crate::code::highlight_job(CARD_SAMPLE, egui::FontId::monospace(10.5), k);
+        let g = ui.fonts_mut(|f| f.layout_job(job));
+        p.with_clip_rect(code.shrink(2.0)).galley(code.min + egui::vec2(6.0, 5.0), g, Color32::WHITE);
+        let edge = if current { egui::Stroke::new(2.0, theme::accent()) } else if resp.hovered() { egui::Stroke::new(1.0, theme::text_dim()) } else { egui::Stroke::new(1.0, theme::alpha(theme::gray(), 120)) };
+        p.rect_stroke(code, 4.0, edge, egui::StrokeKind::Outside);
+        p.text(egui::pos2(r.left() + 2.0, r.bottom() - 9.0), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(12.0), if current { theme::text() } else { theme::text_dim() });
+    }
+    resp
+}
 
 fn code_ui(ui: &mut egui::Ui, t: &mut Theme) {
+    use crate::code_schemes;
+    // The code colors: a well-known scheme, apart from GEX's theme, or the theme's own.
+    theme::title(ui, "Code colors");
+    ui.label(RichText::new("How scripts are colored, apart from GEX's theme. Pick a scheme, or use the theme's own colors (which you can change below).").small().color(theme::text_dim()));
+    ui.add_space(4.0);
+    let chosen = code_schemes::chosen();
+    let scheme = code_schemes::find(&chosen);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+        if scheme_card(ui, "GEX theme's own", &t.code, scheme.is_none()).tip("The code colors that come with the GEX theme in use (changed below)").clicked() {
+            code_schemes::choose("");
+        }
+        for s in code_schemes::SCHEMES {
+            if scheme_card(ui, s.name, &s.apply(&t.code), scheme.is_some_and(|c| c.name == s.name)).tip(if s.light { "A light scheme" } else { "A dark scheme" }).clicked() {
+                code_schemes::choose(s.name);
+            }
+        }
+    });
+    ui.add_space(6.0);
     // A live sample.
-    let job = crate::code::highlight(SAMPLE, egui::FontId::monospace(t.code.size));
-    egui::Frame::new().fill(if t.code.background.c().a() > 0 { t.code.background.c() } else { theme::alpha(Color32::BLACK, 90) }).inner_margin(8.0).show(ui, |ui| {
+    let shown = scheme.map(|s| s.apply(&t.code)).unwrap_or_else(|| t.code.clone());
+    let job = crate::code::highlight_job(SAMPLE, egui::FontId::monospace(t.code.size), &shown);
+    egui::Frame::new().fill(if shown.background.c().a() > 0 { shown.background.c() } else { theme::alpha(Color32::BLACK, 90) }).inner_margin(8.0).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(job);
     });
     ui.add_space(4.0);
-    if ui.button("Match the editor's colors").tip("Code colors made from the theme's colors (Marks, text and accent)").clicked() {
+    if let Some(s) = scheme {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("Colored by {}.", s.name)).small().color(theme::text_dim()));
+            if ui.button("Change these colors").tip("Copies this scheme's colors into the theme's own code colors, to change them yourself").clicked() {
+                t.code = s.apply(&t.code);
+                code_schemes::choose("");
+            }
+        });
+    } else if ui.button("Match the editor's colors").tip("Code colors made from the theme's colors (Marks, text and accent)").clicked() {
         t.code = t.code.matching(&t.colors);
     }
+    let own = scheme.is_none();
     let k = &mut t.code;
+    if own {
     group(ui, "Words", true, |ui| {
         ink_row(ui, "Keywords", "IF, DEF, WHILE, AND...", &mut k.keyword);
         ink_row(ui, "Engine commands", "KEY_DOWN, SPAWN, PLAY_SOUND...", &mut k.engine);
@@ -389,24 +439,41 @@ fn code_ui(ui: &mut egui::Ui, t: &mut Theme) {
         ink_row(ui, "Comments", ">> notes", &mut k.comment);
         ink_row(ui, "Names", "Variables and everything else", &mut k.plain);
         ink_row(ui, "Punctuation", "( ) { } = + ...", &mut k.punctuation);
+        let mut f = k.function.unwrap_or(k.plain);
+        ink_row(ui, "Function names", "Where functions are made (def jump) and used (jump(...))", &mut f);
+        if Some(f) != k.function && f != k.plain {
+            k.function = Some(f);
+        }
+        let mut c = k.constant.unwrap_or(k.number);
+        ink_row(ui, "TRUE, FALSE, NULL", "And backslash codes in 'text' (\\n, \\t)", &mut c);
+        if Some(c) != k.constant && c != k.number {
+            k.constant = Some(c);
+        }
     });
+    }
     group(ui, "Editor", true, |ui| {
         font_pick(ui, "Code font", "The font code is written in (a fixed-width one reads best)", &mut k.font);
         slider(ui, "Text size", "How big code is", &mut k.size, 8.0..=32.0);
         slider(ui, "Letter spacing", "Extra room between letters", &mut k.letter_spacing, -1.0..=6.0);
-        color_row(ui, "Background", "Behind the code (see-through for none)", &mut k.background);
-        color_row(ui, "Line numbers", "The numbers down the left", &mut k.line_numbers);
-        color_row(ui, "Line number strip", "Behind the line numbers (see-through for none)", &mut k.gutter);
-        color_row(ui, "Cursor's line", "Behind the line being written (see-through for none)", &mut k.current_line);
+        if own {
+            color_row(ui, "Background", "Behind the code (see-through for none)", &mut k.background);
+            color_row(ui, "Line numbers", "The numbers down the left", &mut k.line_numbers);
+            color_row(ui, "Line number strip", "Behind the line numbers (see-through for none)", &mut k.gutter);
+            color_row(ui, "Cursor's line", "Behind the line being written (see-through for none)", &mut k.current_line);
+        }
         ui.checkbox(&mut k.indent_colors, "Colored indents").tip("Each step of indenting gets its own color, as a thin line and a faint band, so blocks are easy to follow");
         ui.checkbox(&mut k.indent_guides, "Indent guides").tip("Faint lines down each step of indenting");
-        if k.indent_guides {
+        if k.indent_guides && own {
             color_row(ui, "Indent guide color", "", &mut k.indent_guide);
         }
-        color_row(ui, "Cursor", "The blinking line where you type", &mut k.cursor);
+        if own {
+            color_row(ui, "Cursor", "The blinking line where you type", &mut k.cursor);
+        }
         slider(ui, "Cursor width", "", &mut k.cursor_width, 1.0..=8.0);
         ui.checkbox(&mut k.cursor_blink, "Cursor blinks");
-        color_row(ui, "Selection", "Behind selected code", &mut k.selection);
+        if own {
+            color_row(ui, "Selection", "Behind selected code", &mut k.selection);
+        }
     });
     group(ui, "neoScript rows", false, |ui| {
         color_row(ui, "Rows", "Behind each row", &mut k.row);
