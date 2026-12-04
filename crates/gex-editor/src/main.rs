@@ -48,6 +48,8 @@ mod sfx_ui;
 mod online_ui;
 mod asset_store;
 mod pixel;
+mod shortcuts;
+mod shader_ui;
 mod jlb_docs;
 mod materials;
 mod values;

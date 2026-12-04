@@ -221,10 +221,10 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 |---|---|
 | `PLAY_SOUND(file, volume, pitch, pan, echo)` | plays a sound file once (res:// or hl2://...); pan -1 left to 1 right, echo 0 to 1; gives its id |
 | `SFX(kind, seed, volume, pitch)` | plays a new retro sound effect made on the spot: coin, laser, explosion, powerup, hurt, jump, blip or random (a seed gives the same sound each time); or a .sfx file, a little different each time; gives its id |
-| `ACHIEVE(name)` | unlocks an achievement: kept on this computer and sent to Steam, Newgrounds and Game Jolt where it's set up (Project settings → Online); gives TRUE the first time, and runs on_achievement(name) |
+| `ACHIEVE(name)` | unlocks an achievement: kept on this computer and sent to Steam, Newgrounds, Game Jolt, Game Center and Google Play Games where it's set up (Project settings → Online); gives TRUE the first time, and runs on_achievement(name) |
 | `ACHIEVED(name)` | TRUE if an achievement has been unlocked (on this computer) |
 | `ACHIEVEMENTS()` | every achievement unlocked so far, as a table of names |
-| `POST_SCORE(board, score, shown)` | posts a score to a board: the best is kept on this computer and it goes to Newgrounds and Game Jolt where the board's set up; shown is how it reads ("1:23") |
+| `POST_SCORE(board, score, shown)` | posts a score to a board: the best is kept on this computer and it goes to Newgrounds, Game Jolt, Game Center and Google Play Games where the board's set up; shown is how it reads ("1:23") |
 | `BEST_SCORE(board)` | the best score posted to a board on this computer, or NULL |
 | `ONLINE_LOGIN(service, name, token)` | signs in: "newgrounds" opens its sign-in page; "gamejolt" takes the player's name and game token; then on_online(service, "login", ok, message) |
 | `ONLINE_USER(service)` | the signed-in player's name on a service (newgrounds, gamejolt, steam), or NULL |

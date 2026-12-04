@@ -2,6 +2,20 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.9:
+- Origin, done right: the origin is a point of the object's own picture or box, measured from its top-left, and that point sits at the object's position. The object turns and scales around it, its move, turn and scale handles and script wires sit on it, and its children are placed from it (a 10×10 sprite with origin 5, 5 at 0, 0 is centered on its parent). The Centered switch and pivot are gone: new sprites start with the origin in the middle, and resizing keeps it in its place. Blueprints from earlier versions are converted as they open, so nothing moves.
+- Origin turn: children are placed turned by it, while the object's own drawing stays as it is.
+- A nine-point picker beside the Origin fields (point at it) puts the origin on a corner, an edge or the middle.
+- The toolbar's Object / Origin switch: in Origin, Move and Rotate move and turn the origin itself (the drawing stays, children follow).
+- Scripts: built-in commands work in small letters too (print, if, move...); your own names still win. Pointing at a built-in shows its documentation, and the script editor suggests command names as you type: Tab puts the name in (only the name), and its inputs show as a hint.
+- Drag a script from Assets into an open script: it adds IMPORT "res://..." (unless it's there already).
+- Searching the GEX and JLB docs looks inside every category, and each finds the other's commands.
+- Keyboard shortcuts: GEX settings → Shortcuts lists every action with its keys; click one and press new keys (several per action; red shows two on the same key). They're kept for every project.
+- The Sprite editor works like Aseprite: its menus (File, Edit, Sprite, Layer, Frame, Select, View), a context bar with the tool's options, the color bar on the left, the tool bar on the right (tools that share a button: right click it), a status bar, and Aseprite's keys (B, E, I, G, Shift+G, L, U, Shift+U, M, Shift+M, Q, W, V, H, Z, X, [ ], + -, 1 to 6, Tab, Alt+N, Ctrl+D...). New: elliptical marquee, lasso, magic wand (with add, subtract and intersect), zoom tool, contour, Ctrl to move with any tool, Fill and Stroke, invert and reselect, select content. Shading is the pencil's Shading ink. Its keys only work while the mouse is over it, and win there.
+- Node shaders: + Asset → Node shader makes a .jshader, a shader of boxes and wires (no code) for a Sprite2D, the whole screen or a Mesh3D. It goes wherever a .wgsl does and the blueprint view shows it as you change it; the WGSL button shows the code it makes.
+- Game Center: achievements and leaderboards on iPhone, iPad and Mac (Project settings → Online; the player signs in as the game starts). Google Play Games ids can be set for each achievement and board too; they aren't sent yet (the Android player doesn't carry Google's library yet).
+- Icons in the File, Edit and View menus.
+
 New in 0.8.8:
 - Origin fixed: it moves everything in the object, children and collision shape too, by that much (-45, -45 is 45 left and up), and the object turns and scales around its position, where the move, turn and scale handles and script wires stay. Give a 90 px character -45, -45 and it turns around its middle. (Origins set in 0.8.6 or 0.8.7 move the other way now: flip their signs.)
 - Exported desktop games are much smaller: they run gex-game, the player alone, instead of the whole of GEX (downloaded once per version, like the other players; without the internet GEX still exports with itself as before).

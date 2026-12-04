@@ -84,6 +84,8 @@ impl PlayerApp {
     pub fn new(project: Project) -> Result<PlayerApp, String> {
         gex_script::commands::register();
         gex_script::world::STANDALONE.store(true, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(any(target_os = "ios", target_os = "macos"))]
+        gex_script::online::set_device(crate::game_center::start);
         let text = project.read_text(&project.config.main_blueprint)?;
         let tree = gex_core::blueprint::load(&text, &|p: &str| project.read_text(p)).map_err(|e| e.0)?;
         let vfs = gex_assets::Vfs::new(&project.dir, &project.config);

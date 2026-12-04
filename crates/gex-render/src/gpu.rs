@@ -20,12 +20,7 @@ pub(crate) fn make_linear(device: &wgpu::Device, anisotropy: u32) -> wgpu::Sampl
 /// A project's sprite shader (its fn sprite(...)) as a pipeline for one blend. Free of the
 /// renderer so the warm-up thread can build them too.
 pub(crate) fn build_sprite_pipeline(device: &wgpu::Device, globals_layout: &wgpu::BindGroupLayout, tex_layout: &wgpu::BindGroupLayout, path: &str, user: &str, blend: Blend) -> Result<wgpu::RenderPipeline, String> {
-    let src = format!(
-        "{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_sprite_custom(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    if (c.a < 0.004) {{\n        discard;\n    }}\n    return c;\n}}\n\n@fragment\nfn fs_sprite_custom_mul(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    return vec4<f32>(c.rgb * c.a, c.a);\n}}\n",
-        include_str!("shaders.wgsl"),
-        path,
-        user
-    );
+    let src = sprite_source(path, user);
     let module = wgpu::naga::front::wgsl::parse_str(&src).map_err(|e| e.emit_to_string(&src))?;
     wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
         .validate(&module)
@@ -268,4 +263,14 @@ pub(crate) fn make_tex_levels(device: &wgpu::Device, queue: &wgpu::Queue, layout
     });
     let bytes = d.levels.iter().map(|l| l.len() as u64).sum();
     Tex { bind, view, size: [w, h], bytes, used: std::cell::Cell::new(NEVER), uv_k: [1.0, 1.0] }
+}
+
+/// A custom sprite shader's whole WGSL: GEX's shaders, the user's fn sprite, and its fragment entry points.
+pub(crate) fn sprite_source(path: &str, user: &str) -> String {
+    format!(
+        "{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_sprite_custom(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    if (c.a < 0.004) {{\n        discard;\n    }}\n    return c;\n}}\n\n@fragment\nfn fs_sprite_custom_mul(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    return vec4<f32>(c.rgb * c.a, c.a);\n}}\n",
+        include_str!("shaders.wgsl"),
+        path,
+        user
+    )
 }

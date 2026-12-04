@@ -1,6 +1,7 @@
 //! Achievements and score boards: kept on the player's computer, and sent to the online
 //! services a project is set up for (Project settings → Online): Steam (its own library, when
-//! the game runs from Steam), Newgrounds (newgrounds.io) and Game Jolt (its Game API).
+//! the game runs from Steam), Newgrounds (newgrounds.io), Game Jolt (its Game API), and the
+//! device's own: Game Center on iPhone, iPad and Mac, Google Play Games on Android (see Device).
 //!
 //! Requests go out in the background (curl, which Windows 10+, macOS and Linux have; the
 //! browser's XMLHttpRequest on the web) and come back as on_online(service, what, ok, message)
@@ -20,6 +21,45 @@ pub struct Reply {
     pub message: String,
     /// Newgrounds: a session id; login: the user's name.
     pub extra: String,
+}
+
+/// A service built into the device the game runs on (Game Center, Google Play Games): the
+/// player app gives a way to start one (set_device), and it's started when the game is set up
+/// for it.
+pub trait Device: Send + Sync {
+    /// "game_center" or "google_play".
+    fn service(&self) -> &'static str;
+    /// The signed-in player's name.
+    fn user(&self) -> Option<String>;
+    fn unlock(&self, id: &str, done: Box<dyn FnOnce(Result<(), String>) + Send>);
+    fn submit(&self, board: &str, value: i64, done: Box<dyn FnOnce(Result<(), String>) + Send>);
+}
+
+static DEVICE_MAKER: std::sync::OnceLock<fn() -> Result<Box<dyn Device>, String>> = std::sync::OnceLock::new();
+static DEVICE: std::sync::OnceLock<Result<Box<dyn Device>, String>> = std::sync::OnceLock::new();
+
+/// The player app's way to start the device's service (on platforms that have one).
+pub fn set_device(make: fn() -> Result<Box<dyn Device>, String>) {
+    let _ = DEVICE_MAKER.set(make);
+}
+
+/// The device's service, started the first time (signing the player in).
+fn device() -> Result<&'static dyn Device, String> {
+    let made = DEVICE.get_or_init(|| match DEVICE_MAKER.get() {
+        Some(make) => make(),
+        None if cfg!(target_os = "android") => Err("the Android player doesn't have Google's Play Games library yet, so achievements stay on the phone".into()),
+        None => Err("not on this platform".into()),
+    });
+    made.as_ref().map(|d| d.as_ref()).map_err(|e| e.clone())
+}
+
+/// Is the project set up for the device service `name` ("game_center", "google_play")?
+fn uses(cfg: &Config, name: &str) -> bool {
+    match name {
+        "game_center" => cfg.game_center,
+        "google_play" => !cfg.google_play_app.is_empty(),
+        _ => false,
+    }
 }
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -81,7 +121,30 @@ impl Online {
         if o.ng_session.is_some() {
             o.ng_call("App.checkSession", serde_json::json!({}), "login");
         }
+        if live && (o.cfg.game_center || !o.cfg.google_play_app.is_empty()) {
+            if let Err(e) = device() {
+                o.notes.push(format!("{}: {}", if o.cfg.game_center { "Game Center" } else { "Google Play Games" }, e));
+            }
+        }
         o
+    }
+
+    /// Sends to the device's service (Game Center, Google Play Games) when the game uses it and
+    /// runs where it is: the reply comes back as an on_online event.
+    fn to_device(&self, id: &str, what: String, score: Option<i64>) {
+        let Ok(d) = device() else { return };
+        if id.is_empty() || !uses(&self.cfg, d.service()) {
+            return;
+        }
+        let tx = self.tx.clone();
+        let service = d.service();
+        let done: Box<dyn FnOnce(Result<(), String>) + Send> = Box::new(move |r| {
+            let _ = tx.send(Reply { service, what, ok: r.is_ok(), message: r.err().unwrap_or_default(), extra: String::new() });
+        });
+        match score {
+            Some(v) => d.submit(id, v, done),
+            None => d.unlock(id, done),
+        }
     }
 
     fn keep(&self) {
@@ -127,6 +190,12 @@ impl Online {
             if !a.steam.is_empty() && self.cfg.steam_app != 0 {
                 to.push(format!("Steam {}", a.steam));
             }
+            if !a.game_center.is_empty() && self.cfg.game_center {
+                to.push(format!("Game Center {}", a.game_center));
+            }
+            if !a.google_play.is_empty() && !self.cfg.google_play_app.is_empty() {
+                to.push(format!("Google Play Games {}", a.google_play));
+            }
             if !to.is_empty() {
                 self.notes.push(format!("achievement {}: would unlock {} (in Build and exported games)", name, to.join(", ")));
             }
@@ -145,6 +214,8 @@ impl Online {
                 let _ = self.tx.send(Reply { service: "steam", what: format!("achievement {}", name), ok, message: if ok { String::new() } else { "Steam didn't take it (is the API name right?)".into() }, extra: String::new() });
             }
         }
+        self.to_device(&a.game_center, format!("achievement {}", name), None);
+        self.to_device(&a.google_play, format!("achievement {}", name), None);
         Ok(new)
     }
 
@@ -178,6 +249,8 @@ impl Online {
             }
             self.gj_call("scores/add/", &q, &format!("score {}", board));
         }
+        self.to_device(&b.game_center, format!("score {}", board), Some(value.round() as i64));
+        self.to_device(&b.google_play, format!("score {}", board), Some(value.round() as i64));
         Ok(())
     }
 
@@ -215,6 +288,7 @@ impl Online {
             "newgrounds" => self.ng_user.clone(),
             "gamejolt" => self.gj_user.as_ref().map(|u| u.0.clone()),
             "steam" => self.steam.then(|| "steam".to_string()),
+            s @ ("game_center" | "google_play") => device().ok().filter(|d| d.service() == s && uses(&self.cfg, s)).and_then(|d| d.user()),
             _ => None,
         }
     }

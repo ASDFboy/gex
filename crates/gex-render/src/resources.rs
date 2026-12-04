@@ -406,7 +406,7 @@ impl Renderer {
             return;
         }
         let r = (|| -> Result<wgpu::RenderPipeline, String> {
-            let user = vfs.read_text(path)?;
+            let user = shader_text(vfs, path)?;
             let src = custom_source(path, &user);
             // Check it first: a bad shader handed to the GPU would stop the program.
             let module = wgpu::naga::front::wgsl::parse_str(&src).map_err(|e| e.emit_to_string(&src))?;
@@ -445,7 +445,7 @@ impl Renderer {
         if path.is_empty() || self.sprite_custom.contains_key(&key) {
             return;
         }
-        let r = vfs.read_text(path).and_then(|user| build_sprite_pipeline(device, &self.globals_layout, &self.tex_layout, path, &user, blend));
+        let r = shader_text(vfs, path).and_then(|user| build_sprite_pipeline(device, &self.globals_layout, &self.tex_layout, path, &user, blend));
         self.stats.shaders += 1;
         if let Err(e) = &r {
             self.problems.push(format!("shader {}: {}", path, e));
@@ -460,13 +460,8 @@ impl Renderer {
         }
         self.stats.shaders += 1;
         let r = (|| -> Result<wgpu::RenderPipeline, String> {
-            let user = vfs.read_text(path)?;
-            let src = format!(
-                "{}\n// ---- {} ----\n{}\n\n// The finished picture anywhere (screen colors).\nfn post_texture(uv: vec2<f32>) -> vec4<f32> {{\n    return textureSampleLevel(tex, samp, uv, 0.0);\n}}\n\n@fragment\nfn fs_post_custom(o: SkyOut) -> @location(0) vec4<f32> {{\n    let uv = screen_uv(o.ndc);\n    let c = textureSampleLevel(tex, samp, uv, 0.0);\n    return clamp(post(c, uv, g.post.z, g.user), vec4<f32>(0.0), vec4<f32>(1.0));\n}}\n",
-                include_str!("shaders.wgsl"),
-                path,
-                user
-            );
+            let user = shader_text(vfs, path)?;
+            let src = post_source(path, &user);
             let module = wgpu::naga::front::wgsl::parse_str(&src).map_err(|e| e.emit_to_string(&src))?;
             wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
                 .validate(&module)
@@ -881,4 +876,23 @@ impl Renderer {
             }
         }
     }
+}
+
+/// A custom shader's WGSL: the file itself, or made from a node shader (.jshader).
+pub(crate) fn shader_text(vfs: &Vfs, path: &str) -> Result<String, String> {
+    let text = vfs.read_text(path)?;
+    if gex_core::shader_graph::is_graph(path) {
+        return gex_core::shader_graph::Graph::parse(&text)?.to_wgsl();
+    }
+    Ok(text)
+}
+
+/// A full-screen shader's whole WGSL: GEX's shaders, the user's fn post, and its entry point.
+pub(crate) fn post_source(path: &str, user: &str) -> String {
+    format!(
+                "{}\n// ---- {} ----\n{}\n\n// The finished picture anywhere (screen colors).\nfn post_texture(uv: vec2<f32>) -> vec4<f32> {{\n    return textureSampleLevel(tex, samp, uv, 0.0);\n}}\n\n@fragment\nfn fs_post_custom(o: SkyOut) -> @location(0) vec4<f32> {{\n    let uv = screen_uv(o.ndc);\n    let c = textureSampleLevel(tex, samp, uv, 0.0);\n    return clamp(post(c, uv, g.post.z, g.user), vec4<f32>(0.0), vec4<f32>(1.0));\n}}\n",
+                include_str!("shaders.wgsl"),
+                path,
+                user
+            )
 }

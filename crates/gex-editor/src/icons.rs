@@ -109,6 +109,8 @@ pub fn file(name: &str) -> &'static str {
         "font"
     } else if ends(&[".wgsl"]) {
         "rainbow"
+    } else if ends(&[gex_core::shader_graph::EXT]) {
+        "rainbow_star"
     } else if ends(&[".vmt"]) {
         "page_paintbrush"
     } else if ends(&[".json"]) {
@@ -296,4 +298,28 @@ pub fn picker(ui: &mut egui::Ui, st: &EditorState, current: &str) -> Option<Stri
     });
     ui.data_mut(|d| d.insert_temp(id, filter));
     pick
+}
+
+/// A Silk icon as an image for buttons and menus ("" gives an empty square, so text lines up).
+pub fn image(ctx: &egui::Context, name: &str) -> egui::Image<'static> {
+    let tex = if name.is_empty() {
+        TEX.with(|t| {
+            t.borrow_mut()
+                .entry("silk:".into())
+                .or_insert_with(|| Some(ctx.load_texture("silk:blank", egui::ColorImage::new([16, 16], vec![Color32::TRANSPARENT; 256]), egui::TextureOptions::NEAREST)))
+                .clone()
+        })
+    } else {
+        silk_tex(ctx, name)
+    };
+    match tex {
+        Some(t) => egui::Image::new((t.id(), egui::vec2(16.0, 16.0))),
+        None => egui::Image::new((egui::TextureId::default(), egui::vec2(16.0, 16.0))).tint(Color32::TRANSPARENT),
+    }
+}
+
+/// A menu item with its icon and shortcut.
+pub fn menu_item(ui: &mut egui::Ui, icon: &str, text: &str, shortcut: &str) -> egui::Response {
+    let img = image(ui.ctx(), icon);
+    ui.add(egui::Button::image_and_text(img, text).shortcut_text(egui::RichText::new(shortcut).color(crate::theme::text_dim())))
 }

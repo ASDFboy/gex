@@ -62,9 +62,14 @@ speed; 0 stops it) and is sized to one frame when the picture is put on it. DRAW
 them too.
 
 **Drawing sprites (the Sprite editor).** **+ Asset → Sprite** (a new .png), or right-click a
-picture → **Edit in Sprite editor**. It opens in a tab with:
-- Tools: pencil (pixel-perfect lines), eraser, line, rectangle, ellipse, fill, color picker
-  (or Alt+click), select and move. Brush size and mirror drawing work with them.
+picture → **Edit in Sprite editor**. It's laid out like Aseprite: menus along the top, the
+tool's options under them, the palette on the left, the tools on the right, the timeline and
+a status bar at the bottom. It has:
+- Tools: marquee, elliptical marquee, lasso and magic wand (Shift adds, Alt takes away), pencil
+  (pixel-perfect lines; Shading ink moves colors along the palette), spray, eraser, eyedropper
+  (or Alt+click), zoom, hand, move (or Ctrl with any tool), paint bucket, gradient, line,
+  rectangle, ellipse and contour. Tools that share a button: right click it. Brush size and
+  symmetry work with them.
 - A palette. Load any palette from lospec.com by its name.
 - Layers with opacity, and animation frames with onion skin and a Play preview.
 - Tags: name a run of frames as an animation (Shift+click frame numbers, then **+ Tag**).
@@ -80,9 +85,14 @@ forth between GEX and Aseprite.
 **Use on Sprite2D** gives the selected Sprite2D the sheet, with the tags as its `animations`.
 **Sprite → Export animated GIF** saves a .gif for sharing.
 
-Keys: B pencil, E eraser, L line, U rectangle, O ellipse, G fill, I picker, M select, V move,
-H hand (or Space, or the middle button), X swaps colors, [ and ] change the brush size, comma
-and period step through frames, Enter plays, and Ctrl+Z, Ctrl+C, Ctrl+V and Delete work on it.
+Keys are Aseprite's, while the mouse is over it: B pencil, Shift+B spray, E eraser, I
+eyedropper, M marquee, Shift+M elliptical marquee, Q lasso, W magic wand, V move, H hand (or
+Space, or the middle button), Z zoom, G bucket, Shift+G gradient, L line, U rectangle and
+Shift+U ellipse (again: filled), D contour; X swaps colors, [ and ] pick the palette color
+before or after, + and - change the brush size, 1 to 6 zoom, Tab hides the timeline, Left and
+Right step through frames, Alt+N adds a frame, Shift+N a layer, Enter plays, F fills and S
+strokes the selection, Ctrl+A, Ctrl+D, Ctrl+Shift+I select, and Ctrl+Z, Ctrl+C, Ctrl+V and
+Delete work on it. Change any of them in GEX settings → Shortcuts.
 
 **Persistent objects.** Tick **Persistent** in the Inspector (or set `persistent`) and the object
 comes along when the game moves to another blueprint (CHANGE_BLUEPRINT), with everything inside

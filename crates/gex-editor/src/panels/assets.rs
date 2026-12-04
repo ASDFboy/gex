@@ -87,7 +87,7 @@ pub(crate) fn open_tip(name: &str) -> &'static str {
 }
 
 pub(crate) fn is_text_asset(name: &str) -> bool {
-    [".jlb", ".neo", ".sfx", ".txt", ".vmt", ".wgsl", ".json", ".md"].iter().any(|x| name.ends_with(x))
+    [".jlb", ".neo", ".sfx", ".txt", ".vmt", ".wgsl", ".jshader", ".json", ".md"].iter().any(|x| name.ends_with(x))
 }
 
 /// Opens a project file: a blueprint in its tab, a script or text in the script editor,
@@ -207,6 +207,9 @@ pub(crate) fn new_asset_menu(ui: &mut egui::Ui, st: &mut EditorState, dir: &str)
     if ui.button("New sound effect").tip("A retro sound made from a few numbers (the Sound maker): coins, lasers, jumps, explosions...").clicked() {
         made = st.new_sound_file(dir);
     }
+    if ui.button("New node shader").tip("A shader made of boxes and wires (no code): for a Sprite2D, the whole screen, or a Mesh3D. It goes wherever a .wgsl does").clicked() {
+        made = st.new_shader_file(dir);
+    }
     if let Some(r) = made {
         made_asset(ui, st, r);
         ui.close();
@@ -250,6 +253,9 @@ pub(crate) fn new_asset_rows(ui: &mut egui::Ui, st: &mut EditorState, dir: &str)
     }
     if row(ui, st, crate::icons::file("x.sfx"), "Sfx", "A retro sound made from a few numbers (the Sound maker): coins, lasers, jumps, explosions...") {
         made = st.new_sound_file(dir);
+    }
+    if row(ui, st, crate::icons::file("x.jshader"), "Node shader", "A shader made of boxes and wires (no code): for a Sprite2D, the whole screen, or a Mesh3D") {
+        made = st.new_shader_file(dir);
     }
     ui.separator();
     if row(ui, st, "page_white_get", "Import asset…", "Copies files from your computer into this folder (files dropped on the GEX window are imported too; a .zip is unpacked)") {

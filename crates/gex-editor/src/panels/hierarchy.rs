@@ -231,7 +231,7 @@ pub(crate) fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::B
                 *action = Some(Action::AddChild(id, pick));
             }
             ui.separator();
-            if !n.from_instance && theme::menu_item(ui, "Rename", "F2").clicked() {
+            if !n.from_instance && theme::menu_item(ui, "Rename", &crate::shortcuts::label("bp.rename")).clicked() {
                 *action = Some(Action::StartRename(id));
                 ui.close();
             }
@@ -247,7 +247,7 @@ pub(crate) fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::B
                 *action = Some(Action::Paste(id));
                 ui.close();
             }
-            if theme::menu_item(ui, "Duplicate", "Ctrl+D").tip("Makes a copy of the selected objects next to them.").clicked() {
+            if theme::menu_item(ui, "Duplicate", &crate::shortcuts::label("bp.duplicate")).tip("Makes a copy of the selected objects next to them.").clicked() {
                 *action = Some(Action::Duplicate(id));
                 ui.close();
             }

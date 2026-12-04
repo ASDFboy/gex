@@ -105,7 +105,9 @@ pub fn upper_builtins(src: &str) -> String {
             in_def_inputs = false;
         }
         let input = in_def_inputs && matches!(prev_char(&c, w.0), '(' | ',');
-        if (assigned || op_assign || declared || input) && prev_char(&c, w.0) != '.' && word.chars().all(|ch| !ch.is_uppercase()) {
+        // (A property used with a dot, self.done, is an own name too: it can be used bare.)
+        let property = prev_char(&c, w.0) == '.';
+        if (assigned || op_assign || declared || input || property) && word.chars().all(|ch| !ch.is_uppercase()) {
             own.insert(word);
         }
     }
@@ -153,5 +155,7 @@ mod tests {
         assert!(out.contains("RETURN wait + x"), "{}", out);
         // GEX commands too.
         assert!(upper_builtins("spawn(\"res://a.jblueprint\")").starts_with("SPAWN("));
+        // A property set with self. and used bare stays.
+        assert!(upper_builtins("self.done = 1\nprint(done)\n").contains("PRINT(done)"));
     }
 }

@@ -404,7 +404,11 @@ impl EditorApp {
         };
         let mut open = true;
         crate::docks::show(ctx, crate::docks::Pane::GexSettings, &mut open, |ui| {
-            theme::tab_row(ui, &["GitHub", "Updates", "Editor", "Appearance"], &mut tab);
+            theme::tab_row(ui, &["GitHub", "Updates", "Editor", "Appearance", "Shortcuts"], &mut tab);
+            if tab == 4 {
+                crate::shortcuts::page(ui);
+                return;
+            }
             if tab == 0 {
                 self.github.account_page(ui);
                 return;
@@ -476,11 +480,11 @@ impl EditorApp {
         theme::window_drag(ui, egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + 24.0));
         let bar = egui::MenuBar::new().ui(ui, |ui| {
             crate::docs::menu(ui, "File", |ui| { crate::theme::fade_in(ui);
-                if theme::menu_item(ui, "Save all", "Ctrl+S").tip("Saves every changed blueprint and script.").clicked() {
+                if crate::icons::menu_item(ui, "disk", "Save all", &crate::shortcuts::label("save")).tip("Saves every changed blueprint and script.").clicked() {
                     st.save_all();
                     ui.close();
                 }
-                crate::docs::menu(ui, "Open blueprint", |ui| { crate::theme::fade_in(ui);
+                crate::docs::menu_icon(ui, "folder_page", "Open blueprint", |ui| { crate::theme::fade_in(ui);
                     for s in panels::list_files(st, "res://", "jblueprint") {
                         if ui.button(&s).clicked() {
                             st.open_blueprint(&s);
@@ -488,7 +492,7 @@ impl EditorApp {
                         }
                     }
                 });
-                crate::docs::menu(ui, "New blueprint", |ui| { crate::theme::fade_in(ui);
+                crate::docs::menu_icon(ui, "page_add", "New blueprint", |ui| { crate::theme::fade_in(ui);
                     for k in [gex_core::ObjectKind::Object2D, gex_core::ObjectKind::Object3D, gex_core::ObjectKind::Object] {
                         if ui.button(format!("{} root", k.name())).clicked() {
                             let mut res = "res://blueprints/new_blueprint.jblueprint".to_string();
@@ -507,7 +511,7 @@ impl EditorApp {
                     }
                 });
                 ui.separator();
-                crate::docs::menu(ui, "Open project", |ui| { crate::theme::fade_in(ui);
+                crate::docs::menu_icon(ui, "folder", "Open project", |ui| { crate::theme::fade_in(ui);
                     let here = st.project.dir.clone();
                     let recent: Vec<std::path::PathBuf> = state::recent_projects().into_iter().filter(|d| *d != here && d.join(gex_core::project::PROJECT_FILE).is_file()).take(10).collect();
                     for d in &recent {
@@ -534,11 +538,11 @@ impl EditorApp {
                         ui.close();
                     }
                 });
-                if ui.button("Open project folder").tip("Shows the project's folder in the file manager").clicked() {
+                if crate::icons::menu_item(ui, "folder_explore", "Open project folder", "").tip("Shows the project's folder in the file manager").clicked() {
                     crate::files::reveal(&st.project.dir);
                     ui.close();
                 }
-                if ui.button("Set as main blueprint").tip("The game starts in this blueprint").clicked() {
+                if crate::icons::menu_item(ui, "flag_green", "Set as main blueprint", "").tip("The game starts in this blueprint").clicked() {
                     if let Some(r) = st.blueprint_res.clone() {
                         st.project.config.main_blueprint = r;
                         let _ = st.project.save();
@@ -546,91 +550,91 @@ impl EditorApp {
                     ui.close();
                 }
                 ui.separator();
-                if ui.button(if st.collab.is_some() { "Working together…" } else { "Work together…" }).tip("Share this project so others can work on it with you, live, or join someone else's").clicked() {
+                if crate::icons::menu_item(ui, "group", if st.collab.is_some() { "Working together…" } else { "Work together…" }, "").tip("Share this project so others can work on it with you, live, or join someone else's").clicked() {
                     self.collab_panel.open = true;
                     crate::docks::focus(crate::docks::Pane::WorkTogether);
                     ui.close();
                 }
-                if ui.button(if self.syncer.is_some() { "Kept on GitHub…" } else { "Keep on GitHub…" }).tip("Keep this project the same on all your computers, through a private repository on your GitHub account (Project settings → GitHub)").clicked() {
+                if crate::icons::menu_item(ui, "drive_web", if self.syncer.is_some() { "Kept on GitHub…" } else { "Keep on GitHub…" }, "").tip("Keep this project the same on all your computers, through a private repository on your GitHub account (Project settings → GitHub)").clicked() {
                     { st.show_settings = true; crate::docks::focus(crate::docks::Pane::ProjectSettings); }
                     self.settings.tab = GITHUB_TAB;
                     ui.close();
                 }
-                if ui.button("Export game…").tip("A folder with the game, ready to run or share").clicked() {
+                if crate::icons::menu_item(ui, "package_go", "Export game…", "").tip("A folder with the game, ready to run or share").clicked() {
                     { st.show_export = true; crate::docks::focus(crate::docks::Pane::Export); }
                     ui.close();
                 }
-                if ui.button("Project settings…").tip("The game's name, window, start blueprint, input actions, graphics and physics.").clicked() {
+                if crate::icons::menu_item(ui, "cog", "Project settings…", "").tip("The game's name, window, start blueprint, input actions, graphics and physics.").clicked() {
                     { st.show_settings = true; crate::docks::to_main(crate::docks::Pane::ProjectSettings); }
                     ui.close();
                 }
-                if ui.button("GEX settings…").tip("For every project on this computer: your GitHub sign-in, updates, and the editor").clicked() {
+                if crate::icons::menu_item(ui, "wrench", "GEX settings…", "").tip("For every project on this computer: your GitHub sign-in, updates, and the editor").clicked() {
                     { self.gex_settings = Some(0); crate::docks::to_main(crate::docks::Pane::GexSettings); }
                     ui.close();
                 }
                 ui.separator();
-                if ui.button("Close project").tip("Saves what's changed and goes back to the start screen.").clicked() {
+                if crate::icons::menu_item(ui, "door_out", "Close project", "").tip("Saves what's changed and goes back to the start screen.").clicked() {
                     st.stop();
                     close = true;
                     ui.close();
                 }
             });
             crate::docs::menu(ui, "Edit", |ui| { crate::theme::fade_in(ui);
-                if theme::menu_item(ui, "Undo", "Ctrl+Z").tip("Takes back the last change to the blueprint being edited.").clicked() {
+                if crate::icons::menu_item(ui, "arrow_undo", "Undo", &crate::shortcuts::label("undo")).tip("Takes back the last change to the blueprint being edited.").clicked() {
                     st.undo();
                     ui.close();
                 }
-                if theme::menu_item(ui, "Redo", "Ctrl+Y").tip("Puts back what Undo took away.").clicked() {
+                if crate::icons::menu_item(ui, "arrow_redo", "Redo", &crate::shortcuts::label("redo")).tip("Puts back what Undo took away.").clicked() {
                     st.redo();
                     ui.close();
                 }
                 let file_op = st.file_undo.last().map(|o| o.describe());
-                if ui.add_enabled(file_op.is_some() && st.playing.is_none(), egui::Button::new(format!("Undo file change{}", file_op.map(|d| format!(": {}", d)).unwrap_or_default()))).clicked() {
+                if ui.add_enabled(file_op.is_some() && st.playing.is_none(), egui::Button::image_and_text(crate::icons::image(ui.ctx(), "page_white_go"), format!("Undo file change{}", file_op.map(|d| format!(": {}", d)).unwrap_or_default()))).clicked() {
                     st.undo_file_op();
                     ui.close();
                 }
                 ui.separator();
                 let editing = st.playing.is_none();
                 let any = st.selected.is_some();
-                if ui.add_enabled_ui(editing && any, |ui| theme::menu_item(ui, "Cut", "Ctrl+X")).inner.tip("Copies the selected objects and removes them.").clicked() {
+                if ui.add_enabled_ui(editing && any, |ui| crate::icons::menu_item(ui, "cut", "Cut", "Ctrl+X")).inner.tip("Copies the selected objects and removes them.").clicked() {
                     if let Some(t) = st.copy_selected() {
                         ui.ctx().copy_text(t);
                         st.delete_selected();
                     }
                     ui.close();
                 }
-                if ui.add_enabled_ui(any, |ui| theme::menu_item(ui, "Copy", "Ctrl+C")).inner.tip("Copies the selected objects (with what's inside them), to paste here or in another blueprint.").clicked() {
+                if ui.add_enabled_ui(any, |ui| crate::icons::menu_item(ui, "page_copy", "Copy", "Ctrl+C")).inner.tip("Copies the selected objects (with what's inside them), to paste here or in another blueprint.").clicked() {
                     if let Some(t) = st.copy_selected() {
                         ui.ctx().copy_text(t);
                     }
                     ui.close();
                 }
-                if ui.add_enabled_ui(editing && !st.clipboard.is_empty(), |ui| theme::menu_item(ui, "Paste", "Ctrl+V")).inner.tip("Puts the copied objects in, next to the selection.").clicked() {
+                if ui.add_enabled_ui(editing && !st.clipboard.is_empty(), |ui| crate::icons::menu_item(ui, "page_paste", "Paste", "Ctrl+V")).inner.tip("Puts the copied objects in, next to the selection.").clicked() {
                     let t = st.clipboard.clone();
                     if st.paste_text(&t) {
                         st.status = "pasted".into();
                     }
                     ui.close();
                 }
-                if ui.add_enabled_ui(editing && any, |ui| theme::menu_item(ui, "Duplicate", "Ctrl+D")).inner.tip("Makes a copy of the selected objects next to them.").clicked() {
+                if ui.add_enabled_ui(editing && any, |ui| crate::icons::menu_item(ui, "page_white_copy", "Duplicate", &crate::shortcuts::label("bp.duplicate"))).inner.tip("Makes a copy of the selected objects next to them.").clicked() {
                     st.duplicate_selected();
                     ui.close();
                 }
-                if ui.add_enabled_ui(editing && any, |ui| theme::menu_item(ui, "Rename", "F2")).inner.tip("Renames the selected object, in the Blueprint panel.").clicked() {
+                if ui.add_enabled_ui(editing && any, |ui| crate::icons::menu_item(ui, "textfield_rename", "Rename", &crate::shortcuts::label("bp.rename"))).inner.tip("Renames the selected object, in the Blueprint panel.").clicked() {
                     st.renaming = st.selected;
                     ui.close();
                 }
-                if ui.add_enabled_ui(editing && any, |ui| theme::menu_item(ui, "Delete", "Del")).inner.tip("Removes the selected objects (and what's inside them) from the blueprint.").clicked() {
+                if ui.add_enabled_ui(editing && any, |ui| crate::icons::menu_item(ui, "delete", "Delete", &crate::shortcuts::label("bp.delete"))).inner.tip("Removes the selected objects (and what's inside them) from the blueprint.").clicked() {
                     st.delete_selected();
                     ui.close();
                 }
                 ui.separator();
-                if ui.add_enabled_ui(editing, |ui| theme::menu_item(ui, "Select all", "Ctrl+A")).inner.tip("Selects every object in the blueprint.").clicked() {
+                if ui.add_enabled_ui(editing, |ui| crate::icons::menu_item(ui, "shape_square_select", "Select all", &crate::shortcuts::label("bp.select_all"))).inner.tip("Selects every object in the blueprint.").clicked() {
                     st.select_all();
                     ui.close();
                 }
                 ui.separator();
-                if ui.button("Pick a color").tip("Click anything in GEX to copy its color's hex code (#rrggbb). Esc cancels.").clicked() {
+                if crate::icons::menu_item(ui, "color_wheel", "Pick a color", "").tip("Click anything in GEX to copy its color's hex code (#rrggbb). Esc cancels.").clicked() {
                     crate::color_pick::toggle();
                     ui.close();
                 }
@@ -646,15 +650,15 @@ impl EditorApp {
                     }
                 }
                 ui.separator();
-                if theme::menu_item(ui, "GEX Docs", "F1").tip("Every engine command for scripts, explained, with examples; and the events.").clicked() {
+                if crate::icons::menu_item(ui, "book_open", "GEX Docs", &crate::shortcuts::label("docs")).tip("Every engine command for scripts, explained, with examples; and the events.").clicked() {
                     st.commands_open = true;
                     ui.close();
                 }
-                if ui.button("JLB Docs").tip("The .jlb language reference: syntax, values, operators, control flow, functions, tables, errors and built-in commands.").clicked() {
+                if crate::icons::menu_item(ui, "script_code", "JLB Docs", "").tip("The .jlb language reference: syntax, values, operators, control flow, functions, tables, errors and built-in commands.").clicked() {
                     crate::jlb_docs::open(st);
                     ui.close();
                 }
-                if theme::menu_item(ui, "Find in files", "Ctrl+F").tip("Searches every script and blueprint in the project.").clicked() {
+                if crate::icons::menu_item(ui, "find", "Find in files", &crate::shortcuts::label("find")).tip("Searches every script and blueprint in the project.").clicked() {
                     st.search.open = true;
                     st.search.focus = true;
                     ui.close();
@@ -746,47 +750,50 @@ impl EditorApp {
         // Typing in a text box (a script, a name, a number being typed): the keys are its. A
         // focused button or list row doesn't count (clicking one focuses it).
         let typing = ctx.text_edit_focused() && focused != view;
-        let (f5, f6, shift, save, undo, redo, dup, del, colon) = ctx.input_mut(|i| {
+        use crate::shortcuts::{consume, pressed};
+        let sprite = crate::shortcuts::editor_active();
+        let (play_game, play_bp, stop, save, undo, redo, dup, del, colon) = ctx.input_mut(|i| {
             (
-                i.key_pressed(egui::Key::F5),
-                i.key_pressed(egui::Key::F6),
-                i.modifiers.shift,
-                i.consume_key(egui::Modifiers::COMMAND, egui::Key::S),
+                consume(i, "play_game"),
+                consume(i, "play_blueprint"),
+                consume(i, "stop"),
+                consume(i, "save"),
                 // While typing, Ctrl+Z and Ctrl+Y are the text box's own undo and redo.
-                !typing && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z),
-                !typing && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y),
-                i.consume_key(egui::Modifiers::COMMAND, egui::Key::D),
-                i.key_pressed(egui::Key::Delete),
-                i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if t == ":")),
+                !typing && !sprite && consume(i, "undo"),
+                !typing && !sprite && consume(i, "redo"),
+                !typing && consume(i, "bp.duplicate"),
+                !typing && pressed(i, "bp.delete"),
+                !typing && consume(i, "command_line"),
             )
         });
         let mut find_in_files = false;
-        let (copy, cut, all, rename, paste, close_blueprint, tool) = ctx.input_mut(|i| {
+        let (copy, cut, all, rename, paste, close_blueprint, tool, origin) = ctx.input_mut(|i| {
             let copy = i.events.iter().any(|e| matches!(e, egui::Event::Copy));
             let cut = i.events.iter().any(|e| matches!(e, egui::Event::Cut));
-            let all = i.modifiers.command && i.key_pressed(egui::Key::A);
-            let rename = i.key_pressed(egui::Key::F2);
+            let all = !typing && pressed(i, "bp.select_all");
+            let rename = !typing && pressed(i, "bp.rename");
             let paste = i.events.iter().find_map(|e| match e {
                 egui::Event::Paste(t) => Some(t.clone()),
                 _ => None,
             });
-            let close = i.consume_key(egui::Modifiers::COMMAND, egui::Key::W);
-            if i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F) || i.consume_key(egui::Modifiers::COMMAND, egui::Key::F) {
+            let close = consume(i, "bp.close");
+            if consume(i, "find") {
                 find_in_files = true;
             }
-            let plain = !i.modifiers.command && !i.modifiers.alt;
-            let tool = if plain && i.key_pressed(egui::Key::Num1) {
+            let tool = if typing {
+                None
+            } else if pressed(i, "bp.move") {
                 Some(state::Tool::Move)
-            } else if plain && i.key_pressed(egui::Key::Num2) {
+            } else if pressed(i, "bp.rotate") {
                 Some(state::Tool::Rotate)
-            } else if plain && i.key_pressed(egui::Key::Num3) {
+            } else if pressed(i, "bp.scale") {
                 Some(state::Tool::Scale)
             } else {
                 None
             };
-            (copy, cut, all, rename, paste, close, tool)
+            (copy, cut, all, rename, paste, close, tool, !typing && pressed(i, "bp.origin"))
         });
-        let (f8, f10) = ctx.input(|i| (i.key_pressed(egui::Key::F8), i.key_pressed(egui::Key::F10)));
+        let (f8, f10) = ctx.input_mut(|i| (consume(i, "resume"), consume(i, "step")));
         if let Some(p) = &mut st.playing {
             if f8 {
                 p.handle.resume();
@@ -797,11 +804,13 @@ impl EditorApp {
         }
         // F5: the game from its start (the main blueprint); F6: the blueprint being edited.
         // Either stops a game that's running.
-        if f5 || f6 {
-            if shift || st.playing.is_some() {
+        if stop {
+            st.stop();
+        } else if play_game || play_bp {
+            if st.playing.is_some() {
                 st.stop();
             } else {
-                if f5 {
+                if play_game {
                     st.play_from_start();
                 }
                 st.play();
@@ -816,7 +825,7 @@ impl EditorApp {
             crate::docks::focus(crate::docks::Pane::Find);
         }
         // F1 anywhere (outside a script, where F1 on a command opens its page): the Command reference.
-        if !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+        if !typing && ctx.input_mut(|i| consume(i, "docs")) {
             st.commands_open = true;
         }
         if std::mem::take(&mut st.open_timeline) {
@@ -828,10 +837,13 @@ impl EditorApp {
         if typing {
             return;
         }
-        // Over the Sprite editor, undo, delete, copy and paste are its own.
-        let paste_key = ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::V));
-        if st.playing.is_none() && crate::pixel::take_keys(undo, redo, del, copy, cut, paste.is_some() || paste_key) {
+        // Over the Sprite editor (or the node shader editor), its keys (undo, delete, copy and
+        // paste...) are its own.
+        if sprite && st.playing.is_none() {
             return;
+        }
+        if origin {
+            st.origin_mode = !st.origin_mode;
         }
         if undo {
             st.undo();

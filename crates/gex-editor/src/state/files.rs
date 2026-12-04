@@ -370,6 +370,19 @@ impl EditorState {
         Some(res)
     }
 
+    pub fn new_shader_file(&mut self, dir: &str) -> Option<String> {
+        let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
+        let res = crate::files::free_name(&self.project, dir, "new_shader.jshader")?;
+        let path = self.project.res_to_path(&res)?;
+        if let Err(e) = std::fs::write(&path, crate::shader_ui::new_shader_text()) {
+            self.log(LogKind::Error, e.to_string());
+            return None;
+        }
+        self.open_script(&res, None);
+        self.file_undo.push(FileOp::Created(vec![res.clone()]));
+        Some(res)
+    }
+
     /// Copies a built-in asset (gex://...) into the project, under res://assets/placeholders,
     /// so it can be edited. Selects the copy.
     pub fn copy_builtin(&mut self, path: &str) {

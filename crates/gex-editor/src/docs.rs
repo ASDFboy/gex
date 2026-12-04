@@ -97,6 +97,16 @@ pub fn menu<R>(ui: &mut egui::Ui, label: impl Into<egui::WidgetText>, add: impl 
     r
 }
 
+/// `menu` with a Silk icon in front (in a menu, to line up with the items around it).
+pub fn menu_icon<R>(ui: &mut egui::Ui, icon: &str, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<Option<R>> {
+    let img = crate::icons::image(ui.ctx(), icon);
+    let mut r = ui.menu_image_text_button(img, label, add);
+    if let Some(t) = MENUS.iter().find(|m| m.0 == label).map(|m| m.1) {
+        r.response = r.response.named(label, t);
+    }
+    r
+}
+
 /// `menu`, staying open while things in it are clicked (folders that open and close) until
 /// something in it closes it (`ui.close()`) or there's a click outside.
 pub fn menu_stays_open<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::Response {

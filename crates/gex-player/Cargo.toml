@@ -23,6 +23,13 @@ gilrs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+# Game Center (achievements and leaderboards on iPhone, iPad and Mac).
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSError", "NSObject"] }
+objc2-game-kit = { version = "0.3", default-features = false, features = ["std", "block2", "GKAchievement", "GKLeaderboard", "GKLocalPlayer", "GKPlayer", "GKBasePlayer"] }
+
 [target.'cfg(windows)'.dependencies]
 # Installers: Start menu shortcuts, the Settings → Apps entry, and error message boxes.
 mslnk = "0.1"

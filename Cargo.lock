@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "gex-android"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "android_logger",
  "eframe",
@@ -2225,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "gex-assets"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "ab_glyph",
  "ah-asefile",
@@ -2248,7 +2248,7 @@ dependencies = [
 
 [[package]]
 name = "gex-core"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "glam 0.33.12",
  "ron",
@@ -2259,7 +2259,7 @@ dependencies = [
 
 [[package]]
 name = "gex-editor"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "ah-asefile",
  "chacha20poly1305",
@@ -2292,7 +2292,7 @@ dependencies = [
 
 [[package]]
 name = "gex-export"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -2314,14 +2314,14 @@ dependencies = [
 
 [[package]]
 name = "gex-game"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "gex-player",
 ]
 
 [[package]]
 name = "gex-ios"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "eframe",
  "gex-core",
@@ -2331,8 +2331,9 @@ dependencies = [
 
 [[package]]
 name = "gex-player"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
+ "block2 0.6.2",
  "eframe",
  "egui-wgpu",
  "gex-assets",
@@ -2343,6 +2344,9 @@ dependencies = [
  "image",
  "log",
  "mslnk",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-game-kit",
  "serde",
  "serde_json",
  "windows-sys 0.59.0",
@@ -2351,7 +2355,7 @@ dependencies = [
 
 [[package]]
 name = "gex-render"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "bytemuck",
  "egui-wgpu",
@@ -2364,7 +2368,7 @@ dependencies = [
 
 [[package]]
 name = "gex-script"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -2397,7 +2401,7 @@ dependencies = [
 
 [[package]]
 name = "gex-web"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "eframe",
  "getrandom 0.2.17",
@@ -4035,6 +4039,17 @@ dependencies = [
  "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-game-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "775acb0447622b6910bd809ae3d6b84e4b718fa13d5ea0d2a42bdf76bf03d6e9"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]

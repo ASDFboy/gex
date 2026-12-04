@@ -66,13 +66,21 @@ pub fn page(ui: &mut egui::Ui, st: &mut EditorState) {
                     .tip("Exports for Windows, macOS and Linux copy Steam's library from here, next to the game. It comes with the Steamworks SDK (sdk/redistributable_bin).");
             });
             ui.end_row();
+            ui.label(RichText::new("Game Center").strong()).tip("Apple's achievements and leaderboards, on iPhone, iPad and Mac. The player signs in as the game starts (iOS asks once). Make them in App Store Connect, turn on Game Center for the app, and sign the app with a paid Apple Developer account.");
+            ui.checkbox(&mut o.game_center, "Use Game Center (iOS and macOS exports)");
+            ui.end_row();
+            ui.label(RichText::new("Google Play Games").strong()).tip("Google's achievements and leaderboards, on Android. Make them in the Play Console (Grow → Play Games Services). Not sent yet: GEX's Android player doesn't carry Google's Play Games library yet, so for now they're kept on the phone; the ids you put here are ready for when it does.");
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut o.google_play_app).hint_text("project id from the Play Console, like 123456789012").desired_width(260.0));
+            });
+            ui.end_row();
         });
         ui.label(RichText::new(format!("Keys are kept in {} next to the project file, which GEX keeps off GitHub. Exported games carry them, since they need them to talk to the services. itch.io has no achievement or score service, so on itch.io they stay on the player's computer.", ONLINE_KEYS_FILE)).small().color(theme::text_dim()));
         ui.add_space(8.0);
         theme::title(ui, "Achievements");
         let mut remove = None;
-        egui::Grid::new("online achievements").num_columns(7).spacing([6.0, 4.0]).striped(true).show(ui, |ui| {
-            for h in ["Name (in scripts)", "Title", "Description", "Newgrounds medal", "Game Jolt trophy", "Steam API name", ""] {
+        egui::Grid::new("online achievements").num_columns(9).spacing([6.0, 4.0]).striped(true).show(ui, |ui| {
+            for h in ["Name (in scripts)", "Title", "Description", "Newgrounds medal", "Game Jolt trophy", "Steam API name", "Game Center id", "Google Play id", ""] {
                 ui.label(RichText::new(h).small().color(theme::text_dim()));
             }
             ui.end_row();
@@ -83,6 +91,8 @@ pub fn page(ui: &mut egui::Ui, st: &mut EditorState) {
                 id_field(ui, &mut a.newgrounds, "The medal's id (0: not on Newgrounds)");
                 id_field(ui, &mut a.gamejolt, "The trophy's id (0: not on Game Jolt)");
                 ui.add_sized([110.0, 20.0], egui::TextEdit::singleline(&mut a.steam).hint_text("ACH_FIRST_COIN"));
+                ui.add_sized([110.0, 20.0], egui::TextEdit::singleline(&mut a.game_center).hint_text("first_coin"));
+                ui.add_sized([110.0, 20.0], egui::TextEdit::singleline(&mut a.google_play).hint_text("CgkI…"));
                 if ui.small_button("✖").tip("Remove this achievement").clicked() {
                     remove = Some(i);
                 }
@@ -99,8 +109,8 @@ pub fn page(ui: &mut egui::Ui, st: &mut EditorState) {
         ui.add_space(8.0);
         theme::title(ui, "Score boards");
         let mut remove = None;
-        egui::Grid::new("online boards").num_columns(4).spacing([6.0, 4.0]).striped(true).show(ui, |ui| {
-            for h in ["Name (in scripts)", "Newgrounds scoreboard", "Game Jolt table", ""] {
+        egui::Grid::new("online boards").num_columns(6).spacing([6.0, 4.0]).striped(true).show(ui, |ui| {
+            for h in ["Name (in scripts)", "Newgrounds scoreboard", "Game Jolt table", "Game Center leaderboard", "Google Play leaderboard", ""] {
                 ui.label(RichText::new(h).small().color(theme::text_dim()));
             }
             ui.end_row();
@@ -108,6 +118,8 @@ pub fn page(ui: &mut egui::Ui, st: &mut EditorState) {
                 ui.add_sized([130.0, 20.0], egui::TextEdit::singleline(&mut b.name).hint_text("high_scores"));
                 id_field(ui, &mut b.newgrounds, "The scoreboard's id (0: not on Newgrounds)");
                 id_field(ui, &mut b.gamejolt, "The score table's id (0: the game's main table)");
+                ui.add_sized([130.0, 20.0], egui::TextEdit::singleline(&mut b.game_center).hint_text("high_scores"));
+                ui.add_sized([130.0, 20.0], egui::TextEdit::singleline(&mut b.google_play).hint_text("CgkI…"));
                 if ui.small_button("✖").tip("Remove this board").clicked() {
                     remove = Some(i);
                 }

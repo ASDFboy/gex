@@ -1446,4 +1446,37 @@ mod tests {
         let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("custom: {}", e.emit_to_string(&src)));
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("custom: {}", e.emit_to_string(&src)));
     }
+
+    #[test]
+    fn every_node_shader_box_makes_valid_wgsl() {
+        use gex_core::shader_graph::{Graph, Kind, Link, Node, OPS, OUTPUT};
+        for kind in Kind::ALL {
+            for op in OPS.iter().filter(|o| o.name != OUTPUT) {
+                for out in 0..op.outputs.len() {
+                    // The box with its inputs left as they are, into the output; and every
+                    // input wired from a color (so "any" boxes work on colors too).
+                    for wired in [false, true] {
+                        let mut g = Graph::new(kind);
+                        g.links.clear();
+                        g.nodes.push(Node { id: 3, op: op.name.into(), ..Default::default() });
+                        g.links.push(Link { from: 3, out, to: 2, input: 0 });
+                        if wired {
+                            for i in 0..op.inputs.len() {
+                                g.links.push(Link { from: 1, out: 0, to: 3, input: i });
+                            }
+                        }
+                        let user = g.to_wgsl().unwrap();
+                        let src = match kind {
+                            Kind::Sprite => super::gpu::sprite_source("t.jshader", &user),
+                            Kind::Post => super::resources::post_source("t.jshader", &user),
+                            Kind::Material => super::custom_source("t.jshader", &user),
+                        };
+                        let what = format!("{:?} {} output {} wired {}", kind, op.name, out, wired);
+                        let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}: {}\n{}", what, e.emit_to_string(&src), user));
+                        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("{}: {}\n{}", what, e.emit_to_string(&src), user));
+                    }
+                }
+            }
+        }
+    }
 }

@@ -28,6 +28,27 @@ The language is [WGSL](https://www.w3.org/TR/WGSL/). A few useful pieces: `sin`,
 If the shader has a mistake, the Console shows the error with its line, and the mesh is drawn
 normally until the file is fixed (saving it reloads it).
 
+## Node shaders (no code)
+
+A node shader (`.jshader`, + Asset → Node shader) is made of boxes joined by wires, and goes
+wherever a `.wgsl` file does: a Sprite2D's or Mesh3D's `shader`, DRAW_SPRITE's `shader:`, the
+graphics setting `post_shader` or POST_SHADER. Pick what it's for at the top (Sprite, Full
+screen, 3D material), then:
+
+- Add boxes from the list on the left, or right click the canvas (Space or Tab: at the mouse).
+- Drag from an output's dot to an input's dot to wire them; drag a wire's end off an input to
+  take it away, or let go on the empty canvas to pick a box to wire it into.
+- Inputs that aren't wired take a number or color typed on the box; `(uv)` and `(base)` mean the
+  pixel's own place and color.
+- The wire into **Output** is each pixel's color.
+
+Dot colors say what a wire carries: green a number, blue two numbers (a place), yellow three,
+pink a color. Math boxes work on numbers and colors alike (each part on its own).
+
+**Apply as you change** writes the file as you go, so the blueprint view shows it at once; the
+**WGSL** button shows the code the boxes make (to learn from, or to start a `.wgsl` from).
+Undo, Delete and Duplicate have keys of their own over the canvas (GEX settings → Shortcuts).
+
 ## Sprite shaders
 
 A Sprite2D's `shader` property (and DRAW_SPRITE's `shader:` option) takes a `.wgsl` file with

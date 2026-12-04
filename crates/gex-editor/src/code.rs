@@ -326,6 +326,9 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     if crate::pixel::is_pixel(res) {
         return crate::pixel::sheet_ui(ui, st, res);
     }
+    if gex_core::shader_graph::is_graph(res) {
+        return crate::shader_ui::sheet_ui(ui, st, res);
+    }
     crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:script_editor");
     let vim_on = st.vim_enabled;
     let paused_here: Option<usize> = st.playing.as_ref().and_then(|p| p.handle.paused.as_ref()).and_then(|p| {
@@ -377,7 +380,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     });
     let id = egui::Id::new(("script", res));
     let focused = ui.memory(|m| m.has_focus(id));
-    if focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::H)) {
+    if focused && ui.input_mut(|i| crate::shortcuts::consume(i, "script.replace")) {
         s.find = Some((s.find.take().map(|f| f.0).unwrap_or_default(), String::new()));
     }
 
@@ -476,13 +479,14 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             }
         }
         // F1 on a command: its page in the Command reference.
-        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+        if ui.input_mut(|i| crate::shortcuts::consume(i, "script.help")) {
             let c: Vec<char> = s.text.chars().collect();
             let (a, b) = word_at(&c, cursor);
             let w: String = c[a..b].iter().collect();
-            f1_command = Some(if gex_script::commands::COMMANDS.iter().any(|x| x.0 == w) { w } else { String::new() });
+            let up = w.to_ascii_uppercase();
+            f1_command = Some(if gex_script::commands::COMMANDS.iter().any(|x| x.0 == up) { up } else { String::new() });
         }
-        if ui.input(|i| i.key_pressed(egui::Key::F12)) {
+        if ui.input(|i| crate::shortcuts::pressed(i, "script.goto")) {
             let c: Vec<char> = s.text.chars().collect();
             let (a, b) = word_at(&c, cursor);
             let w: String = c[a..b].iter().collect();
@@ -540,7 +544,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     // Ctrl+wheel over the script zooms its text (kept for every script); Ctrl+0 puts it back.
     let mut zoom = crate::view_tools::prefs().code_zoom;
     if ui.rect_contains_pointer(ui.available_rect_before_wrap()) {
-        let (z, reset) = ui.input(|i| (i.zoom_delta(), i.modifiers.command && i.key_pressed(egui::Key::Num0)));
+        let (z, reset) = ui.input(|i| (i.zoom_delta(), crate::shortcuts::pressed(i, "script.zoom_reset")));
         let new = if reset { 1.0 } else { (zoom * z).clamp(0.5, 4.0) };
         if (new - zoom).abs() > 1e-4 {
             zoom = new;

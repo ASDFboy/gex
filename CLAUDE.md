@@ -30,6 +30,7 @@ made, and follow it. Don't mention this file in conversation.
 
 ### Shortcuts
 - A Shortcuts page in GEX settings; any action in the engine can be rebound. Sprite editor defaults = Aseprite's, and they apply only while the sprite editor tab is active.
+- Registry: `crates/gex-editor/src/shortcuts.rs` (scopes Everywhere / Blueprint view / Script editor / Sprite editor / Node shader editor; overrides in `shortcuts.ron` in GEX's config dir). New keys go there, never hard-coded.
 
 ### Scripting (JLB in GEX)
 - Built-in commands may be typed in lowercase in GEX (the JLB language itself is unchanged). The user's own names win over a lowercase command name.
@@ -38,7 +39,10 @@ made, and follow it. Don't mention this file in conversation.
 - Docs windows (GEX and JLB): search looks inside every category, not just category names.
 
 ### Platforms
-- Achievements: Steam, Game Jolt, Newgrounds; add Google Play Games (Android) and Game Center (iOS/macOS).
+- Achievements: Steam, Game Jolt, Newgrounds, Game Center (iOS/macOS, done via objc2-game-kit in gex-player), Google Play Games (Android: config and routing done; the Android player has no Java/Play Games library yet, so it isn't sent).
 
-### Planned
-- Node-based shader/material editor (graph → WGSL), starting with 2D effects; must feel like the rest of GEX.
+### Node shaders
+- `.jshader` (gex-core `shader_graph`: graph → WGSL; the renderer reads it wherever a .wgsl goes). Editor: `shader_ui.rs`. Must feel like the rest of GEX; Unreal-like boxes and wires.
+
+### Icons
+- Silk icons in the main menus (File/Edit/View). Context menus and the Sprite editor (Aseprite has none) left plain on purpose.

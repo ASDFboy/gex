@@ -125,6 +125,10 @@ pub struct Achievement {
     pub gamejolt: u32,
     /// The Steam achievement's API name.
     pub steam: String,
+    /// The Game Center achievement's id (App Store Connect).
+    pub game_center: String,
+    /// The Google Play Games achievement's id (Play Console, like CgkI...).
+    pub google_play: String,
 }
 
 /// A score board (POST_SCORE("name", score)) and what it is on each service.
@@ -136,6 +140,10 @@ pub struct ScoreBoard {
     pub newgrounds: u32,
     /// The Game Jolt score table's id (0: the game's main table).
     pub gamejolt: u32,
+    /// The Game Center leaderboard's id.
+    pub game_center: String,
+    /// The Google Play Games leaderboard's id.
+    pub google_play: String,
 }
 
 /// Achievements, score boards and the online services they go to.
@@ -152,6 +160,10 @@ pub struct Online {
     pub steam_app: u32,
     /// Steam: the folder of the Steamworks SDK's steam_api library (copied into exports).
     pub steam_lib_dir: String,
+    /// Game Center (iPhone, iPad and Mac): the player signs in when the game starts.
+    pub game_center: bool,
+    /// Google Play Games (Android): the game's project id from the Play Console ("" when off).
+    pub google_play_app: String,
 }
 
 impl Online {

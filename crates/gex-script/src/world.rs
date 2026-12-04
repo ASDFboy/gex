@@ -1026,6 +1026,11 @@ impl Game {
     fn online_poll(&mut self) {
         let (replies, notes) = {
             let mut st = self.st.borrow_mut();
+            // Game Center and Google Play Games sign the player in as the game starts.
+            let device = st.project.config.online.game_center || !st.project.config.online.google_play_app.is_empty();
+            if st.online.is_none() && device && STANDALONE.load(std::sync::atomic::Ordering::Relaxed) {
+                crate::commands::online(&mut st);
+            }
             let Some(o) = st.online.as_mut() else { return };
             let r = o.poll();
             (r, std::mem::take(&mut o.notes))
