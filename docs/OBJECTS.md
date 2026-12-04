@@ -65,11 +65,14 @@ them too.
 picture → **Edit in Sprite editor**. It's laid out like Aseprite: menus along the top, the
 tool's options under them, the palette on the left, the tools on the right, the timeline and
 a status bar at the bottom. It has:
-- Tools: marquee, elliptical marquee, lasso and magic wand (Shift adds, Alt takes away), pencil
-  (pixel-perfect lines; Shading ink moves colors along the palette), spray, eraser, eyedropper
-  (or Alt+click), zoom, hand, move (or Ctrl with any tool), paint bucket, gradient, line,
-  rectangle, ellipse and contour. Tools that share a button: right click it. Brush size and
-  symmetry work with them.
+- Tools: marquee, elliptical marquee, lasso, polygonal lasso and magic wand (Shift adds, Alt
+  takes away), pencil (pixel-perfect lines), spray, eraser, eyedropper (or Alt+click), zoom, hand,
+  move (or Ctrl with any tool), paint bucket, gradient, line, curve (drag a line, then drag to
+  bend it), rectangle, ellipse, contour, polygon (click the corners), blur, jumble and text. Tools
+  that share a button: right click it. Brush size, round or square brushes and symmetry work
+  with them.
+- Inks, as in Aseprite: Simple, Alpha compositing, Copy alpha+color, Lock alpha (paints only
+  over pixels already there) and Shading (moves colors along the palette).
 - A palette. Load any palette from lospec.com by its name.
 - Layers with opacity, and animation frames with onion skin and a Play preview.
 - Tags: name a run of frames as an animation (Shift+click frame numbers, then **+ Tag**).
@@ -88,7 +91,8 @@ forth between GEX and Aseprite.
 Keys are Aseprite's, while the mouse is over it: B pencil, Shift+B spray, E eraser, I
 eyedropper, M marquee, Shift+M elliptical marquee, Q lasso, W magic wand, V move, H hand (or
 Space, or the middle button), Z zoom, G bucket, Shift+G gradient, L line, U rectangle and
-Shift+U ellipse (again: filled), D contour; X swaps colors, [ and ] pick the palette color
+Shift+U ellipse (again: filled), D contour, Shift+D polygon, Shift+L curve, Shift+Q polygonal
+lasso, R blur (again: jumble), T text; X swaps colors, [ and ] pick the palette color
 before or after, + and - change the brush size, 1 to 6 zoom, Tab hides the timeline, Left and
 Right step through frames, Alt+N adds a frame, Shift+N a layer, Enter plays, F fills and S
 strokes the selection, Ctrl+A, Ctrl+D, Ctrl+Shift+I select, and Ctrl+Z, Ctrl+C, Ctrl+V and

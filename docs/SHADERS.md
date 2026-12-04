@@ -42,6 +42,15 @@ screen, 3D material), then:
   pixel's own place and color.
 - The wire into **Output** is each pixel's color.
 
+For a **3D material**, Output also takes **emission** (light the surface gives off itself, not
+darkened by shade) and **normal** (which way it faces, for the lighting), and there are 3D boxes:
+Camera (its position and the view direction), Fresnel (rims), Noise 3D (clouds through space that
+don't stretch), Triplanar (a picture laid on from three sides, no UVs needed) and Bump (a height,
+like a noise, turned into a normal that looks raised).
+
+The **Preview** in the canvas's corner shows the shader as last applied: on a sphere, cube or
+plane lit by a sun for 3D (drag it to turn), or on a picture for 2D; pick the picture at the top.
+
 Dot colors say what a wire carries: green a number, blue two numbers (a place), yellow three,
 pink a color. Math boxes work on numbers and colors alike (each part on its own).
 

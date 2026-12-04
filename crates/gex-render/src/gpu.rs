@@ -163,6 +163,15 @@ pub(crate) fn make_shadow_map(device: &wgpu::Device, size: u32, layout: &wgpu::B
 /// A custom material shader's whole source: GEX's shaders, the user's material() and the
 /// fragment entry that uses it.
 pub(crate) fn custom_source(path: &str, user: &str) -> String {
+    // A node shader's material gives its color, light of its own and surface direction at once.
+    if user.contains("fn material_full(") {
+        return format!(
+            "{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_custom(o0: MeshOut) -> @location(0) vec4<f32> {{\n    var o = with_parallax(o0);\n    let base = textureSample(tex, samp, o.uv) * o.color;\n    let nm = textureSample(normal_tex, samp, o.uv);\n    let lm = textureSample(lightmap_tex, samp, o.uv2);\n    let m = material_full(base, o.uv, o.world, normalize(o.normal), g.post.z);\n    if (m.color.a < 0.01) {{\n        discard;\n    }}\n    o.normal = m.normal;\n    let lit = shade(o, m.color, nm, lm);\n    return encode(finish3(vec4<f32>(lit.rgb + m.emission, lit.a)));\n}}\n",
+            include_str!("shaders.wgsl"),
+            path,
+            user
+        );
+    }
     format!(
         "{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_custom(o0: MeshOut) -> @location(0) vec4<f32> {{\n    let o = with_parallax(o0);\n    var base = textureSample(tex, samp, o.uv) * o.color;\n    let nm = textureSample(normal_tex, samp, o.uv);\n    let lm = textureSample(lightmap_tex, samp, o.uv2);\n    base = material(base, o.uv, o.world, normalize(o.normal), g.post.z);\n    if (base.a < 0.01) {{\n        discard;\n    }}\n    return encode(finish3(shade(o, base, nm, lm)));\n}}\n",
         include_str!("shaders.wgsl"),

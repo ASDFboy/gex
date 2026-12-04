@@ -37,8 +37,11 @@ pub fn get(grid: &[Vec<i32>], col: i32, row: i32) -> i32 {
 }
 
 /// Sets a cell, growing the grid as needed. Negative positions are ignored.
+/// The most columns and rows a tile map grows to (a stray huge number would take all memory).
+pub const MAX_CELLS: i32 = 8192;
+
 pub fn set(grid: &mut Vec<Vec<i32>>, col: i32, row: i32, id: i32) {
-    if col < 0 || row < 0 {
+    if col < 0 || row < 0 || col >= MAX_CELLS || row >= MAX_CELLS {
         return;
     }
     let (c, r) = (col as usize, row as usize);

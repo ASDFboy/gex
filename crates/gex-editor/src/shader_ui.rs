@@ -37,6 +37,13 @@ struct Ed {
     pending: bool,
     /// A number is being dragged (its undo step is already kept).
     value_drag: bool,
+    /// The preview: shown, its mesh (3D: sphere, cube, plane), its picture, how it's turned,
+    /// and the file was written since it last drew (its shader is read again).
+    preview: bool,
+    mesh: usize,
+    picture: String,
+    yaw: f32,
+    reload: bool,
 }
 
 thread_local! {
@@ -71,12 +78,21 @@ fn group_color(g: &str) -> Color32 {
 }
 
 /// A box's rows: max(inputs, outputs), plus one for a constant's value.
-fn rows(o: &Op) -> usize {
-    o.inputs.len().max(o.outputs.len()) + usize::from(o.constant > 0)
+fn rows(o: &Op, kind: Kind) -> usize {
+    shown_inputs(o, kind).max(o.outputs.len()) + usize::from(o.constant > 0)
 }
 
-fn box_rect(n: &Node, o: &Op, origin: Pos2, zoom: f32) -> Rect {
-    let h = HEAD + ROW * rows(o) as f32 + 6.0;
+/// The inputs a box shows: Output's emission and normal are for 3D materials only.
+fn shown_inputs(o: &Op, kind: Kind) -> usize {
+    if o.name == OUTPUT && kind != Kind::Material {
+        1
+    } else {
+        o.inputs.len()
+    }
+}
+
+fn box_rect(n: &Node, o: &Op, kind: Kind, origin: Pos2, zoom: f32) -> Rect {
+    let h = HEAD + ROW * rows(o, kind) as f32 + 6.0;
     Rect::from_min_size(origin + Vec2::new(n.x, n.y) * zoom, Vec2::new(W, h) * zoom)
 }
 
@@ -95,22 +111,14 @@ fn wire_shape(a: Pos2, b: Pos2, color: Color32, zoom: f32) -> egui::Shape {
 
 /// What a typed-in input holds now.
 fn value_of(n: &Node, o: &Op, i: usize) -> Option<[f32; 4]> {
-    n.values.get(i).copied().or(match o.inputs.get(i).map(|x| x.2) {
+    n.typed(i).or(match o.inputs.get(i).map(|x| x.2) {
         Some(Def::N(v)) => Some(v),
         _ => None,
     })
 }
 
-fn set_value(n: &mut Node, o: &Op, i: usize, v: [f32; 4]) {
-    while n.values.len() <= i {
-        let k = n.values.len();
-        let d = match o.inputs.get(k).map(|x| x.2) {
-            Some(Def::N(v)) => v,
-            _ => [0.0, 0.0, 0.0, 1.0],
-        };
-        n.values.push(d);
-    }
-    n.values[i] = v;
+fn set_value(n: &mut Node, _o: &Op, i: usize, v: [f32; 4]) {
+    n.set_typed(i, v);
 }
 
 pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
@@ -121,9 +129,10 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             match Graph::parse(&text) {
                 Ok(g) => {
                     let keep = eds.remove(res);
-                    let mut e = Ed { graph: g, synced: text.clone(), pan: Vec2::new(30.0, 30.0), zoom: 1.0, selected: None, wire: None, undo: Vec::new(), redo: Vec::new(), add_at: None, find: String::new(), show_code: false, pending: false, value_drag: false };
+                    let mut e = Ed { graph: g, synced: text.clone(), pan: Vec2::new(30.0, 30.0), zoom: 1.0, selected: None, wire: None, undo: Vec::new(), redo: Vec::new(), add_at: None, find: String::new(), show_code: false, pending: false, value_drag: false, preview: true, mesh: 0, picture: PICTURES[0].1.to_string(), yaw: 0.6, reload: true };
                     if let Some(k) = keep {
                         (e.pan, e.zoom, e.undo, e.show_code) = (k.pan, k.zoom, k.undo, k.show_code);
+                        (e.preview, e.mesh, e.picture, e.yaw) = (k.preview, k.mesh, k.picture, k.yaw);
                     }
                     eds.insert(res.to_string(), e);
                 }
@@ -156,6 +165,7 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         let dragging = ui.input(|i| i.pointer.any_down());
         if ed.pending && apply && !dragging && ed.graph.to_wgsl().is_ok() {
             ed.pending = false;
+            ed.reload = true;
             st.save_script(res);
         }
     });
@@ -173,6 +183,7 @@ fn editor(ui: &mut egui::Ui, st: &mut EditorState, res: &str, ed: &mut Ed) {
         if ui.add_enabled(dirty, egui::Button::image_and_text(crate::icons::image(ui.ctx(), "disk"), "Save")).tip(crate::shortcuts::tip("Writes the file", "save")).clicked() {
             st.save_script(res);
             ed.pending = false;
+            ed.reload = true;
         }
         ui.checkbox(&mut apply, "Apply as you change").tip("Writes the file as you change it, so the blueprint view (and a game started from it) shows it at once");
         ui.separator();
@@ -222,6 +233,24 @@ fn editor(ui: &mut egui::Ui, st: &mut EditorState, res: &str, ed: &mut Ed) {
         };
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.toggle_value(&mut ed.show_code, "WGSL").on_hover_text("The shader code the boxes make (to learn from, or to copy into a .wgsl)");
+            if ui.toggle_value(&mut ed.preview, "Preview").on_hover_text("The shader on a mesh (3D) or a picture, in the corner of the canvas, as it was last applied").changed() && !ed.preview {
+                PREVIEW.with(|p| *p.borrow_mut() = (None, None));
+            }
+            if ed.preview {
+                if ed.graph.kind == Kind::Material {
+                    egui::ComboBox::from_id_salt("jshader mesh").selected_text(MESHES[ed.mesh]).width(70.0).show_ui(ui, |ui| {
+                        for (i, m) in MESHES.iter().enumerate() {
+                            ui.selectable_value(&mut ed.mesh, i, *m);
+                        }
+                    });
+                }
+                let name = PICTURES.iter().find(|p| p.1 == ed.picture).map(|p| p.0).unwrap_or("Picture");
+                egui::ComboBox::from_id_salt("jshader picture").selected_text(name).width(80.0).show_ui(ui, |ui| {
+                    for (n, p) in PICTURES {
+                        ui.selectable_value(&mut ed.picture, p.to_string(), *n);
+                    }
+                }).response.on_hover_text("The picture the preview uses (a 3D mesh's texture, for the Picture and Triplanar boxes)");
+            }
         });
     });
     ui.data_mut(|d| d.insert_temp(apply_id, apply));
@@ -256,6 +285,9 @@ fn editor(ui: &mut egui::Ui, st: &mut EditorState, res: &str, ed: &mut Ed) {
         });
     }
     canvas_ui(ui, canvas, ed, &ctx, &mut st.status);
+    if ed.preview {
+        preview(ui, canvas, ed, res, &st.vfs);
+    }
     ui.allocate_rect(full, Sense::hover());
 }
 
@@ -316,6 +348,7 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, ed: &mut Ed, ctx: &egui::Context, st
         ed.selected = None;
     }
     let zoom = ed.zoom;
+    let gkind = ed.graph.kind;
     let origin = rect.min + ed.pan;
     let to_canvas = |p: Pos2| ((p - origin) / zoom).to_pos2();
     let p = ui.painter_at(rect);
@@ -323,7 +356,7 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, ed: &mut Ed, ctx: &egui::Context, st
     // A grid, as in the blueprint view.
     let step = 24.0 * zoom;
     if step > 6.0 {
-        let line = Stroke::new(1.0, theme::alpha(theme::gray(), 18));
+        let line = Stroke::new(1.0, theme::alpha(theme::gray(), 34));
         let mut x = rect.left() + (ed.pan.x % step + step) % step;
         while x < rect.right() {
             p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], line);
@@ -336,9 +369,12 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, ed: &mut Ed, ctx: &egui::Context, st
         }
     }
     // Wires.
-    let rects: HashMap<u32, Rect> = ed.graph.nodes.iter().filter_map(|n| op(&n.op).map(|o| (n.id, box_rect(n, o, origin, zoom)))).collect();
+    let rects: HashMap<u32, Rect> = ed.graph.nodes.iter().filter_map(|n| op(&n.op).map(|o| (n.id, box_rect(n, o, gkind, origin, zoom)))).collect();
     for l in &ed.graph.links {
         let (Some(a), Some(b)) = (rects.get(&l.from), rects.get(&l.to)) else { continue };
+        if ed.graph.node(l.to).and_then(|n| op(&n.op)).is_some_and(|o| l.input >= shown_inputs(o, gkind)) {
+            continue;
+        }
         let t = ed.graph.out_type(l.from, l.out);
         p.add(wire_shape(out_pin(*a, l.out, zoom), in_pin(*b, l.input, zoom), type_color(t), zoom));
     }
@@ -396,7 +432,7 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, ed: &mut Ed, ctx: &egui::Context, st
         }
         // Inputs: a dot to wire into, and the number or color typed in when nothing is.
         let own = ed.graph.out_type(id, 0);
-        for (i, (name, kind, def)) in o.inputs.iter().enumerate() {
+        for (i, (name, kind, def)) in o.inputs.iter().enumerate().take(shown_inputs(o, gkind)) {
             let at = in_pin(r, i, zoom);
             let t = match kind {
                 In::Is(t) => *t,
@@ -421,7 +457,7 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, ed: &mut Ed, ctx: &egui::Context, st
             if wired.is_none() && zoom >= 0.7 {
                 let field = Rect::from_min_max(Pos2::new(g.right() + 5.0 * zoom, at.y - 9.0 * zoom), Pos2::new(r.center().x + 18.0 * zoom, at.y + 9.0 * zoom));
                 match (def, t) {
-                    (Def::Expr(e), _) if n.values.get(i).is_none() => {
+                    (Def::Expr(e), _) if n.typed(i).is_none() => {
                         p.text(field.left_center(), egui::Align2::LEFT_CENTER, format!("({})", e), small.clone(), Color32::from_gray(130));
                     }
                     (_, T::V4) => {
@@ -474,7 +510,7 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, ed: &mut Ed, ctx: &egui::Context, st
         }
         // A constant's value.
         if o.constant > 0 {
-            let row = Rect::from_min_size(Pos2::new(r.left() + 8.0 * zoom, r.top() + (HEAD + ROW * (rows(o) as f32 - 1.0) + 1.0) * zoom), Vec2::new(r.width() - 40.0 * zoom, (ROW - 2.0) * zoom));
+            let row = Rect::from_min_size(Pos2::new(r.left() + 8.0 * zoom, r.top() + (HEAD + ROW * (rows(o, gkind) as f32 - 1.0) + 1.0) * zoom), Vec2::new(r.width() - 40.0 * zoom, (ROW - 2.0) * zoom));
             let mut v = n.values.first().copied().unwrap_or([0.0, 0.0, 0.0, 1.0]);
             let before = v;
             let mut ui2 = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
@@ -632,7 +668,7 @@ fn frame_all(ed: &mut Ed, rect: Rect) {
     let mut b = Rect::NOTHING;
     for n in &ed.graph.nodes {
         if let Some(o) = op(&n.op) {
-            b = b.union(box_rect(n, o, Pos2::ZERO, 1.0));
+            b = b.union(box_rect(n, o, ed.graph.kind, Pos2::ZERO, 1.0));
         }
     }
     if !b.is_positive() {
@@ -641,4 +677,112 @@ fn frame_all(ed: &mut Ed, rect: Rect) {
     let b = b.expand(30.0);
     ed.zoom = (rect.width() / b.width()).min(rect.height() / b.height()).clamp(0.3, 1.2);
     ed.pan = rect.size() / 2.0 - b.center().to_vec2() * ed.zoom;
+}
+
+const MESHES: [&str; 3] = ["Sphere", "Cube", "Plane"];
+const PICTURES: &[(&str, &str)] = &[
+    ("Robot", "gex://characters/robot.png"),
+    ("Slime", "gex://characters/slime.png"),
+    ("Ship", "gex://characters/ship.png"),
+    ("Checker", "gex://patterns/checker/bw_8.png"),
+    ("Bricks", "gex://patterns/bricks/red.png"),
+    ("Metal", "gex://patterns/metal/steel.png"),
+];
+
+thread_local! {
+    /// The GPU, for the preview (set by the workspace each frame).
+    static RS: RefCell<Option<egui_wgpu::RenderState>> = const { RefCell::new(None) };
+    /// The preview's own renderer and the texture egui shows it with (made the first time).
+    static PREVIEW: RefCell<(Option<gex_render::Renderer>, Option<egui::TextureId>)> = const { RefCell::new((None, None)) };
+}
+
+pub fn set_render_state(rs: Option<&egui_wgpu::RenderState>) {
+    RS.with(|r| {
+        if r.borrow().is_none() {
+            *r.borrow_mut() = rs.cloned();
+        }
+    });
+}
+
+/// What the preview shows: the shader on a mesh lit by a sun (3D), or on a picture.
+fn preview_scene(ed: &Ed, res: &str, px: [u32; 2]) -> (gex_core::render::RenderList, gex_render::Cameras) {
+    use gex_core::glam::{Vec2 as V2, Vec3};
+    use gex_core::{BlueprintTree, Object, ObjectKind, Variant};
+    let mut tree = BlueprintTree::new();
+    match ed.graph.kind {
+        Kind::Material => {
+            let root = tree.add(None, Object::new("Preview", ObjectKind::Object3D));
+            tree.add(Some(root), Object::new("Sky", ObjectKind::Environment));
+            let mut sun = Object::new("Sun", ObjectKind::Light3D);
+            sun.transform.rotation = Vec3::new(-40.0, 35.0, 0.0);
+            tree.add(Some(root), sun);
+            let mut m = Object::new("Mesh", ObjectKind::Mesh3D);
+            m.props.insert("mesh".into(), Variant::Text(MESHES[ed.mesh].to_lowercase()));
+            m.props.insert("shader".into(), Variant::Res(res.to_string()));
+            m.props.insert("texture".into(), Variant::Res(ed.picture.clone()));
+            m.props.insert("color".into(), Variant::Color([1.0; 4]));
+            tree.add(Some(root), m);
+            let plane = ed.mesh == 2;
+            let c3 = gex_render::EditorCamera3D { target: Vec3::ZERO, yaw: ed.yaw, pitch: if plane { -0.9 } else { -0.35 }, distance: match ed.mesh {
+                    0 => 1.75,
+                    1 => 2.3,
+                    _ => 1.7,
+                }, fov_deg: 45.0 };
+            let list = gex_core::render::extract(&tree);
+            (list, gex_render::Cameras::for_editor(true, &gex_render::EditorCamera2D::default(), &c3, px))
+        }
+        kind => {
+            let root = tree.add(None, Object::new("Preview", ObjectKind::Object2D));
+            let mut s = Object::new("Sprite", ObjectKind::Sprite2D);
+            s.props.insert("texture".into(), Variant::Res(ed.picture.clone()));
+            s.props.insert("width".into(), Variant::Num(64.0));
+            s.props.insert("height".into(), Variant::Num(64.0));
+            s.transform.origin = Vec3::new(32.0, 32.0, 0.0);
+            if kind == Kind::Sprite {
+                s.props.insert("shader".into(), Variant::Res(res.to_string()));
+            }
+            tree.add(Some(root), s);
+            let mut list = gex_core::render::extract(&tree);
+            list.clear = [0.16, 0.16, 0.19, 1.0];
+            if kind == Kind::Post {
+                list.graphics.post_shader = gex_core::settings::FileSetting(res.to_string());
+            }
+            let c2 = gex_render::EditorCamera2D { center: V2::ZERO, zoom: px[0].min(px[1]) as f32 / 84.0 };
+            (list, gex_render::Cameras::for_editor(false, &c2, &gex_render::EditorCamera3D::default(), px))
+        }
+    }
+}
+
+/// The preview in the canvas's corner (drag it to turn a mesh).
+fn preview(ui: &mut egui::Ui, canvas: Rect, ed: &mut Ed, res: &str, vfs: &gex_assets::Vfs) {
+    let Some(rs) = RS.with(|r| r.borrow().clone()) else { return };
+    let size = 240.0f32.min(canvas.width() * 0.4).min(canvas.height() * 0.5);
+    if size < 90.0 {
+        return;
+    }
+    let r = Rect::from_min_size(Pos2::new(canvas.right() - size - 10.0, canvas.bottom() - size - 10.0), Vec2::splat(size));
+    let resp = ui.interact(r, ui.id().with("jshader preview"), Sense::drag());
+    if resp.dragged() && ed.graph.kind == Kind::Material {
+        ed.yaw -= resp.drag_delta().x * 0.01;
+    }
+    let ppp = ui.ctx().pixels_per_point();
+    let px = [(r.width() * ppp) as u32, (r.height() * ppp) as u32];
+    let (list, cams) = preview_scene(ed, res, px);
+    PREVIEW.with(|p| {
+        let mut p = p.borrow_mut();
+        let (renderer, tex) = &mut *p;
+        if std::mem::take(&mut ed.reload) {
+            if let Some(r) = renderer.as_mut() {
+                r.reload_textures();
+            }
+        }
+        gex_player::paint::paint_list(ui, &rs, renderer, tex, vfs, r, &list, &cams, &gex_render::Overlay::default(), ed.graph.kind != Kind::Material);
+    });
+    ui.painter().rect_stroke(r, 4.0, Stroke::new(1.0, Color32::from_gray(80)), egui::StrokeKind::Outside);
+    let hint = if ed.graph.kind == Kind::Material { "Preview · drag to turn" } else { "Preview" };
+    ui.painter().text(r.left_top() + Vec2::new(6.0, 4.0), egui::Align2::LEFT_TOP, hint, egui::FontId::proportional(11.0), Color32::from_gray(200));
+    // A shader that changes over time keeps the preview going (only while it shows).
+    if ed.graph.moves() || resp.dragged() {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+    }
 }

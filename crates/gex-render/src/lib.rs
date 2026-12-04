@@ -590,12 +590,15 @@ impl Renderer {
             for m in &list.meshes {
                 let color = srgb_to_linear(m.color);
                 let uv = [0.0, 0.0, m.uv_scale[0], m.uv_scale[1]];
-                let mut m = m.clone();
-                if m.billboard {
+                // (Copied only to turn a billboard to the camera.)
+                let turned;
+                let m = if m.billboard {
                     let (sc, _, t) = m.model.to_scale_rotation_translation();
-                    m.model = Mat4::from_translation(t) * face_cam * Mat4::from_scale(sc);
-                }
-                let m = &m;
+                    turned = gex_core::render::MeshDraw { model: Mat4::from_translation(t) * face_cam * Mat4::from_scale(sc), ..m.clone() };
+                    &turned
+                } else {
+                    m
+                };
                 let mat = [m.specular, m.emissive, m.unlit as i32 as f32, (!m.normal_map.is_empty()) as i32 as f32];
                 let depth = m.model.w_axis.truncate().distance(cams.eye);
                 if m.draw_distance > 0.0 && depth > m.draw_distance {
@@ -1464,6 +1467,9 @@ mod tests {
                             for i in 0..op.inputs.len() {
                                 g.links.push(Link { from: 1, out: 0, to: 3, input: i });
                             }
+                            // A material's emission and normal from the box too.
+                            g.links.push(Link { from: 3, out, to: 2, input: 1 });
+                            g.links.push(Link { from: 3, out, to: 2, input: 2 });
                         }
                         let user = g.to_wgsl().unwrap();
                         let src = match kind {

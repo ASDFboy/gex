@@ -804,11 +804,19 @@ pub struct PictureSettings {
     /// with ANIMATE when it has no animations of its own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub animations: String,
+    /// The speed its animations were made at in the Sprite editor (frames a second; 0: not
+    /// set). Kept so it opens at that speed; fps is only for playing by itself.
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub anim_fps: f32,
+}
+
+fn is_zero_f32(v: &f32) -> bool {
+    *v == 0.0
 }
 
 impl Default for PictureSettings {
     fn default() -> Self {
-        PictureSettings { hframes: 1, vframes: 1, frames: 0, origin: [0.0, 0.0], fps: 0.0, mask: "box".into(), animations: String::new() }
+        PictureSettings { hframes: 1, vframes: 1, frames: 0, origin: [0.0, 0.0], fps: 0.0, mask: "box".into(), animations: String::new(), anim_fps: 0.0 }
     }
 }
 
@@ -1070,9 +1078,26 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                     ("front", [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
                     ("back", [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
                 ];
-                let face_tex = |f: &str| n.text(&format!("face_{}", f)).to_string();
-                let hidden = |f: &str| n.prop(&format!("hide_{}", f)).is_some_and(|v| v.as_bool());
-                if whole.mesh == "cube" && FACES.iter().any(|f| !face_tex(f.0).is_empty() || hidden(f.0)) {
+                // (The property names spelled out: no new strings for every cube every frame.)
+                let face_key = |f: &str| match f {
+                    "right" => "face_right",
+                    "left" => "face_left",
+                    "top" => "face_top",
+                    "bottom" => "face_bottom",
+                    "front" => "face_front",
+                    _ => "face_back",
+                };
+                let hide_key = |f: &str| match f {
+                    "right" => "hide_right",
+                    "left" => "hide_left",
+                    "top" => "hide_top",
+                    "bottom" => "hide_bottom",
+                    "front" => "hide_front",
+                    _ => "hide_back",
+                };
+                let face_tex = |f: &str| n.text(face_key(f)).to_string();
+                let hidden = |f: &str| n.prop(hide_key(f)).is_some_and(|v| v.as_bool());
+                if whole.mesh == "cube" && FACES.iter().any(|f| !n.text(face_key(f.0)).is_empty() || hidden(f.0)) {
                     for (f, nrm, u, w) in FACES {
                         if hidden(f) {
                             continue;

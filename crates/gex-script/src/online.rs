@@ -226,6 +226,10 @@ impl Online {
         if b.is_none() && !self.cfg.boards.is_empty() {
             return Err(format!("there's no score board called {} (Project settings → Online)", board));
         }
+        // (Not a number, or endless, can't be kept: the saved file would no longer read.)
+        if !value.is_finite() {
+            return Err(format!("the score for {} isn't a number ({})", board, value));
+        }
         if self.local.best.get(board).is_none_or(|old| value > *old) {
             self.local.best.insert(board.to_string(), value);
             self.keep();
@@ -533,7 +537,7 @@ fn url_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
                 out.push(v);
                 i += 3;
                 continue;

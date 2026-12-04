@@ -347,8 +347,11 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     }
     let to_px = |p: Pos2| Vec2::new((p.x - rect.min.x) * ppp, (p.y - rect.min.y) * ppp);
     let game_cam = st.playing.as_ref().is_some_and(|p| p.game_camera);
-    let mut list = match &st.playing {
-        Some(p) => p.list.clone(),
+    // A running game's picture is borrowed for this frame (not copied) and given back at the end.
+    let taken = st.playing.as_mut().map(|p| std::mem::take(&mut p.list));
+    let from_game = taken.is_some();
+    let mut list = match taken {
+        Some(l) => l,
         None => {
             let mut l = extract(&st.tree);
             let tree = &st.tree;
@@ -360,6 +363,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         }
     };
     // The game's resolution, and (with the game camera) where its picture goes in the view.
+    let clear_was = list.clear;
     let design = list.display.size();
     let gv = if game_cam { gex_render::GameView::new(&list.display.scale_mode, px, design) } else { gex_render::GameView { render: px, rect: [0.0, 0.0, px[0] as f32, px[1] as f32] } };
     let view_rect = Rect::from_min_size(rect.min + egui::vec2(gv.rect[0], gv.rect[1]) / ppp, egui::vec2(gv.rect[2], gv.rect[3]) / ppp);
@@ -784,6 +788,15 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     }
     if resp.has_focus() && playing {
         ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::good()), egui::StrokeKind::Inside);
+    }
+    // The game's picture back (unless the game sent a new one meanwhile).
+    if from_game {
+        if let Some(p) = &mut st.playing {
+            if p.list.sprites.is_empty() && p.list.meshes.is_empty() && p.list.ui.is_empty() && p.list.labels.is_empty() {
+                list.clear = clear_was;
+                p.list = list;
+            }
+        }
     }
 }
 

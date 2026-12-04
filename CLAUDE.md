@@ -27,6 +27,10 @@ made, and follow it. Don't mention this file in conversation.
 
 ### Sprite editor
 - UI, tools and keyboard shortcuts should match Aseprite closely (the owner's pixel-art workflow). Edits standard image formats and .aseprite; no custom formats.
+- Done: Aseprite layout, keys, most tools (incl. polygon, curve, blur/jumble, text, polygonal lasso), inks, brush type. Not yet: slice tool (needs a GEX meaning), tilemap layers.
+
+### Known limits
+- 2D lighting: unlit sprites draw after the light map, so they're on top of lit ones whatever their layer (needs per-sprite light sampling to fix).
 
 ### Shortcuts
 - A Shortcuts page in GEX settings; any action in the engine can be rebound. Sprite editor defaults = Aseprite's, and they apply only while the sprite editor tab is active.

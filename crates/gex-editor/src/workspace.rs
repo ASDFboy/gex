@@ -241,6 +241,7 @@ fn follow_files(l: &mut Layout, st: &EditorState) {
 }
 
 pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<&egui_wgpu::RenderState>, viewport_tex: &mut Option<egui::TextureId>) {
+    crate::shader_ui::set_render_state(rs);
     follow_files(l, st);
     follow_blueprint(l, st);
     l.view.follow(st, &mut l.view_showing);

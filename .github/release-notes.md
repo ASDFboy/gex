@@ -2,6 +2,21 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.10:
+- Node shaders in 3D: a 3D material's Output also takes emission (light of its own) and normal (for the lighting), and there are new 3D boxes: Camera, Fresnel (rims), Noise 3D, Triplanar (no UVs needed) and Bump (a height made into a raised look).
+- The node shader editor has a live preview in its corner: a lit sphere, cube or plane for 3D (drag to turn), or a picture for 2D.
+- Sprite editor: polygonal lasso (Shift+Q), curve (Shift+L: drag a line, then drag to bend it), polygon (Shift+D), blur and jumble (R, again for jumble) and text (T); Aseprite's inks (Simple, Alpha compositing, Copy alpha+color, Lock alpha, Shading); round or square brushes.
+- Fixed: the script editor marked small-letter built-ins (def, print...) as mistakes in .jlb files.
+- Fixed: deleting a frame from the timeline's button could crash the Sprite editor.
+- Fixed: undo after resizing or scaling the sprite, then using a lasso or wand selection, could crash; a selection made at another size is now dropped.
+- Fixed: frames' own times (from Aseprite files) now move, copy and delete with their frames, and a tag ending on a deleted frame ends one sooner instead of growing onto the next.
+- Fixed: Adjust colors changed the wrong frame if another was picked while it was open, and ignored a shaped selection.
+- Fixed: a sprite with tags opened at 8 fps instead of the speed it was saved at.
+- Fixed: in the node shader editor, typing a number into one input reset earlier inputs (like uv) to zero.
+- Fixed: a score that isn't a number (POST_SCORE) could wipe the saved achievements; a huge SET_TILE cell no longer eats all memory.
+- Faster: the blueprint view no longer copies a running game's whole picture every frame, the objects list no longer copies the blueprint every frame, the Sprite editor no longer copies its whole picture every frame, and 3D cubes and meshes do less work each frame.
+- The docs say small-letter commands work.
+
 New in 0.8.9:
 - Origin, done right: the origin is a point of the object's own picture or box, measured from its top-left, and that point sits at the object's position. The object turns and scales around it, its move, turn and scale handles and script wires sit on it, and its children are placed from it (a 10×10 sprite with origin 5, 5 at 0, 0 is centered on its parent). The Centered switch and pivot are gone: new sprites start with the origin in the middle, and resizing keeps it in its place. Blueprints from earlier versions are converted as they open, so nothing moves.
 - Origin turn: children are placed turned by it, while the object's own drawing stays as it is.

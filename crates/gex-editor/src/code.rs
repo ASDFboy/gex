@@ -343,9 +343,8 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         return;
     };
     if s.checked_text != s.text {
-        s.problems = if res.ends_with(".jlb") {
-            check(&s.text)
-        } else if res.ends_with(gex_core::neo::EXT) {
+        // (Read as JLB reads it in GEX: built-ins in small letters count.)
+        s.problems = if res.ends_with(".jlb") || res.ends_with(gex_core::neo::EXT) {
             check(&gex_script::casing::source(res, s.text.clone()))
         } else {
             Vec::new()

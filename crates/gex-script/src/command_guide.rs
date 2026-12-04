@@ -522,7 +522,7 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
 ];
 
 /// The basics every command relies on, shown first.
-pub const BASICS: &str = "Commands are the ALL-CAPS words a script calls to work with the game: COMMAND(inputs). Inputs in the list that you leave out at the end take their defaults.\n\n\
+pub const BASICS: &str = "Commands are the words a script calls to work with the game: COMMAND(inputs), written in capitals or small letters (move(...) works like MOVE(...); a name of your own wins). Inputs in the list that you leave out at the end take their defaults.\n\n\
 Objects: where a command takes an object, give its id (a number: self.id, or what OBJECT, SPAWN, OBJECTS, collision events give you), its path from this object (\"Gun\", \"../Enemy\", \"/Level/Door\"), its bare name (\"Player\", found anywhere in the blueprint), or NULL for this object itself.\n\n\
 This object: inside its scripts, its properties are plain names (x, y, speed) or self.x, self.speed. Change them by assigning: x += 10.\n\n\
 Colors: a table [r: 1, g: 0.5, b: 0, a: 1] (0 to 1) or a text like \"#ff8800\".\n\n\

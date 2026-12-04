@@ -120,6 +120,46 @@ const DEFAULT_PALETTE: &[u32] = &[
 ];
 
 impl Doc {
+    /// A frame put in at `at` (its own time copied from the frame it copies, if frames have
+    /// their own times; tags after it move along).
+    fn insert_frame(&mut self, at: usize, row: Vec<Vec<u8>>, like: Option<usize>) {
+        let own = self.durations.len() == self.frames();
+        self.cels.insert(at, row);
+        if own {
+            let ms = like.and_then(|f| self.durations.get(f).copied()).unwrap_or((1000.0 / self.fps.max(0.5)).round() as u16);
+            self.durations.insert(at.min(self.durations.len()), ms);
+        }
+        shift_tags(&mut self.tags, at, 1);
+    }
+
+    /// Frame `f` taken out (and its time; a tag only on it goes, others close up).
+    fn remove_frame(&mut self, f: usize) {
+        let own = self.durations.len() == self.frames();
+        self.cels.remove(f);
+        if own {
+            self.durations.remove(f);
+        }
+        self.tags.retain_mut(|t| {
+            if t.from > f {
+                t.from -= 1;
+                t.to -= 1;
+            } else if t.to >= f {
+                if t.from == f && t.to == f {
+                    return false;
+                }
+                t.to -= 1;
+            }
+            true
+        });
+    }
+
+    fn swap_frames(&mut self, a: usize, b: usize) {
+        if self.durations.len() == self.frames() {
+            self.durations.swap(a, b);
+        }
+        self.cels.swap(a, b);
+    }
+
     pub fn new(w: u32, h: u32) -> Doc {
         Doc {
             w,
@@ -613,6 +653,7 @@ enum Tool {
     Marquee,
     EllipseMarquee,
     Lasso,
+    PolyLasso,
     Wand,
     Pencil,
     Spray,
@@ -627,12 +668,17 @@ enum Tool {
     Rect,
     Ellipse,
     Contour,
+    Curve,
+    Polygon,
+    Blur,
+    Jumble,
+    Text,
 }
 
 impl Tool {
     /// A tool that picks pixels to work in.
     fn selects(self) -> bool {
-        matches!(self, Tool::Marquee | Tool::EllipseMarquee | Tool::Lasso | Tool::Wand)
+        matches!(self, Tool::Marquee | Tool::EllipseMarquee | Tool::Lasso | Tool::PolyLasso | Tool::Wand)
     }
 
     fn name(self) -> &'static str {
@@ -645,6 +691,7 @@ const TOOLS: &[(Tool, &str, &str, &str)] = &[
     (Tool::Marquee, "Rectangular marquee", "Drag a box to work in. Shift: add to the selection, Alt: take away, both: keep where they overlap. Ctrl+C, Ctrl+X, Ctrl+V and Delete work on it", "sprite.marquee"),
     (Tool::EllipseMarquee, "Elliptical marquee", "Drag a round selection (Shift and Alt as with the marquee)", "sprite.ellipse_marquee"),
     (Tool::Lasso, "Lasso", "Draw around what to select (Shift and Alt as with the marquee)", "sprite.lasso"),
+    (Tool::PolyLasso, "Polygonal lasso", "Click the corners of what to select; click the first one again (or double-click, or Enter) to close it", "sprite.poly_lasso"),
     (Tool::Wand, "Magic wand", "Click a color to select the area of it (every pixel of it with Contiguous off). Shift and Alt as with the marquee", "sprite.wand"),
     (Tool::Pencil, "Pencil", "Draws. Right button: the background color. Shift+click: a line from the last point. Ink Shading moves pixels along the palette", "sprite.pencil"),
     (Tool::Spray, "Spray", "Sprinkles pixels around the mouse while held; the size sets how wide", "sprite.spray"),
@@ -659,11 +706,16 @@ const TOOLS: &[(Tool, &str, &str, &str)] = &[
     (Tool::Rect, "Rectangle", "Drag a box. Shift: a square. Its key again: filled", "sprite.rect"),
     (Tool::Ellipse, "Ellipse", "Drag a round shape. Shift: a circle. Its key again: filled", "sprite.ellipse"),
     (Tool::Contour, "Contour", "Draw around a shape: it's filled in", "sprite.contour"),
+    (Tool::Curve, "Curve", "Drag a line, then drag again to bend it", "sprite.curve"),
+    (Tool::Polygon, "Polygon", "Click the corners; click the first one again (or double-click, or Enter) to fill it", "sprite.polygon"),
+    (Tool::Blur, "Blur", "Softens the pixels under the brush. Its key again: jumble", "sprite.blur"),
+    (Tool::Jumble, "Jumble", "Shuffles the pixels under the brush a little (rough, noisy edges)", "sprite.jumble"),
+    (Tool::Text, "Text", "Click where the text goes, type it, and put it down in the foreground color", "sprite.text"),
 ];
 
 /// The tool bar's buttons, as in Aseprite: tools that share a button (right click it for the others).
 const GROUPS: &[&[Tool]] = &[
-    &[Tool::Marquee, Tool::EllipseMarquee, Tool::Lasso, Tool::Wand],
+    &[Tool::Marquee, Tool::EllipseMarquee, Tool::Lasso, Tool::PolyLasso, Tool::Wand],
     &[Tool::Pencil, Tool::Spray],
     &[Tool::Eraser],
     &[Tool::Picker],
@@ -671,17 +723,47 @@ const GROUPS: &[&[Tool]] = &[
     &[Tool::Hand],
     &[Tool::Move],
     &[Tool::Fill, Tool::Gradient],
-    &[Tool::Line],
+    &[Tool::Line, Tool::Curve],
     &[Tool::Rect],
     &[Tool::Ellipse],
-    &[Tool::Contour],
+    &[Tool::Contour, Tool::Polygon],
+    &[Tool::Blur, Tool::Jumble],
+    &[Tool::Text],
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ink {
+    /// The color as it is (a see-through color mixes in, a clear one erases).
     Simple,
+    /// The color laid over what's there.
+    Alpha,
+    /// The color and its alpha replace what's there.
+    Copy,
+    /// Only where there are pixels already, keeping their alpha.
+    Lock,
     /// Pixels move one color along the palette (left button on, right button back).
     Shading,
+}
+
+impl Ink {
+    const ALL: [(Ink, &'static str, &'static str); 5] = [
+        (Ink::Simple, "Simple", "The color as it is: a see-through color mixes in, a fully clear one erases"),
+        (Ink::Alpha, "Alpha compositing", "The color laid over what's there"),
+        (Ink::Copy, "Copy alpha+color", "The color, alpha and all, replaces what's there"),
+        (Ink::Lock, "Lock alpha", "Paints only over pixels already there, keeping their alpha"),
+        (Ink::Shading, "Shading", "Moves pixels one color along the palette: left button on, right button back. Lay a ramp of colors next to each other in the palette"),
+    ];
+}
+
+/// `c` over `o` (straight alpha).
+fn over(o: [u8; 4], c: [u8; 4]) -> [u8; 4] {
+    let (ca, oa) = (c[3] as f32 / 255.0, o[3] as f32 / 255.0);
+    let a = ca + oa * (1.0 - ca);
+    if a <= 0.0 {
+        return [0; 4];
+    }
+    let ch = |k: usize| ((c[k] as f32 * ca + o[k] as f32 * oa * (1.0 - ca)) / a).round().clamp(0.0, 255.0) as u8;
+    [ch(0), ch(1), ch(2), (a * 255.0).round() as u8]
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -720,7 +802,12 @@ struct Kit {
     sel_mode: SelMode,
     timeline: bool,
     /// The tool each tool bar button shows (the one of its tools used last).
-    shown: [Tool; 12],
+    shown: [Tool; 14],
+    /// Round brushes (off: square), like Aseprite's brush type.
+    round: bool,
+    /// The Text tool's words and size.
+    text: String,
+    text_size: f32,
     /// The tool to go back to after a drag with Ctrl held (Move for a moment).
     back: Option<Tool>,
 }
@@ -752,7 +839,10 @@ impl Default for Kit {
             ink: Ink::Simple,
             sel_mode: SelMode::Replace,
             timeline: true,
-            shown: [Tool::Marquee, Tool::Pencil, Tool::Eraser, Tool::Picker, Tool::Zoom, Tool::Hand, Tool::Move, Tool::Fill, Tool::Line, Tool::Rect, Tool::Ellipse, Tool::Contour],
+            shown: [Tool::Marquee, Tool::Pencil, Tool::Eraser, Tool::Picker, Tool::Zoom, Tool::Hand, Tool::Move, Tool::Fill, Tool::Line, Tool::Rect, Tool::Ellipse, Tool::Contour, Tool::Blur, Tool::Text],
+            round: true,
+            text: "Text".into(),
+            text_size: 12.0,
             back: None,
         }
     }
@@ -804,12 +894,20 @@ struct Ed {
     last_sel: Option<(Option<(i32, i32, i32, i32)>, Option<Vec<bool>>)>,
     /// The pixel under the mouse.
     hover: Option<(i32, i32)>,
+    /// Polygon and polygonal lasso: the corners clicked so far.
+    poly: Vec<(i32, i32)>,
+    /// Curve: the line drawn (its ends, and the layer before it), waiting to be bent.
+    curve: Option<((i32, i32), (i32, i32), Vec<u8>)>,
+    /// Text: where it goes (and where that is on screen, for the box to type in).
+    text_at: Option<((i32, i32), Pos2)>,
     playing: Option<f64>,
     renaming: Option<(usize, String)>,
     tag_edit: Option<(usize, String)>,
     resize: Option<(u32, u32, bool)>,
     /// Adjust colors: hue (degrees), saturation and brightness (-1 to 1), and the cel before.
-    adjust: Option<([f32; 3], Vec<u8>)>,
+    /// Adjust colors: hue, saturation, brightness, the cel as it was, and which cel (frame,
+    /// layer) it's for.
+    adjust: Option<([f32; 3], Vec<u8>, usize, usize)>,
     version: u64,
 }
 
@@ -838,6 +936,9 @@ impl Ed {
             mask: None,
             last_sel: None,
             hover: None,
+            poly: Vec::new(),
+            curve: None,
+            text_at: None,
             playing: None,
             renaming: None,
             tag_edit: None,
@@ -935,17 +1036,34 @@ impl Ed {
     fn undo(&mut self) {
         if let Some(d) = self.undo.pop() {
             self.redo.push(std::mem::replace(&mut self.doc, d));
-            self.fix_indexes();
-            self.touched();
+            self.after_history();
         }
     }
 
     fn redo(&mut self) {
         if let Some(d) = self.redo.pop() {
             self.undo.push(std::mem::replace(&mut self.doc, d));
-            self.fix_indexes();
-            self.touched();
+            self.after_history();
         }
+    }
+
+    /// After undo or redo: the doc may be another size, so a selection made for the other
+    /// size goes, and half-done tools (a curve to bend, colors being adjusted) end.
+    fn after_history(&mut self) {
+        self.fix_indexes();
+        let (w, h) = (self.doc.w as i32, self.doc.h as i32);
+        let fits = |s: &Option<(i32, i32, i32, i32)>, m: &Option<Vec<bool>>| s.is_none_or(|(x, y, sw, sh)| x >= 0 && y >= 0 && x + sw <= w && y + sh <= h) && m.as_ref().is_none_or(|m| m.len() == (w * h) as usize);
+        if !fits(&self.sel, &self.mask) {
+            self.sel = None;
+            self.mask = None;
+        }
+        if self.last_sel.as_ref().is_some_and(|(s, m)| !fits(s, m)) {
+            self.last_sel = None;
+        }
+        self.curve = None;
+        self.adjust = None;
+        self.poly.clear();
+        self.touched();
     }
 
     fn put(&mut self, x: i32, y: i32, c: [u8; 4]) {
@@ -955,6 +1073,79 @@ impl Ed {
         }
         let i = ((y * w + x) * 4) as usize;
         self.cel()[i..i + 4].copy_from_slice(&c);
+    }
+
+    /// A pixel painted with the ink (the eraser always clears).
+    fn ink_put(&mut self, kit: &Kit, x: i32, y: i32, c: [u8; 4]) {
+        let (w, h) = (self.doc.w as i32, self.doc.h as i32);
+        if kit.tool == Tool::Eraser || x < 0 || y < 0 || x >= w || y >= h {
+            return self.put(x, y, c);
+        }
+        let i = ((y * w + x) * 4) as usize;
+        let o: [u8; 4] = self.doc.cels[self.frame][self.layer][i..i + 4].try_into().unwrap_or([0; 4]);
+        let out = match kit.ink {
+            Ink::Copy => c,
+            Ink::Simple | Ink::Shading => {
+                if c[3] == 255 || c[3] == 0 {
+                    c
+                } else {
+                    over(o, c)
+                }
+            }
+            Ink::Alpha => over(o, c),
+            Ink::Lock => {
+                if o[3] == 0 {
+                    return;
+                }
+                let m = over([o[0], o[1], o[2], 255], c);
+                [m[0], m[1], m[2], o[3]]
+            }
+        };
+        self.put(x, y, out);
+    }
+
+    /// Blur (or jumble) the pixels under the brush.
+    fn soften(&mut self, kit: &mut Kit, x: i32, y: i32, jumble: bool) {
+        let (w, h) = (self.doc.w as i32, self.doc.h as i32);
+        let s = kit.size.max(2);
+        let o = s / 2;
+        let r = s as f32 / 2.0;
+        let src = self.doc.cels[self.frame][self.layer].clone();
+        let at = |x: i32, y: i32| -> Option<[u8; 4]> { (x >= 0 && y >= 0 && x < w && y < h).then(|| src[((y * w + x) * 4) as usize..((y * w + x) * 4) as usize + 4].try_into().unwrap_or([0; 4])) };
+        for dy in 0..s {
+            for dx in 0..s {
+                let (u, v) = (dx as f32 + 0.5 - r, dy as f32 + 0.5 - r);
+                if kit.round && s >= 3 && u * u + v * v > r * r + 0.1 {
+                    continue;
+                }
+                let (px, py) = (x + dx - o, y + dy - o);
+                let Some(me) = at(px, py) else { continue };
+                if jumble {
+                    let (a, b) = (rand01(&mut kit.seed), rand01(&mut kit.seed));
+                    let (qx, qy) = (px + (a * 3.0) as i32 - 1, py + (b * 3.0) as i32 - 1);
+                    if let Some(them) = at(qx, qy).filter(|_| self.in_sel(qx, qy)) {
+                        self.put(px, py, them);
+                        self.put(qx, qy, me);
+                    }
+                } else {
+                    // The 3×3 around it, colors weighted by how solid they are.
+                    let (mut sum, mut a, mut n) = ([0.0f32; 3], 0.0f32, 0.0f32);
+                    for (ex, ey) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                        if let Some(p) = at(px + ex, py + ey) {
+                            let pa = p[3] as f32;
+                            for k in 0..3 {
+                                sum[k] += p[k] as f32 * pa;
+                            }
+                            a += pa;
+                            n += 1.0;
+                        }
+                    }
+                    if a > 0.0 {
+                        self.put(px, py, [(sum[0] / a).round() as u8, (sum[1] / a).round() as u8, (sum[2] / a).round() as u8, (a / n).round() as u8]);
+                    }
+                }
+            }
+        }
     }
 
     /// A brush dab, mirrored as asked.
@@ -975,13 +1166,13 @@ impl Ed {
         for (sx, sy) in spots {
             for dy in 0..s {
                 for dx in 0..s {
-                    if s >= 3 {
+                    if s >= 3 && kit.round {
                         let (u, v) = (dx as f32 + 0.5 - r, dy as f32 + 0.5 - r);
                         if u * u + v * v > r * r + 0.1 {
                             continue;
                         }
                     }
-                    self.put(sx + dx - o, sy + dy - o, c);
+                    self.ink_put(kit, sx + dx - o, sy + dy - o, c);
                 }
             }
         }
@@ -1198,7 +1389,13 @@ pub fn load_text(st: &EditorState, res: &str) -> Result<String, String> {
                 }
                 let s = settings.clone().unwrap_or_default();
                 let mut d = Doc::from_picture(&img, s.hframes, s.vframes, s.count());
-                d.fps = if s.fps > 0.0 { s.fps } else { 8.0 };
+                d.fps = if s.fps > 0.0 {
+                    s.fps
+                } else if s.anim_fps > 0.0 {
+                    s.anim_fps
+                } else {
+                    8.0
+                };
                 d.tags = tags_of(&s.animations, d.frames());
                 d
             }
@@ -1282,6 +1479,8 @@ pub fn save_picture(st: &mut EditorState, res: &str) -> Result<(), String> {
     s.frames = if across * down == doc.frames() as u32 { 0 } else { doc.frames() as u32 };
     // Frames play by themselves only when there are no tags (animations played with ANIMATE).
     s.fps = if doc.frames() > 1 && doc.tags.is_empty() { doc.fps } else { 0.0 };
+    // (The speed is kept with tags too, so the editor opens at it.)
+    s.anim_fps = if doc.frames() > 1 && !doc.tags.is_empty() { doc.fps } else { 0.0 };
     s.animations = doc.animations();
     // A single picture with nothing to say needs no settings file.
     if had || doc.frames() > 1 || !doc.tags.is_empty() {
@@ -1314,14 +1513,18 @@ pub fn new_png(w: u32, h: u32) -> Vec<u8> {
 // ------------------------------------------------------------------------------------ the tab
 
 pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
-    let Some(text) = st.scripts.get(res).map(|s| s.text.clone()) else { return };
+    if !st.scripts.contains_key(res) {
+        return;
+    }
     KIT.with(|kit| {
         EDS.with(|eds| {
             let mut kit = kit.borrow_mut();
             let mut eds = eds.borrow_mut();
-            // Opened, or changed from outside (reloaded from disk): read it again.
-            let fresh = eds.get(res).is_none_or(|e| e.synced != text);
+            // Opened, or changed from outside (reloaded from disk): read it again. (Compared in
+            // place: the text is the whole picture, too big to copy every frame.)
+            let fresh = st.scripts.get(res).is_some_and(|s| eds.get(res).is_none_or(|e| e.synced != s.text));
             if fresh {
+                let text = st.scripts.get(res).map(|s| s.text.clone()).unwrap_or_default();
                 match Doc::parse(&text) {
                     Ok(d) => {
                         let keep = eds.remove(res);
@@ -1486,7 +1689,7 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
             }
             if ui.button("Adjust colors…").tip("Hue, saturation and brightness of the selection (or this layer) in this frame").clicked() {
                 ed.checkpoint();
-                ed.adjust = Some(([0.0; 3], ed.doc.cels[ed.frame][ed.layer].clone()));
+                ed.adjust = Some(([0.0; 3], ed.doc.cels[ed.frame][ed.layer].clone(), ed.frame, ed.layer));
                 ui.close();
             }
         });
@@ -1590,6 +1793,7 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
             ed.checkpoint();
             ed.doc.resize(w, h, c);
             ed.sel = None;
+            ed.mask = None;
             ed.fitted = false;
             ed.touched();
             close = true;
@@ -1598,7 +1802,16 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
             ed.resize = None;
         }
     }
-    if let Some((v, base)) = &mut ed.adjust {
+    // Another frame or layer picked while adjusting: that adjustment is let go.
+    if let Some((_, base, f, l)) = ed.adjust.clone().filter(|a| (a.2, a.3) != (ed.frame, ed.layer)) {
+        if let Some(c) = ed.doc.cels.get_mut(f).and_then(|r| r.get_mut(l)) {
+            *c = base;
+        }
+        ed.undo.pop();
+        ed.adjust = None;
+        ed.version += 1;
+    }
+    if let Some((v, base, _, _)) = &mut ed.adjust {
         let before = *v;
         let (mut ok, mut cancel) = (false, false);
         ui.horizontal(|ui| {
@@ -1614,11 +1827,13 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
             ed.doc.cels[ed.frame][ed.layer] = base.clone();
             let (sx, sy, sw, sh) = ed.sel_or_all();
             let w = ed.doc.w as i32;
+            // (Only the selected pixels of a shaped selection.)
+            let inside = ed.mask.as_ref().map(|_| ed.sel_mask());
             let cel = &mut ed.doc.cels[ed.frame][ed.layer];
             for y in sy.max(0)..(sy + sh).min(ed.doc.h as i32) {
                 for x in sx.max(0)..(sx + sw).min(w) {
                     let i = ((y * w + x) * 4) as usize;
-                    if cel[i + 3] > 0 {
+                    if cel[i + 3] > 0 && inside.as_ref().is_none_or(|m| m[(y * w + x) as usize]) {
                         let c = adjust_color([cel[i], cel[i + 1], cel[i + 2], cel[i + 3]], hue, sat, light);
                         cel[i..i + 4].copy_from_slice(&c);
                     }
@@ -1660,6 +1875,40 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
     }
     status_bar(&mut child(status), kit, ed);
     let hovered = canvas_ui(ui, canvas, kit, ed, typing);
+    // The Text tool's box, where it was clicked.
+    if let Some((at, screen)) = ed.text_at {
+        let mut put = false;
+        let mut keep = true;
+        egui::Area::new(egui::Id::new("pixel text box")).fixed_pos(screen + Vec2::new(8.0, 8.0)).order(egui::Order::Foreground).show(&ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                let r = ui.add(egui::TextEdit::singleline(&mut kit.text).desired_width(160.0));
+                // Typed into straight away (once: a click on Size still works).
+                if ui.memory(|m| m.focused().is_none()) {
+                    r.request_focus();
+                }
+                if (r.lost_focus() || r.has_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    put = true;
+                }
+                ui.horizontal(|ui| {
+                    ui.label("Size");
+                    ui.add(egui::DragValue::new(&mut kit.text_size).range(4.0..=128.0));
+                    if ui.button("Put").clicked() {
+                        put = true;
+                    }
+                    if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        keep = false;
+                    }
+                });
+            });
+        });
+        if put && !kit.text.trim().is_empty() {
+            put_text(kit, ed, &st.vfs, at);
+            keep = false;
+        }
+        if !keep || kit.tool != Tool::Text {
+            ed.text_at = None;
+        }
+    }
     ui.allocate_rect(full, Sense::hover());
     // Its keys (Aseprite's), while the mouse is over this sprite: they win over the editor's.
     let here = hovered || ui.rect_contains_pointer(full);
@@ -1722,7 +1971,23 @@ fn command(id: &str, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &mut Ed
         if matches!(t.0, Tool::Rect | Tool::Ellipse) && kit.tool == t.0 {
             kit.filled = !kit.filled;
         }
-        pick(kit, t.0);
+        // Blur's key again: jumble (and back), as in Aseprite.
+        let t = match (t.0, kit.tool) {
+            (Tool::Blur, Tool::Blur) => Tool::Jumble,
+            (Tool::Blur, Tool::Jumble) => Tool::Blur,
+            (t, _) => t,
+        };
+        ed.curve = None;
+        pick(kit, t);
+        return;
+    }
+    // Enter closes a polygon being clicked; Esc lets it go.
+    if !ed.poly.is_empty() && matches!(id, "sprite.play" | "sprite.deselect") {
+        if id == "sprite.play" {
+            finish_poly(kit, ed, kit.sel_mode);
+        } else {
+            ed.poly.clear();
+        }
         return;
     }
     let frames = ed.doc.frames();
@@ -1730,8 +1995,8 @@ fn command(id: &str, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &mut Ed
     let new_frame = |ed: &mut Ed, empty: bool| {
         ed.checkpoint();
         let row: Vec<Vec<u8>> = if empty { ed.doc.layers.iter().map(|_| ed.doc.blank()).collect() } else { ed.doc.cels[ed.frame].clone() };
-        ed.doc.cels.insert(ed.frame + 1, row);
-        shift_tags(&mut ed.doc.tags, ed.frame + 1, 1);
+        let like = (!empty).then_some(ed.frame);
+        ed.doc.insert_frame(ed.frame + 1, row, like);
         ed.frame += 1;
         ed.range_end = ed.frame;
         ed.touched();
@@ -1853,7 +2118,8 @@ fn command(id: &str, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &mut Ed
         "sprite.deselect" => ed.deselect(),
         "sprite.reselect" => {
             if let Some((s, m)) = ed.last_sel.clone() {
-                if m.as_ref().is_none_or(|m| m.len() == (ed.doc.w * ed.doc.h) as usize) {
+                let (w, h) = (ed.doc.w as i32, ed.doc.h as i32);
+                if m.as_ref().is_none_or(|m| m.len() == (w * h) as usize) && s.is_none_or(|(x, y, sw, sh)| x >= 0 && y >= 0 && x + sw <= w && y + sh <= h) {
                     ed.sel = s;
                     ed.mask = m;
                 }
@@ -1891,8 +2157,7 @@ fn command(id: &str, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &mut Ed
         "sprite.new_empty_frame" => new_frame(ed, true),
         "sprite.remove_frame" if frames > 1 => {
             ed.checkpoint();
-            ed.doc.cels.remove(ed.frame);
-            shift_tags(&mut ed.doc.tags, ed.frame + 1, -1);
+            ed.doc.remove_frame(ed.frame);
             ed.fix_indexes();
             ed.range_end = ed.frame;
             ed.touched();
@@ -1942,18 +2207,31 @@ fn context_bar(ui: &mut egui::Ui, kit: &mut Kit) {
         ui.label(RichText::new(kit.tool.name()).strong());
         ui.separator();
         let t = kit.tool;
-        if matches!(t, Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse | Tool::Spray) {
+        if matches!(t, Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse | Tool::Spray | Tool::Curve | Tool::Blur | Tool::Jumble) {
+            ui.selectable_value(&mut kit.round, true, "●").on_hover_text("Round brush");
+            ui.selectable_value(&mut kit.round, false, "■").on_hover_text("Square brush");
             ui.label("Size");
             ui.add(egui::DragValue::new(&mut kit.size).range(1..=64)).tip(format!("Brush size ({} and {})", crate::shortcuts::label("sprite.brush_smaller"), crate::shortcuts::label("sprite.brush_bigger")));
         }
+        if matches!(t, Tool::Pencil | Tool::Line | Tool::Rect | Tool::Ellipse | Tool::Spray | Tool::Curve | Tool::Contour | Tool::Polygon | Tool::Text) {
+            ui.label("Ink");
+            let name = Ink::ALL.iter().find(|i| i.0 == kit.ink).map(|i| i.1).unwrap_or("Simple");
+            egui::ComboBox::from_id_salt("pixel ink").selected_text(name).show_ui(ui, |ui| {
+                for (ink, name, tip) in Ink::ALL {
+                    if ink != Ink::Shading || t == Tool::Pencil {
+                        ui.selectable_value(&mut kit.ink, ink, name).on_hover_text(tip);
+                    }
+                }
+            });
+        }
         match t {
             Tool::Pencil => {
-                ui.label("Ink");
-                egui::ComboBox::from_id_salt("pixel ink").selected_text(if kit.ink == Ink::Simple { "Simple" } else { "Shading" }).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut kit.ink, Ink::Simple, "Simple");
-                    ui.selectable_value(&mut kit.ink, Ink::Shading, "Shading").on_hover_text("Moves pixels one color along the palette: left button on, right button back. Lay a ramp of colors next to each other in the palette");
-                });
                 ui.checkbox(&mut kit.perfect, "Pixel-perfect").tip("Smooths 1-pixel lines by leaving out L-shaped corners");
+            }
+            Tool::Text => {
+                ui.add(egui::TextEdit::singleline(&mut kit.text).desired_width(120.0)).on_hover_text("The words to put down (click the canvas where they go)");
+                ui.label("Size");
+                ui.add(egui::DragValue::new(&mut kit.text_size).range(4.0..=128.0));
             }
             Tool::Rect | Tool::Ellipse => {
                 ui.checkbox(&mut kit.filled, "Filled").tip(format!("Or press {} again", crate::shortcuts::label(if t == Tool::Rect { "sprite.rect" } else { "sprite.ellipse" })));
@@ -2187,6 +2465,34 @@ fn tool_icon(p: &egui::Painter, r: Rect, t: Tool, c: Color32, filled: bool) {
                 p.circle_stroke(at(8.0, 8.0), rad, s);
             }
         }
+        Tool::PolyLasso => dashed(p, &[at(2.0, 4.0), at(10.0, 2.0), at(14.0, 9.0), at(7.0, 14.0), at(3.0, 10.0), at(2.0, 4.0)]),
+        Tool::Curve => {
+            let pts: Vec<Pos2> = (0..=16).map(|k| {
+                let t = k as f32 / 16.0;
+                let u = 1.0 - t;
+                at(u * u * 2.0 + 2.0 * u * t * 3.0 + t * t * 14.0, u * u * 14.0 + 2.0 * u * t * 1.0 + t * t * 4.0)
+            }).collect();
+            p.add(egui::Shape::line(pts, Stroke::new(2.0, c)));
+        }
+        Tool::Polygon => {
+            p.add(egui::Shape::closed_line(vec![at(3.0, 3.0), at(13.0, 5.0), at(11.0, 14.0), at(2.0, 11.0)], s));
+            for q in [at(3.0, 3.0), at(13.0, 5.0), at(11.0, 14.0), at(2.0, 11.0)] {
+                p.rect_filled(Rect::from_center_size(q, Vec2::splat(r.width() / 16.0 * 2.5)), 0.0, c);
+            }
+        }
+        Tool::Blur => {
+            p.circle_filled(at(8.0, 10.0), r.width() / 16.0 * 4.5, c);
+            p.add(egui::Shape::convex_polygon(vec![at(8.0, 1.0), at(12.0, 8.0), at(4.0, 8.0)], c, Stroke::NONE));
+        }
+        Tool::Jumble => {
+            for (x, y) in [(2.0, 2.0), (9.0, 3.0), (5.0, 7.0), (12.0, 9.0), (3.0, 12.0), (9.0, 12.0)] {
+                p.rect_filled(Rect::from_min_size(at(x, y), Vec2::splat(r.width() / 16.0 * 3.0)), 0.0, c);
+            }
+        }
+        Tool::Text => {
+            p.line_segment([at(2.5, 3.0), at(13.5, 3.0)], Stroke::new(2.5, c));
+            p.line_segment([at(8.0, 3.0), at(8.0, 14.0)], Stroke::new(2.5, c));
+        }
         Tool::Contour => {
             let pts = vec![at(3.0, 4.0), at(9.0, 2.0), at(14.0, 6.0), at(11.0, 10.0), at(13.0, 14.0), at(5.0, 13.0), at(2.0, 9.0)];
             p.add(egui::Shape::closed_line(pts, s));
@@ -2298,6 +2604,22 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
             if kit.tool == Tool::Zoom {
                 let out = alt || which == egui::PointerButton::Secondary;
                 zoom_step(ed, rect.center(), Some(p), if out { -1 } else { 1 });
+            } else if matches!(kit.tool, Tool::Polygon | Tool::PolyLasso) && !ctrl {
+                // A corner; the first one again, or a double-click, closes it.
+                let close = ed.poly.len() >= 3 && (ed.poly[0] == at || resp.double_clicked());
+                if close {
+                    let mode = match (shift, alt) {
+                        (true, true) => SelMode::Intersect,
+                        (true, false) => SelMode::Add,
+                        (false, true) => SelMode::Subtract,
+                        _ => kit.sel_mode,
+                    };
+                    finish_poly(kit, ed, mode);
+                } else if ed.poly.last() != Some(&at) {
+                    ed.poly.push(at);
+                }
+            } else if kit.tool == Tool::Text && !ctrl {
+                ed.text_at = Some((at, p));
             } else if ctrl && ed.drag.is_none() {
                 // Ctrl held: the Move tool for this drag (as in Aseprite).
                 kit.back = Some(kit.tool);
@@ -2409,6 +2731,20 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
         }
     }
     p.rect_stroke(img_rect, 0.0, Stroke::new(1.0, theme::gray()), egui::StrokeKind::Outside);
+    // A polygon being clicked: its corners so far, and on to the mouse.
+    if !ed.poly.is_empty() {
+        let c = |q: (i32, i32)| origin + (Vec2::new(q.0 as f32, q.1 as f32) + Vec2::splat(0.5)) * ed.zoom;
+        let mut pts: Vec<Pos2> = ed.poly.iter().map(|q| c(*q)).collect();
+        if let Some(m) = pointer.filter(|_| resp.hovered()) {
+            pts.push(m);
+        }
+        p.add(egui::Shape::line(pts.clone(), Stroke::new(3.0, Color32::BLACK)));
+        p.add(egui::Shape::line(pts, Stroke::new(1.0, Color32::WHITE)));
+        p.circle_stroke(c(ed.poly[0]), 4.0, Stroke::new(1.5, Color32::WHITE));
+        if kit.tool != Tool::Polygon && kit.tool != Tool::PolyLasso {
+            ed.poly.clear();
+        }
+    }
     if let Some((sx, sy, sw, sh)) = ed.sel {
         let r = Rect::from_min_size(origin + Vec2::new(sx as f32, sy as f32) * ed.zoom, Vec2::new(sw as f32, sh as f32) * ed.zoom);
         // A shaped selection: its edge, pixel by pixel (a box around it when that's too many).
@@ -2449,7 +2785,7 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
     if let Some(m) = resp.hover_pos() {
         let (x, y) = to_px(m);
         let s = match kit.tool {
-            Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse => kit.size.max(1),
+            Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse | Tool::Curve | Tool::Blur | Tool::Jumble => kit.size.max(1),
             Tool::Spray => kit.size.max(1) * 4 + 3,
             _ => 1,
         };
@@ -2489,6 +2825,10 @@ fn start_drag(kit: &mut Kit, ed: &mut Ed, at: (i32, i32), button: egui::PointerB
     let start = if shift && kit.tool == Tool::Pencil { ed.last_point.unwrap_or(at) } else { at };
     let before = if kit.tool.selects() { ed.sel_mask() } else { Vec::new() };
     ed.drag = Some(Drag { button, start, last: start, base, points: vec![start], sel: ed.sel, mask: ed.mask.clone(), mode, before });
+    if kit.tool == Tool::Curve && ed.curve.is_some() {
+        // Bending: one undo step with the line it bends.
+        ed.undo.pop();
+    }
     match kit.tool {
         Tool::Fill => {
             let c = if button == egui::PointerButton::Secondary { kit.color2 } else { kit.color };
@@ -2613,7 +2953,7 @@ fn continue_drag(kit: &mut Kit, ed: &mut Ed, at: (i32, i32), shift: bool) {
             let w = ed.doc.w as i32;
             for (i, on) in shape.iter().enumerate() {
                 if *on {
-                    ed.put(i as i32 % w, i as i32 / w, color);
+                    ed.ink_put(kit, i as i32 % w, i as i32 / w, color);
                 }
             }
             ed.touched();
@@ -2648,20 +2988,42 @@ fn continue_drag(kit: &mut Kit, ed: &mut Ed, at: (i32, i32), shift: bool) {
             ed.last_point = Some(at);
             ed.touched();
         }
-        Tool::Line | Tool::Rect | Tool::Ellipse => {
+        Tool::Curve if ed.curve.is_some() => {
+            // Bending the line drawn: a curve from its start to its end through the mouse.
+            let Some((a, b, base)) = ed.curve.clone() else { return };
+            if let Some(d) = &mut ed.drag {
+                d.last = at;
+            }
+            ed.doc.cels[ed.frame][ed.layer] = base;
+            for (x, y) in curve_points(a, at, b) {
+                ed.dab(kit, x, y, color);
+            }
+            ed.touched();
+        }
+        Tool::Blur | Tool::Jumble => {
+            let pts = if d.points.len() > 1 { line(last, at) } else { vec![at] };
+            d.last = at;
+            d.points.push(at);
+            let jumble = kit.tool == Tool::Jumble;
+            for (x, y) in pts {
+                ed.soften(kit, x, y, jumble);
+            }
+            ed.touched();
+        }
+        Tool::Line | Tool::Rect | Tool::Ellipse | Tool::Curve => {
             let end = if shift { constrain(start, at, kit.tool) } else { at };
             let base = d.base.clone();
             d.last = end;
             ed.doc.cels[ed.frame][ed.layer] = base;
             let pts = match kit.tool {
-                Tool::Line => line(start, end),
+                Tool::Line | Tool::Curve => line(start, end),
                 Tool::Rect => rect_points(start, end, kit.filled),
                 _ => ellipse_points(start, end, kit.filled),
             };
             if kit.filled && kit.tool != Tool::Line {
                 // A filled shape is the shape itself, not dabs of the brush.
                 for (x, y) in pts {
-                    ed.put(x, y, color);
+                    ed.ink_put(kit, x, y, color);
                 }
             } else {
                 for (x, y) in pts {
@@ -2741,11 +3103,79 @@ fn continue_drag(kit: &mut Kit, ed: &mut Ed, at: (i32, i32), shift: bool) {
             }
             ed.touched();
         }
-        Tool::Fill | Tool::Picker | Tool::Hand | Tool::Zoom | Tool::Wand => {}
+        Tool::Fill | Tool::Picker | Tool::Hand | Tool::Zoom | Tool::Wand | Tool::PolyLasso | Tool::Polygon | Tool::Text => {}
     }
 }
 
 /// A number from 0 to 1 (xorshift).
+/// A curve from a to b pulled toward c (it passes through c halfway).
+fn curve_points(a: (i32, i32), c: (i32, i32), b: (i32, i32)) -> Vec<(i32, i32)> {
+    // The control point that makes the curve pass through c.
+    let ctrl = (2.0 * c.0 as f32 - (a.0 + b.0) as f32 / 2.0, 2.0 * c.1 as f32 - (a.1 + b.1) as f32 / 2.0);
+    let n = ((a.0 - c.0).abs() + (a.1 - c.1).abs() + (c.0 - b.0).abs() + (c.1 - b.1).abs()).max(2) as usize;
+    let at = |t: f32| {
+        let u = 1.0 - t;
+        let x = u * u * a.0 as f32 + 2.0 * u * t * ctrl.0 + t * t * b.0 as f32;
+        let y = u * u * a.1 as f32 + 2.0 * u * t * ctrl.1 + t * t * b.1 as f32;
+        (x.round() as i32, y.round() as i32)
+    };
+    let mut out: Vec<(i32, i32)> = Vec::new();
+    let mut prev = a;
+    for k in 1..=n {
+        let p = at(k as f32 / n as f32);
+        for q in line(prev, p) {
+            if out.last() != Some(&q) {
+                out.push(q);
+            }
+        }
+        prev = p;
+    }
+    out
+}
+
+/// Polygon and polygonal lasso: the shape clicked, filled (or selected).
+fn finish_poly(kit: &Kit, ed: &mut Ed, mode: SelMode) {
+    let pts = std::mem::take(&mut ed.poly);
+    if pts.len() < 2 {
+        return;
+    }
+    let (w, h) = (ed.doc.w as i32, ed.doc.h as i32);
+    let shape = polygon_mask(&pts, w, h);
+    if kit.tool == Tool::PolyLasso {
+        let before = ed.sel_mask();
+        if mode == SelMode::Replace {
+            ed.deselect();
+        }
+        ed.set_mask(combine(&before, &shape, mode));
+    } else {
+        ed.checkpoint();
+        for (i, on) in shape.iter().enumerate() {
+            if *on {
+                ed.ink_put(kit, i as i32 % w, i as i32 / w, kit.color);
+            }
+        }
+        ed.touched();
+    }
+}
+
+/// The Text tool's words, drawn in the foreground color where it was clicked (crisp: no
+/// half-see-through pixels).
+fn put_text(kit: &Kit, ed: &mut Ed, vfs: &gex_assets::Vfs, at: (i32, i32)) {
+    let mut fonts = gex_assets::text::Fonts::default();
+    let style = gex_assets::text::Style { font: "", size: kit.text_size, scale: 1.0, color: [255; 4], align: 0.0, wrap: 0.0, outline: 0.0, outline_color: [0; 4] };
+    let img = gex_assets::text::rasterize(&mut fonts, vfs, &kit.text, &style, &mut Vec::new());
+    let pad = img.pad.round() as i32;
+    ed.checkpoint();
+    for y in 0..img.h as i32 {
+        for x in 0..img.w as i32 {
+            if img.rgba[((y * img.w as i32 + x) * 4 + 3) as usize] >= 128 {
+                ed.ink_put(kit, at.0 + x - pad, at.1 + y - pad, kit.color);
+            }
+        }
+    }
+    ed.touched();
+}
+
 fn rand01(seed: &mut u64) -> f32 {
     *seed ^= *seed << 13;
     *seed ^= *seed >> 7;
@@ -2761,6 +3191,13 @@ fn bayer(x: i32, y: i32) -> f32 {
 
 fn end_drag(kit: &mut Kit, ed: &mut Ed) {
     let Some(d) = ed.drag.take() else { return };
+    if kit.tool == Tool::Curve {
+        if ed.curve.take().is_none() && d.last != d.start {
+            // The line's down; the next drag bends it.
+            ed.curve = Some((d.start, d.last, d.base.clone()));
+        }
+        return;
+    }
     // Nothing changed (a click with a selection tool, say): no undo step.
     if ed.doc.cels[ed.frame][ed.layer] == d.base && kit.tool != Tool::Fill {
         ed.undo.pop();
@@ -2809,8 +3246,7 @@ fn timeline_ui(ui: &mut egui::Ui, ed: &mut Ed) {
         if ui.button("+ Frame").tip("A new empty frame after this one").clicked() {
             ed.checkpoint();
             let blank: Vec<Vec<u8>> = ed.doc.layers.iter().map(|_| ed.doc.blank()).collect();
-            ed.doc.cels.insert(ed.frame + 1, blank);
-            shift_tags(&mut ed.doc.tags, ed.frame + 1, 1);
+            ed.doc.insert_frame(ed.frame + 1, blank, None);
             ed.frame += 1;
             ed.range_end = ed.frame;
             ed.touched();
@@ -2818,30 +3254,28 @@ fn timeline_ui(ui: &mut egui::Ui, ed: &mut Ed) {
         if ui.button("Copy frame").tip("A copy of this frame after it").clicked() {
             ed.checkpoint();
             let c = ed.doc.cels[ed.frame].clone();
-            ed.doc.cels.insert(ed.frame + 1, c);
-            shift_tags(&mut ed.doc.tags, ed.frame + 1, 1);
+            ed.doc.insert_frame(ed.frame + 1, c, Some(ed.frame));
             ed.frame += 1;
             ed.range_end = ed.frame;
             ed.touched();
         }
         if ui.add_enabled(frames > 1, egui::Button::new("Delete frame")).clicked() {
             ed.checkpoint();
-            ed.doc.cels.remove(ed.frame);
-            shift_tags(&mut ed.doc.tags, ed.frame + 1, -1);
+            ed.doc.remove_frame(ed.frame);
             ed.fix_indexes();
             ed.range_end = ed.frame;
             ed.touched();
         }
         if ui.add_enabled(ed.frame > 0, egui::Button::new("◀")).tip("Moves this frame earlier").clicked() {
             ed.checkpoint();
-            ed.doc.cels.swap(ed.frame, ed.frame - 1);
+            ed.doc.swap_frames(ed.frame, ed.frame - 1);
             ed.frame -= 1;
             ed.range_end = ed.frame;
             ed.touched();
         }
         if ui.add_enabled(ed.frame + 1 < frames, egui::Button::new("▶")).tip("Moves this frame later").clicked() {
             ed.checkpoint();
-            ed.doc.cels.swap(ed.frame, ed.frame + 1);
+            ed.doc.swap_frames(ed.frame, ed.frame + 1);
             ed.frame += 1;
             ed.range_end = ed.frame;
             ed.touched();
@@ -2932,7 +3366,9 @@ fn timeline_ui(ui: &mut egui::Ui, ed: &mut Ed) {
             ed.touched();
         }
     });
-    // Tags, frame numbers, then a row of cels for each layer (the top layer first).
+    // Tags, frame numbers, then a row of cels for each layer (the top layer first). (Counted
+    // again: the buttons above may have added or deleted a frame.)
+    let frames = ed.doc.frames();
     egui::ScrollArea::both().id_salt("pixel timeline").auto_shrink([false, false]).show(ui, |ui| {
         let cell = 22.0;
         let name_w = 150.0;
@@ -3252,8 +3688,19 @@ mod tests {
         let mut t = vec![Tag { name: "a".into(), from: 2, to: 4 }];
         shift_tags(&mut t, 1, 1);
         assert_eq!((t[0].from, t[0].to), (3, 5));
-        shift_tags(&mut t, 4, -1);
-        assert_eq!((t[0].from, t[0].to), (3, 4));
+        let mut d = Doc::new(2, 2);
+        d.tags = t;
+        for _ in 0..6 {
+            d.cels.push(d.cels[0].clone());
+        }
+        // Frame 3 (in the tag) goes: the tag closes up.
+        d.remove_frame(3);
+        assert_eq!((d.tags[0].from, d.tags[0].to), (3, 4));
+        // The last frame of a tag goes: it ends one sooner; a tag only on a frame goes with it.
+        d.remove_frame(4);
+        assert_eq!((d.tags[0].from, d.tags[0].to), (3, 3));
+        d.remove_frame(3);
+        assert!(d.tags.is_empty());
     }
 
     /// Pictures are opened and saved as themselves: frames as a sheet with its sprite settings

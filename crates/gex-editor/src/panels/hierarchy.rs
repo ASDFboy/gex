@@ -20,7 +20,6 @@ pub fn hierarchy(ui: &mut egui::Ui, st: &mut EditorState) {
         }
     });
     ui.separator();
-    let tree = st.view_tree().clone();
     // A blueprint dragged here from Assets is placed in this one.
     let area = ui.available_rect_before_wrap();
     if !playing {
@@ -28,13 +27,15 @@ pub fn hierarchy(ui: &mut egui::Ui, st: &mut EditorState) {
             st.instance_blueprint(&res);
         }
     }
-    let Some(root) = tree.root else {
+    let Some(root) = st.view_tree().root else {
         ui.label("empty blueprint");
         return;
     };
     let mut action: Option<Action> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        object_row(ui, st, &tree, root, &mut action, playing);
+        // (The tree is read where it is: no copy of it every frame.)
+        let st: &EditorState = st;
+        object_row(ui, st, st.view_tree(), root, &mut action, playing);
     });
     match action {
         Some(Action::Select(id)) => st.select(Some(id)),

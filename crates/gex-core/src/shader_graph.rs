@@ -134,6 +134,7 @@ const UV: Def = Def::Expr("uv");
 const A: In = In::Any;
 const F: In = In::Is(T::F);
 const V2: In = In::Is(T::V2);
+const V3: In = In::Is(T::V3);
 const V4: In = In::Is(T::V4);
 
 macro_rules! op {
@@ -145,7 +146,7 @@ macro_rules! op {
 pub const OUTPUT: &str = "Output";
 
 pub const OPS: &[Op] = &[
-    op!(OUTPUT, "Output", "What the shader gives: each pixel's color", [("color", V4, Def::Expr("base"))], []),
+    op!(OUTPUT, "Output", "What the shader gives: each pixel's color. A 3D material also takes light it gives off itself (emission, not darkened by shade) and which way its surface faces (normal, for the lighting)", [("color", V4, Def::Expr("base")), ("emission", V3, Z), ("normal", V3, Def::Expr("normal3"))], []),
     // What the shader is given.
     op!("Color in", "Input", "The pixel as it would be drawn (a sprite: its picture's pixel with its color and effects; full screen: the finished picture; 3D: the texture times the color)", [], [("color", Some(T::V4), "base"), ("alpha", Some(T::F), "base.a")]),
     op!("UV", "Input", "Where in the picture this pixel is, 0 to 1 (0, 0 the top-left)", [], [("uv", Some(T::V2), "uv"), ("u", Some(T::F), "uv.x"), ("v", Some(T::F), "uv.y")]),
@@ -204,8 +205,33 @@ pub const OPS: &[Op] = &[
     op!("Noise", "Pattern", "Smooth random clouds, 0 to 1 (scale: how many across)", [("uv", V2, UV), ("scale", F, n(8.0))], [("", Some(T::F), "gx_noise($0 * $1)")]),
     op!("Random", "Pattern", "A different random number, 0 to 1, for each place", [("uv", V2, UV)], [("", Some(T::F), "gx_hash($0)")]),
     op!("Circle", "Pattern", "1 inside a circle, 0 outside (soft at the edge)", [("uv", V2, UV), ("center", V2, n(0.5)), ("radius", F, n(0.3)), ("softness", F, n(0.01))], [("", Some(T::F), "(1.0 - smoothstep($2 - $3, $2 + $3, distance($0, $1)))")]),
+    // 3D.
+    op!("Camera", "3D", "Where the camera is, and the direction from this pixel toward it", [], [("position", Some(T::V3), "g.eye.xyz"), ("view", Some(T::V3), "normalize(g.eye.xyz - world3)")]),
+    op!("Fresnel", "3D", "1 where the surface turns away from the camera (its edges), 0 facing it: for rims, glass and shields", [("normal", V3, Def::Expr("normal3")), ("power", F, n(3.0))], [("", Some(T::F), "pow(1.0 - clamp(dot(normalize($0), normalize(g.eye.xyz - world3)), 0.0, 1.0), $1)")]),
+    op!("Noise 3D", "3D", "Smooth random clouds through space, 0 to 1 (scale: how many a metre), so they don't stretch on a surface", [("position", V3, Def::Expr("world3")), ("scale", F, n(2.0))], [("", Some(T::F), "gx_noise3($0 * $1)")]),
+    op!("Triplanar", "3D", "The picture laid on from the three sides, by world position: no UVs needed (rocks, ground, walls)", [("scale", F, n(1.0)), ("sharpness", F, n(4.0))], [("color", Some(T::V4), "gx_triplanar(world3, normal3, $0, $1)")]),
+    op!("Bump", "3D", "A surface direction (for Output's normal) that makes a height (like noise) look raised", [("height", F, Z), ("strength", F, n(1.0))], [("normal", Some(T::V3), "gx_bump(normal3, world3, $0, $1)")]),
     op!("Stripes", "Pattern", "0 and 1 in stripes across (count) and turned (angle in turns)", [("uv", V2, UV), ("count", F, n(8.0)), ("angle", F, Z)], [("", Some(T::F), "step(0.5, fract(dot($0, vec2<f32>(cos($2 * 6.2831853), sin($2 * 6.2831853))) * $1))")]),
 ];
+
+/// In a box's typed-in values: "nothing typed here" (an earlier input's place, kept so a
+/// later one has its index).
+pub const UNSET: f32 = f32::MIN;
+
+impl Node {
+    /// What was typed into input `i` (None: nothing, so it's its default).
+    pub fn typed(&self, i: usize) -> Option<[f32; 4]> {
+        self.values.get(i).copied().filter(|v| v[0] != UNSET)
+    }
+
+    /// Types `v` into input `i`, leaving the inputs before it as they were.
+    pub fn set_typed(&mut self, i: usize, v: [f32; 4]) {
+        while self.values.len() <= i {
+            self.values.push([UNSET; 4]);
+        }
+        self.values[i] = v;
+    }
+}
 
 pub fn op(name: &str) -> Option<&'static Op> {
     OPS.iter().find(|o| o.name == name)
@@ -237,6 +263,38 @@ fn gx_rotate(p: vec2<f32>, c: vec2<f32>, turns: f32) -> vec2<f32> {
 fn gx_polar(p: vec2<f32>, c: vec2<f32>) -> vec2<f32> {
     let d = p - c;
     return vec2<f32>(length(d), atan2(d.y, d.x) / 6.2831853 + 0.5);
+}
+
+fn gx_hash3(p: vec3<f32>) -> f32 {
+    return fract(sin(dot(p, vec3<f32>(127.1, 311.7, 74.7))) * 43758.5453);
+}
+
+fn gx_noise3(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(mix(gx_hash3(i), gx_hash3(i + vec3<f32>(1.0, 0.0, 0.0)), u.x), mix(gx_hash3(i + vec3<f32>(0.0, 1.0, 0.0)), gx_hash3(i + vec3<f32>(1.0, 1.0, 0.0)), u.x), u.y);
+    let b = mix(mix(gx_hash3(i + vec3<f32>(0.0, 0.0, 1.0)), gx_hash3(i + vec3<f32>(1.0, 0.0, 1.0)), u.x), mix(gx_hash3(i + vec3<f32>(0.0, 1.0, 1.0)), gx_hash3(i + vec3<f32>(1.0, 1.0, 1.0)), u.x), u.y);
+    return mix(a, b, u.z);
+}
+
+fn gx_triplanar(p: vec3<f32>, n: vec3<f32>, scale: f32, sharp: f32) -> vec4<f32> {
+    var w = pow(abs(n), vec3<f32>(max(sharp, 1.0)));
+    w = w / max(w.x + w.y + w.z, 0.0001);
+    let q = p * scale;
+    return gx_tex(fract(q.zy)) * w.x + gx_tex(fract(q.xz)) * w.y + gx_tex(fract(q.xy)) * w.z;
+}
+
+// A height's slope across the screen, turned into a surface direction (bump mapping).
+fn gx_bump(n: vec3<f32>, p: vec3<f32>, h: f32, k: f32) -> vec3<f32> {
+    let dpx = dpdx(p);
+    let dpy = dpdy(p);
+    let r1 = cross(dpy, n);
+    let r2 = cross(n, dpx);
+    let det = dot(dpx, r1);
+    let grad = sign(det) * (dpdx(h) * r1 + dpdy(h) * r2);
+    let b = abs(det) * n - k * grad;
+    return select(n, normalize(b), dot(b, b) > 0.0);
 }
 
 fn gx_hue(c: vec4<f32>, turns: f32) -> vec4<f32> {
@@ -318,6 +376,11 @@ impl Graph {
         self.nodes.iter().find(|n| n.id == id)
     }
 
+    /// Does it change over time (so a preview keeps drawing)?
+    pub fn moves(&self) -> bool {
+        self.nodes.iter().any(|n| matches!(n.op.as_str(), "Time" | "Scroll" | "Wave"))
+    }
+
     pub fn next_id(&self) -> u32 {
         self.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1
     }
@@ -358,7 +421,7 @@ impl Graph {
             if let Some(l) = self.link_into(n.id, i) {
                 let from = self.types(l.from, seen).get(l.out).copied().unwrap_or(T::F);
                 t = t.max(from);
-            } else if let Some(v) = n.values.get(i) {
+            } else if let Some(v) = n.typed(i) {
                 // A typed-in value with more than one part different makes it a color.
                 if v[1] != v[0] || v[2] != v[0] || v[3] != v[0] {
                     t = t.max(T::V4);
@@ -374,6 +437,14 @@ impl Graph {
         let mut lines = Vec::new();
         let mut done: Vec<(u32, Vec<(String, T)>)> = Vec::new();
         let color = self.input_expr(out, 0, T::V4, &mut lines, &mut done, &mut Vec::new())?;
+        // A 3D material's light of its own and surface direction (only wired ones are worked out).
+        let extra = if self.kind == Kind::Material {
+            let emission = self.input_expr(out, 1, T::V3, &mut lines, &mut done, &mut Vec::new())?;
+            let normal = self.input_expr(out, 2, T::V3, &mut lines, &mut done, &mut Vec::new())?;
+            Some((emission, normal))
+        } else {
+            None
+        };
         let body = lines.iter().map(|l| format!("    {}\n", l)).collect::<String>();
         let (head, setup, tex) = match self.kind {
             Kind::Sprite => (
@@ -392,7 +463,16 @@ impl Graph {
                 "textureSampleLevel(tex, samp, p, 0.0)",
             ),
         };
-        Ok(format!("// Made from a node shader (.jshader) by GEX.\n{}\nfn gx_tex(p: vec2<f32>) -> vec4<f32> {{\n    return {};\n}}\n\n{} {{\n{}{}    return {};\n}}\n", HELPERS, tex, head, setup, body, color))
+        let top = format!("// Made from a node shader (.jshader) by GEX.\n{}\nfn gx_tex(p: vec2<f32>) -> vec4<f32> {{\n    return {};\n}}\n\n", HELPERS, tex);
+        Ok(match extra {
+            // material_full: the color, the light it gives off and its normal, worked out once
+            // (the renderer lights it with these); material is there for the usual contract.
+            Some((emission, normal)) => format!(
+                "{}struct MaterialOut {{\n    color: vec4<f32>,\n    emission: vec3<f32>,\n    normal: vec3<f32>,\n}}\n\nfn material_full(base: vec4<f32>, uv: vec2<f32>, world: vec3<f32>, normal: vec3<f32>, time: f32) -> MaterialOut {{\n{}{}    return MaterialOut({}, {}, normalize({}));\n}}\n\n{} {{\n    return material_full(base, uv, world, normal, time).color;\n}}\n",
+                top, setup, body, color, emission, normal, head
+            ),
+            None => format!("{}{} {{\n{}{}    return {};\n}}\n", top, head, setup, body, color),
+        })
     }
 
     /// What goes into a box's input, as `want`.
@@ -403,7 +483,7 @@ impl Graph {
             let (e, t) = outs.get(l.out).cloned().ok_or("a wire to an output that isn't there")?;
             return Ok(convert(&e, t, want));
         }
-        let def = n.values.get(i).map(|v| Def::N(*v)).unwrap_or_else(|| o.inputs.get(i).map(|x| x.2).unwrap_or(Z));
+        let def = n.typed(i).map(Def::N).unwrap_or_else(|| o.inputs.get(i).map(|x| x.2).unwrap_or(Z));
         Ok(match def {
             Def::N(v) => literal(v, want),
             Def::Expr(e) => convert(e, expr_type(e), want),
@@ -478,6 +558,10 @@ mod tests {
         assert!(w.contains("let n4_0: vec4<f32> = (n1_0 * n3_0);"), "{}", w);
         assert!(w.contains("mix(n4_0, vec4<f32>(n1_1), n5_0)"), "{}", w);
         assert!(Graph::new(Kind::Post).to_wgsl().unwrap().contains("fn post("));
+        // A value typed into a later input leaves an earlier one (uv here) as it was.
+        let mut t = Node { id: 7, op: "Tiling and offset".into(), ..Default::default() };
+        t.set_typed(1, [2.0; 4]);
+        assert!(t.typed(0).is_none() && t.typed(1) == Some([2.0; 4]));
         // Round trip, and a loop is caught.
         assert_eq!(Graph::parse(&g.to_text()).unwrap(), g);
         g.links.push(Link { from: 6, out: 0, to: 4, input: 1 });
