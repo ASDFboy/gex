@@ -12,6 +12,20 @@ fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
+/// The character before `i` (skipping spaces), for `self.text`-style names.
+fn prev_char(chars: &[(usize, char)], i: usize) -> char {
+    chars[..i].iter().rev().map(|c| c.1).find(|c| *c != ' ' && *c != '\t').unwrap_or('\0')
+}
+
+/// What a built-in is (any case): its inputs and what it does, from GEX Docs or JLB Docs.
+pub fn builtin_doc(word: &str) -> Option<(String, String)> {
+    let upper = word.to_ascii_uppercase();
+    if let Some(c) = gex_script::commands::COMMANDS.iter().find(|c| c.0 == upper) {
+        return Some((format!("{}{}", c.0, c.1), c.2.to_string()));
+    }
+    crate::jlb_docs::builtin(&upper)
+}
+
 pub fn highlight(text: &str, font: FontId) -> LayoutJob {
     let mut job = LayoutJob::default();
     let look = crate::themes::current();
@@ -73,7 +87,11 @@ pub fn highlight(text: &str, font: FontId) -> LayoutJob {
             while i < chars.len() && is_word(at(i)) {
                 i += 1;
             }
-            let w = &text[byte(start)..byte(i)];
+            let w0 = &text[byte(start)..byte(i)];
+            // Built-ins in small letters work in GEX (see gex_script::casing): shown as built-ins.
+            let upper = w0.to_ascii_uppercase();
+            let small_builtin = w0.chars().all(|c| !c.is_ascii_uppercase()) && prev_char(&chars, start) != '.' && gex_script::casing::is_builtin(&upper);
+            let w = if small_builtin { upper.as_str() } else { w0 };
             color = if w.chars().all(|c| !c.is_ascii_lowercase()) && w.chars().any(|c| c.is_ascii_uppercase()) {
                 if jlb::lexer::KEYWORDS.contains(&w) || matches!(w, "AND" | "OR" | "NOT" | "XOR" | "NAND" | "NOR" | "XNOR" | "FUNC" | "RTRN" | "TEXT" | "STRING" | "STR") {
                     k.keyword
@@ -142,17 +160,19 @@ fn completions(text: &str, prefix: &str) -> Vec<(String, &'static str)> {
             out.push((w.to_string(), kind));
         }
     };
-    if prefix.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
-        for (c, _, _) in gex_script::commands::COMMANDS {
-            push(c, "engine");
-        }
-        for b in jlb::lexer::BUILTINS {
-            push(b, "built-in");
-        }
-        for k in jlb::lexer::KEYWORDS {
-            push(k, "keyword");
-        }
-    } else {
+    // Built-ins in the case they're being typed in (small letters work too).
+    let small = prefix.chars().next().is_some_and(|c| c.is_ascii_lowercase());
+    let case = |w: &str| if small { w.to_ascii_lowercase() } else { w.to_string() };
+    for (c, _, _) in gex_script::commands::COMMANDS {
+        push(&case(c), "engine");
+    }
+    for b in jlb::lexer::BUILTINS {
+        push(&case(b), "built-in");
+    }
+    for k in jlb::lexer::KEYWORDS {
+        push(&case(k), "keyword");
+    }
+    if small {
         for (sig, _) in crate::panels::EVENTS {
             push(sig.split('(').next().unwrap_or(""), "event");
         }
@@ -323,7 +343,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         s.problems = if res.ends_with(".jlb") {
             check(&s.text)
         } else if res.ends_with(gex_core::neo::EXT) {
-            check(&gex_core::neo::source(res, s.text.clone()))
+            check(&gex_script::casing::source(res, s.text.clone()))
         } else {
             Vec::new()
         };
@@ -429,7 +449,8 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 (
                     i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
                     i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
-                    i.consume_key(egui::Modifiers::NONE, egui::Key::Tab) || i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+                    // Only Tab takes a suggestion (Enter is a new line, as always).
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::Tab),
                     i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
                 )
             });
@@ -442,8 +463,9 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             if accept && !items.is_empty() {
                 let c: Vec<char> = s.text.chars().collect();
                 let (a, _) = word_at(&c, cursor);
-                let (w, kind) = &items[*sel];
-                let ins = if *kind == "engine" || *kind == "built-in" { format!("{}(", w) } else { w.clone() };
+                let (w, _) = &items[*sel];
+                // Just the name: its inputs are only shown, never typed in.
+                let ins = w.clone();
                 let mut nc = c.clone();
                 nc.splice(a..cursor, ins.chars());
                 s.text = nc.iter().collect();
@@ -545,6 +567,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     let mut typed = false;
     // Characters added by this frame's typing (negative when deleting).
     let mut grew: i64 = 0;
+    let mut st_status: Option<String> = None;
     if k.background.c().a() > 0 {
         ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, k.background.c());
     }
@@ -667,6 +690,50 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 };
                 crate::docs::open(ui.ctx(), topic);
             }
+            // Hovering a built-in (any case): what it is.
+            if let (true, Some(p)) = (out.response.hovered(), ui.ctx().pointer_hover_pos()) {
+                let at: usize = out.galley.cursor_from_pos(p - out.galley_pos).index.0;
+                let chars: Vec<char> = s.text.chars().collect();
+                let (a, b) = word_at(&chars, at);
+                let before = chars[..a].iter().rev().find(|c| **c != ' ').copied();
+                let over_word = out.galley.rows.iter().any(|r| r.rect().translate(out.galley_pos.to_vec2()).contains(p));
+                if b > a && over_word && before != Some('.') {
+                    let w: String = chars[a..b].iter().collect();
+                    if let Some((sig, what)) = builtin_doc(&w) {
+                        egui::Response::clone(&out.response).on_hover_ui_at_pointer(|ui| {
+                            ui.set_max_width(420.0);
+                            ui.label(RichText::new(sig).monospace().color(theme::accent()));
+                            ui.label(what);
+                        });
+                    }
+                }
+            }
+            // A script dropped in from Assets: an IMPORT of it on this line (once per script).
+            if let Some(p) = out.response.dnd_release_payload::<crate::panels::AssetPath>() {
+                let path = p.0.clone();
+                if gex_core::neo::is_script(&path) && path != res {
+                    let line = format!("IMPORT \"{}\"", path);
+                    if s.text.lines().any(|l| l.trim() == line) {
+                        st_status = Some(format!("{} is already imported", path));
+                    } else {
+                        let at = ui.ctx().pointer_latest_pos().map(|q| out.galley.cursor_from_pos(q - out.galley_pos).index.0).unwrap_or(0);
+                        let chars: Vec<char> = s.text.chars().collect();
+                        let start = chars[..at.min(chars.len())].iter().rposition(|c| *c == '\n').map(|i| i + 1).unwrap_or(0);
+                        let end = chars[start..].iter().position(|c| *c == '\n').map(|i| start + i).unwrap_or(chars.len());
+                        let indent: String = chars[start..end].iter().take_while(|c| c.is_whitespace()).collect();
+                        let blank = chars[start..end].iter().all(|c| c.is_whitespace());
+                        // On an empty line it fills it; otherwise it goes on a new line above.
+                        let ins: Vec<char> = if blank { format!("{}{}", indent, line).chars().collect() } else { format!("{}{}\n", indent, line).chars().collect() };
+                        let mut nc = chars.clone();
+                        if blank {
+                            nc.splice(start..end, ins);
+                        } else {
+                            nc.splice(start..start, ins);
+                        }
+                        s.text = nc.into_iter().collect();
+                    }
+                }
+            }
             if let Some(l) = paused_here {
                 let r = egui::Rect::from_min_size(egui::pos2(out.response.rect.left(), out.response.rect.top() + (l - 1) as f32 * row_h), egui::vec2(out.response.rect.width(), row_h));
                 ui.painter().rect_filled(r, 0.0, theme::warn().gamma_multiply(0.12));
@@ -749,13 +816,19 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         egui::Area::new(completion_id).fixed_pos(r.left_bottom()).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 for (i, (w, kind)) in items.iter().enumerate() {
-                    let help = gex_script::commands::COMMANDS.iter().find(|c| c.0 == w.as_str()).map(|c| format!("{}{}  {}", c.0, c.1, c.2));
+                    let help = builtin_doc(w).map(|(sig, what)| format!("{}  {}", sig, what));
                     let r = ui.add(egui::Button::selectable(i == *sel, RichText::new(format!("{}  ", w)).monospace()).right_text(RichText::new(*kind).small().color(theme::text_dim())));
                     if let Some(h) = help {
                         r.tip(h);
                     }
                 }
-                ui.label(RichText::new("Tab to accept, Up/Down to choose").small().color(theme::text_dim()));
+                // The chosen one's inputs, as a hint (nothing is typed in).
+                if let Some((sig, what)) = items.get(*sel).and_then(|(w, _)| builtin_doc(w)) {
+                    ui.separator();
+                    ui.label(RichText::new(sig).monospace().color(theme::accent()));
+                    ui.add(egui::Label::new(RichText::new(what).small()).wrap());
+                }
+                ui.label(RichText::new("Tab to take it, Up/Down to choose").small().color(theme::text_dim()));
             });
         });
     }
@@ -793,6 +866,9 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             Some((file, line)) => st.open_script(&file, Some(line)),
             None => st.status = format!("no DEF {}( found in the project", w),
         }
+    }
+    if let Some(m) = st_status {
+        st.status = m;
     }
     if let Some(w) = f1_command {
         st.commands_open = true;

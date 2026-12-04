@@ -11,7 +11,8 @@ use crate::tree::BlueprintTree;
 use crate::variant::Variant;
 
 pub const BLUEPRINT_EXT: &str = "jblueprint";
-pub const FORMAT: u32 = 1;
+/// 2: Sprite2D's centered and pivot_x / pivot_y (and Canvas2D's pivot) became the origin.
+pub const FORMAT: u32 = 2;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,6 +48,14 @@ pub struct ObjectDesc {
     /// ("Hitbox", "Arm/Hand"), including children added under them.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub overrides: BTreeMap<String, ObjectOverride>,
+    /// From a file before format 2: its transform keeps the origin the object already has
+    /// (see upgrade_origins).
+    #[serde(skip)]
+    pub keep_origin: bool,
+    /// From a file before format 2, a Sprite2D: how far upgrade_origins moved its origin. Its
+    /// picture's own origin (sprite settings) placed it instead, when it had one.
+    #[serde(skip)]
+    pub picture_shift: Option<(f32, f32)>,
 }
 
 /// Changes to one object inside an instanced blueprint.
@@ -65,6 +74,9 @@ pub struct ObjectOverride {
     pub groups: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<ObjectDesc>,
+    /// See ObjectDesc::keep_origin.
+    #[serde(skip)]
+    pub keep_origin: bool,
 }
 
 impl ObjectOverride {
@@ -86,7 +98,78 @@ impl std::fmt::Display for BlueprintError {
 impl std::error::Error for BlueprintError {}
 
 pub fn parse(text: &str) -> Result<BlueprintFile, BlueprintError> {
-    ron::from_str(text).map_err(|e| BlueprintError(format!("blueprint file: {}", e)))
+    let mut file: BlueprintFile = ron::from_str(text).map_err(|e| BlueprintError(format!("blueprint file: {}", e)))?;
+    if file.format < 2 {
+        upgrade_origins(&mut file.root);
+    }
+    file.format = FORMAT;
+    Ok(file)
+}
+
+/// Files from before format 2: a Sprite2D was centered (by default) on pivot_x / pivot_y (a
+/// fraction of its size, 0.5 by default), a Canvas2D on its pivot (0 by default), and 2D
+/// collision shapes (Collider2D, Body2D) on their middle. They're all origins now, in pixels
+/// from the top-left corner; nothing moves.
+fn upgrade_origins(d: &mut ObjectDesc) {
+    fn size(p: &BTreeMap<String, Variant>, d: f64) -> (f64, f64) {
+        (p.get("width").and_then(|v| v.as_f64()).unwrap_or(d), p.get("height").and_then(|v| v.as_f64()).unwrap_or(d))
+    }
+    let pivot = |p: &BTreeMap<String, Variant>, d: f64| (p.get("pivot_x").and_then(|v| v.as_f64()).unwrap_or(d), p.get("pivot_y").and_then(|v| v.as_f64()).unwrap_or(d));
+    let shift = match (d.instance.is_none(), d.kind) {
+        (true, Some(ObjectKind::Sprite2D)) => {
+            let centered = d.props.get("centered").is_none_or(|v| v.as_bool());
+            let (w, h) = size(&d.props, 32.0);
+            let (px, py) = pivot(&d.props, 0.5);
+            centered.then_some(((px * w) as f32, (py * h) as f32))
+        }
+        (true, Some(ObjectKind::Canvas2D)) => {
+            let (w, h) = size(&d.props, 256.0);
+            let (px, py) = pivot(&d.props, 0.0);
+            Some(((px * w) as f32, (py * h) as f32))
+        }
+        (true, Some(ObjectKind::Collider2D)) => {
+            let (w, h) = size(&d.props, 32.0);
+            Some(((w / 2.0) as f32, (h / 2.0) as f32))
+        }
+        (true, Some(ObjectKind::Body2D)) => {
+            let circle = matches!(d.props.get("shape").and_then(|v| v.as_str()), Some("circle" | "ball"));
+            let r = d.props.get("radius").and_then(|v| v.as_f64()).unwrap_or(16.0);
+            let (w, h) = size(&d.props, 32.0);
+            Some(if circle { (r as f32, r as f32) } else { ((w / 2.0) as f32, (h / 2.0) as f32) })
+        }
+        _ => None,
+    };
+    // An instance's transform (and changes to objects inside it): the instanced file says
+    // where their origins are.
+    d.keep_origin = d.instance.is_some();
+    if d.instance.is_none() && d.kind == Some(ObjectKind::Sprite2D) {
+        d.picture_shift = Some(shift.unwrap_or((0.0, 0.0)));
+    }
+    if d.instance.is_none() && matches!(d.kind, Some(ObjectKind::Sprite2D)) && shift.is_none() {
+        // A sprite that wasn't centered: its top-left corner at its position.
+        d.transform.get_or_insert_with(Transform::default);
+    }
+    if let Some((x, y)) = shift {
+        // (Written out even when it's 0, 0: new objects of these kinds start with another origin.)
+        let t = d.transform.get_or_insert_with(Transform::default);
+        t.origin.x += x;
+        t.origin.y += y;
+    }
+    for k in ["centered", "pivot_x", "pivot_y"] {
+        d.props.remove(k);
+    }
+    for c in &mut d.children {
+        upgrade_origins(c);
+    }
+    for ov in d.overrides.values_mut() {
+        ov.keep_origin = true;
+        for k in ["centered", "pivot_x", "pivot_y"] {
+            ov.props.remove(k);
+        }
+        for c in &mut ov.children {
+            upgrade_origins(c);
+        }
+    }
 }
 
 pub fn to_text(file: &BlueprintFile) -> String {
@@ -178,7 +261,10 @@ fn build(tree: &mut BlueprintTree, parent: Option<ObjectId>, d: &ObjectDesc, rea
         }
     };
     let n = &mut tree.objects[id];
-    if let Some(t) = d.transform {
+    if let Some(mut t) = d.transform {
+        if d.keep_origin {
+            t.origin = n.transform.origin;
+        }
         n.transform = t;
     }
     if let Some(v) = d.visible {
@@ -197,6 +283,18 @@ fn build(tree: &mut BlueprintTree, parent: Option<ObjectId>, d: &ObjectDesc, rea
             n.groups.push(g.clone());
         }
     }
+    // A sprite from before format 2 showing a picture with sprite settings was placed by the
+    // picture's origin (pixels from a frame's top-left), not by being centered.
+    if let Some((sx, sy)) = d.picture_shift {
+        let tex = tree.objects[id].text("texture").to_string();
+        if !tex.is_empty() {
+            if let Some(p) = read(&crate::render::PictureSettings::file_for(&tex)).ok().and_then(|t| crate::render::PictureSettings::parse(&t)) {
+                let o = &mut tree.objects[id].transform.origin;
+                o.x += p.origin[0] - sx;
+                o.y += p.origin[1] - sy;
+            }
+        }
+    }
     for c in &d.children {
         build(tree, Some(id), c, read, stack)?;
     }
@@ -204,7 +302,10 @@ fn build(tree: &mut BlueprintTree, parent: Option<ObjectId>, d: &ObjectDesc, rea
         // An object the instanced blueprint no longer has: its changes are dropped.
         let Some(target) = tree.find_path(Some(id), path) else { continue };
         let n = &mut tree.objects[target];
-        if let Some(t) = ov.transform {
+        if let Some(mut t) = ov.transform {
+            if ov.keep_origin {
+                t.origin = n.transform.origin;
+            }
             n.transform = t;
         }
         if let Some(v) = ov.visible {
@@ -254,6 +355,7 @@ fn diff(n: &Object, base: &Object) -> ObjectOverride {
         scripts: n.scripts.iter().filter(|s| !base.scripts.contains(s)).cloned().collect(),
         groups: n.groups.iter().filter(|g| !base.groups.contains(g)).cloned().collect(),
         children: Vec::new(),
+        keep_origin: false,
     }
 }
 

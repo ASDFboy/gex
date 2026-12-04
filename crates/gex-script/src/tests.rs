@@ -1613,7 +1613,9 @@ fn new_drawing_and_queries_work() {
     assert!((corner.x - (500.0 - 640.0 / 2.0)).abs() < 0.01 && (corner.y - (300.0 - 360.0 / 2.0)).abs() < 0.01, "{:?}", corner);
     let sheet = list.sprites.iter().find(|s| s.texture == "res://sheet.png").unwrap();
     assert_eq!(sheet.region, gex_core::render::Region::Frame { h: 2, v: 1, frame: 0 }, "the picture's own frames");
-    assert_eq!(sheet.pivot, gex_core::glam::Vec2::new(0.5, 1.0), "and origin");
+    // (The picture's origin is where a sprite's own origin starts when the editor gives it the
+    // picture; the sprite's origin places it.)
+    assert_eq!(sheet.pivot, gex_core::glam::Vec2::ZERO, "drawn from its top-left");
     // Persistent: the Hud comes along, its variables kept and on_create not run again.
     for _ in 0..3 {
         g.frame(1.0 / 60.0, HashSet::new(), [0.0, 0.0], HashSet::new());

@@ -26,7 +26,7 @@ DEF on_collide_start(other) {
 | `self.x`, `self.y`, `self.z` | position (2D: pixels, y down, and z is the drawing order: higher draws on top; 3D: metres, y up) |
 | `self.rotation` | 2D rotation in degrees (same as `rotation_z`); 3D also has `rotation_x`, `rotation_y` |
 | `self.scale_x`, `self.scale_y`, `self.scale_z` | scale |
-| `self.origin_x`, `self.origin_y`, `self.origin_z` | the origin: the point of the object that sits at its position (what it turns and scales around) |
+| `self.origin_x`, `self.origin_y`, `self.origin_z` | the origin: the point of the object's own picture or box, in pixels from its top-left corner, that sits at its position. It turns and scales around it, and its children are placed from it |
 | `self.visible`, `self.name` | |
 | `self.id`, `self.kind` | the object's handle (a number) and kind, read-only |
 | any property | `self.color`, `self.width`, `self.text`, ... (colors are `[r:, g:, b:, a:]` tables, 0 to 1) |

@@ -168,7 +168,7 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
                     o.quad2(corners(m * Mat4::from_translation(((Vec2::splat(0.5) - pivot) * size).extend(0.0)), size + Vec2::splat(2.0), Vec2::splat(0.5)), SEL);
                 }
                 _ => {
-                    // (At its position, where its handles are, not where the origin moved its contents.)
+                    // At its origin point (its position), where its handles are.
                     let p = tree.pivot(sel).truncate();
                     let r = 8.0 / (cams.view_proj_2d.x_axis.x * cams.size[0] as f32 / 2.0).abs().max(0.01);
                     o.quad2([[p.x - r, p.y - r], [p.x + r, p.y - r], [p.x + r, p.y + r], [p.x - r, p.y + r]], SEL);
@@ -250,6 +250,8 @@ struct Drag {
     /// The handle grabbed, and the gizmo as it was then.
     handle: Handle,
     giz: Gizmo,
+    /// Their transforms when the drag began (for moving and turning origins).
+    starts: Vec<(ObjectId, gex_core::Transform)>,
 }
 
 pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::RenderState>, textures: &mut Option<egui::TextureId>) {
@@ -284,7 +286,16 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         // While playing, the editing tools don't do anything: they step aside.
         if !playing {
             ui.separator();
+            crate::theme::segmented(ui, &mut st.origin_mode, "Object", "Origin", true)
+                .tip("Object: the handles move, turn and scale the selected object. Origin: they move and turn its origin instead (the point it turns around, where its children are placed), and what it draws stays where it is.");
+            // An origin is a point: it has no size to scale.
+            if st.origin_mode && st.tool == Tool::Scale {
+                st.tool = Tool::Move;
+            }
             for (t, label, key) in [(Tool::Move, "Move", "1"), (Tool::Rotate, "Rotate", "2"), (Tool::Scale, "Scale", "3")] {
+                if st.origin_mode && t == Tool::Scale {
+                    continue;
+                }
                 if crate::docs::on(ui.selectable_label(st.tool == t, label).tip(format!("Key: {}", key)), ui, "ui:tools").clicked() {
                     st.tool = t;
                 }
@@ -494,7 +505,8 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                 let hit = if grabbed.is_some() { None } else { pick(st, &list, &cams, to_px(pp)) };
                 if let Some((g, handle)) = grabbed {
                     let objects: Vec<(ObjectId, Mat4)> = st.selected_roots().into_iter().map(|i| (i, st.tree.global_matrix(i))).collect();
-                    ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot: g.pivot, screen_start: to_px(pp), handle, giz: g }));
+                    let starts = objects.iter().map(|(i, _)| (*i, st.tree.objects[*i].transform)).collect();
+                    ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot: g.pivot, screen_start: to_px(pp), handle, giz: g, starts }));
                 }
                 if let Some(h) = hit {
                     if !st.is_selected(h) {
@@ -508,7 +520,8 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                     let hm = st.tree.global_matrix(h);
                     let pivot = st.tree.pivot(h);
                     if let Some(g) = Gizmo::new(&cams, st.mode_3d, st.tool, pivot, hm.to_scale_rotation_translation().1, ppp) {
-                        ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot, screen_start: to_px(pp), handle: Handle::Free, giz: g }));
+                        let starts = objects.iter().map(|(i, _)| (*i, st.tree.objects[*i].transform)).collect();
+                        ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot, screen_start: to_px(pp), handle: Handle::Free, giz: g, starts }));
                     }
                 }
             }
@@ -576,16 +589,42 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                         }
                     }
                 }
-                {
+                if st.origin_mode {
+                    // The origin moves or turns; what the object draws stays where it is, and its
+                    // children go with the origin.
+                    st.will_change("drag origin");
+                    for (id, t0) in &d.starts {
+                        if !st.tree.contains(*id) {
+                            continue;
+                        }
+                        let parent = st.tree.objects[*id].parent.map(|p| st.tree.global_matrix(p)).unwrap_or(Mat4::IDENTITY);
+                        let mut t = *t0;
+                        // In the parent's space, then in the object's own (before its origin's turn).
+                        let by = parent.inverse().transform_vector3(move_by);
+                        let own = Mat4::from_scale_rotation_translation(t0.scale, t0.quat(), Vec3::ZERO);
+                        let mut by_own = own.inverse().transform_vector3(by);
+                        if !st.mode_3d {
+                            by_own.z = 0.0;
+                        }
+                        t.position = t0.position + own.transform_vector3(by_own);
+                        t.origin = t0.origin + by_own;
+                        if turn != Quat::IDENTITY {
+                            // The turn as seen in the object's own space.
+                            let (_, pr, _) = parent.to_scale_rotation_translation();
+                            let frame = pr * t0.quat();
+                            let local = frame.inverse() * turn * frame;
+                            let (y, x, z) = (local * t0.origin_quat()).to_euler(gex_core::glam::EulerRot::YXZ);
+                            t.origin_rotation = Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees()) + Vec3::ZERO;
+                        }
+                        st.tree.objects[*id].transform = t;
+                    }
+                } else {
                     st.will_change("drag");
                     for (id, start_m) in &d.objects {
                         if !st.tree.contains(*id) {
                             continue;
                         }
-                        let (s0, r0, _) = start_m.to_scale_rotation_translation();
-                        // Its position in the world (its contents sit from it by the origin).
-                        let origin = st.tree.objects[*id].transform.origin;
-                        let t0 = start_m.transform_point3(-origin);
+                        let (s0, r0, t0) = start_m.to_scale_rotation_translation();
                         let uniform = grow.x == grow.y && grow.y == grow.z;
                         // Scaling every axis also spreads the other dragged objects out from the grabbed one.
                         let mut t = d.pivot + turn * (t0 - d.pivot) * if uniform { grow.x } else { 1.0 } + move_by;
@@ -604,7 +643,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                                 }
                             }
                         }
-                        let world = Mat4::from_scale_rotation_translation(s1, turn * r0, t) * Mat4::from_translation(origin);
+                        let world = Mat4::from_scale_rotation_translation(s1, turn * r0, t);
                         let parent_inv = st.tree.objects[*id].parent.map(|p| st.tree.global_matrix(p).inverse()).unwrap_or(Mat4::IDENTITY);
                         st.tree.objects[*id].transform.set_from_matrix(parent_inv * world);
                     }

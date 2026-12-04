@@ -129,7 +129,7 @@ impl EditorState {
 
     /// A script as the JLB it runs as (a neoScript turned into JLB; a typed one as it is).
     pub fn script_jlb(&self, res: &str) -> String {
-        gex_core::neo::source(res, self.script_text(res))
+        gex_script::casing::source(res, self.script_text(res))
     }
 
     /// Makes a new script file for an object and attaches it.

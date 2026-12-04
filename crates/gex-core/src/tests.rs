@@ -133,7 +133,6 @@ fn sprites_read_in_one_pass() {
         ("width", Variant::Num(40.0)),
         ("height", Variant::Num(20.0)),
         ("color", Variant::Color([0.5, 0.25, 1.0, 0.8])),
-        ("pivot_x", Variant::Num(0.2)),
         ("texture", Variant::Res("res://a.png".into())),
         ("layer", Variant::Num(3.0)),
         ("hframes", Variant::Num(4.0)),
@@ -242,40 +241,97 @@ fn z_alone_orders_2d_drawing() {
     assert_eq!(crate::render::draw_order(&t, id("Map")), 0.0);
 }
 
-/// The origin is the point at the object's position: what it draws moves by it (scaled and
-/// turned with it), its children don't, and blueprints keep it (and leave it out when it's 0).
+/// The origin is a point of the object's own picture or box (pixels from its top-left corner)
+/// that sits at its position: it turns and scales around it, and its children are placed from
+/// it. Blueprints keep it (and leave it out when it's what a new object starts with).
 #[test]
-fn origin_moves_what_an_object_draws() {
+fn origin_is_the_point_at_the_position() {
     use crate::{BlueprintTree, Object, ObjectKind};
-    use glam::Vec3;
+    use glam::{Vec2, Vec3};
+    let none = |_: &str| Err("none".to_string());
+    // Jeffrey's example: a parent at 0, 0 (origin 0, 0) and a 10 × 10 sprite at 0, 0 with
+    // origin 5, 5 under it: the sprite's middle is on the parent's origin.
     let mut t = BlueprintTree::new();
     let root = t.add(None, Object::new("R", ObjectKind::Object2D));
+    let mut p = Object::new("P", ObjectKind::Object2D);
+    p.transform.position = Vec3::new(100.0, 50.0, 0.0);
+    let pid = t.add(Some(root), p);
     let mut s = Object::new("S", ObjectKind::Sprite2D);
-    s.transform.position = Vec3::new(100.0, 50.0, 0.0);
-    s.transform.scale = Vec3::new(2.0, 2.0, 1.0);
-    s.transform.origin = Vec3::new(10.0, 5.0, 0.0);
-    let sid = t.add(Some(root), s);
-    let c = t.add(Some(sid), Object::new("C", ObjectKind::Sprite2D));
+    s.props.insert("width".into(), Variant::Num(10.0));
+    s.props.insert("height".into(), Variant::Num(10.0));
+    s.transform.origin = Vec3::new(5.0, 5.0, 0.0);
+    let sid = t.add(Some(pid), s);
+    let corners = |t: &BlueprintTree, id| {
+        let m = t.content_matrix(id);
+        (m.transform_point3(Vec3::ZERO).truncate(), m.transform_point3(Vec3::new(10.0, 10.0, 0.0)).truncate())
+    };
+    assert_eq!(corners(&t, sid), (Vec2::new(95.0, 45.0), Vec2::new(105.0, 55.0)), "centered on the parent's origin point");
+    assert_eq!(t.pivot(sid), Vec3::new(100.0, 50.0, 0.0), "handles on the origin");
+    // The drawing goes where the content matrix says.
     let list = crate::render::extract(&t);
-    let at = |id| list.sprites.iter().find(|x| x.object == id).unwrap().model.w_axis.truncate().truncate();
-    // Contents moved by the origin (10, 5), scaled 2× around the position.
-    assert_eq!(at(sid), glam::Vec2::new(120.0, 60.0), "moved by origin × scale");
-    assert_eq!(at(c), glam::Vec2::new(120.0, 60.0), "children go with it");
-    assert_eq!(t.pivot(sid), Vec3::new(100.0, 50.0, 0.0), "handles at the position");
-    // -45, -45 moves a 90 px character 45 left and up: its middle lands on the position.
-    let mut plain = crate::object::Transform { position: Vec3::new(3.0, 4.0, 0.0), origin: Vec3::new(-45.0, -45.0, 0.0), ..Default::default() };
-    assert_eq!(plain.matrix().transform_point3(Vec3::new(45.0, 45.0, 0.0)), plain.position);
-    // Turned 90°: it turns around its position, and the transform survives a round trip.
-    plain.rotation.z = 90.0;
-    let m = plain.matrix();
-    assert!((m.transform_point3(-plain.origin) - plain.position).length() < 1e-4);
-    let mut back = crate::object::Transform { origin: plain.origin, ..Default::default() };
-    back.set_from_matrix(m);
-    assert!((back.position - plain.position).length() < 1e-3 && (back.rotation.z - 90.0).abs() < 1e-3, "{:?}", back);
-    let text = crate::blueprint::save(&t, &|_: &str| Err("none".to_string())).unwrap();
-    assert!(text.contains("origin"), "{}", text);
-    let back = crate::blueprint::load(&text, &|_: &str| Err("none".to_string())).unwrap();
-    let b = back.find_path(None, "R/S").unwrap();
-    assert_eq!(back.objects[b].transform.origin, Vec3::new(10.0, 5.0, 0.0));
-    assert!(!text.contains("origin: (0") , "a 0 origin isn't written");
+    let drawn = list.sprites.iter().find(|x| x.object == sid).unwrap();
+    assert_eq!((drawn.model.w_axis.truncate().truncate(), drawn.pivot), (Vec2::new(95.0, 45.0), Vec2::ZERO));
+    // A parent's origin doesn't move its children: they're placed from its origin point.
+    t.objects[pid].transform.origin = Vec3::new(5.0, 5.0, 0.0);
+    assert_eq!(corners(&t, sid).0, Vec2::new(95.0, 45.0));
+    // Turned 90° and scaled 2×: around the origin, which stays put.
+    t.objects[sid].transform.rotation.z = 90.0;
+    t.objects[sid].transform.scale = Vec3::new(2.0, 2.0, 1.0);
+    let mid = t.content_matrix(sid).transform_point3(Vec3::new(5.0, 5.0, 0.0));
+    assert!((mid - Vec3::new(100.0, 50.0, 0.0)).length() < 1e-4, "{:?}", mid);
+    // Resizing keeps the origin's place: the middle stays the middle.
+    let n = &mut t.objects[sid];
+    n.keep_origin_on_resize("width", 30.0);
+    n.props.insert("width".into(), Variant::Num(30.0));
+    assert_eq!(n.transform.origin, Vec3::new(15.0, 5.0, 0.0));
+    // New sprites and 2D shapes start centered (32 × 32, origin 16, 16).
+    assert_eq!(Object::new("N", ObjectKind::Sprite2D).transform.origin, Vec3::new(16.0, 16.0, 0.0));
+    assert_eq!(Object::new("N", ObjectKind::Collider2D).transform.origin, Vec3::new(16.0, 16.0, 0.0));
+    assert_eq!(Object::new("N", ObjectKind::Object2D).transform.origin, Vec3::ZERO);
+    // Saved and loaded: the same; a new sprite's origin isn't written.
+    let fresh = t.add(Some(root), Object::new("Fresh", ObjectKind::Sprite2D));
+    let text = crate::blueprint::save(&t, &none).unwrap();
+    assert!(text.contains("format: 2"), "{}", text);
+    let back = crate::blueprint::load(&text, &none).unwrap();
+    let b = back.find_path(None, "R/P/S").unwrap();
+    assert_eq!(back.objects[b].transform, t.objects[sid].transform);
+    assert_eq!(back.objects[back.find_path(None, "R/Fresh").unwrap()].transform.origin, t.objects[fresh].transform.origin);
+    let fresh_text = text.split("\"Fresh\"").nth(1).unwrap().split(')').next().unwrap();
+    assert!(!fresh_text.contains("transform"), "{}", fresh_text);
 }
+
+/// Blueprints from before the origin replaced Centered and the pivots load with nothing moved.
+#[test]
+fn old_blueprints_keep_their_places() {
+    use glam::{Vec2, Vec3};
+    let old = r#"(format: 1, root: (name: "R", kind: Some(Object2D), children: [
+        (name: "Centered", kind: Some(Sprite2D), transform: Some((position: (100.0, 50.0, 0.0))), props: {"width": Num(40.0), "height": Num(20.0)}),
+        (name: "Corner", kind: Some(Sprite2D), transform: Some((position: (10.0, 10.0, 0.0))), props: {"centered": Bool(false)}),
+        (name: "Pivot", kind: Some(Sprite2D), props: {"pivot_x": Num(0.5), "pivot_y": Num(1.0)}),
+        (name: "Wall", kind: Some(Collider2D), transform: Some((position: (200.0, 0.0, 0.0))), props: {"width": Num(20.0), "height": Num(60.0)}),
+        (name: "Ball", kind: Some(Body2D), props: {"shape": Text("circle"), "radius": Num(8.0)}),
+        (name: "Canvas", kind: Some(Canvas2D), props: {"pivot_x": Num(0.5)}),
+    ]))"#;
+    let none = |_: &str| Err("none".to_string());
+    let t = crate::blueprint::load(old, &none).unwrap();
+    let get = |n: &str| t.find_path(None, &format!("R/{}", n)).unwrap();
+    let o = |n: &str| t.objects[get(n)].transform.origin.truncate();
+    assert_eq!(o("Centered"), Vec2::new(20.0, 10.0));
+    assert_eq!(t.content_matrix(get("Centered")).w_axis.truncate().truncate(), Vec2::new(80.0, 40.0), "top-left where it was");
+    assert_eq!(o("Corner"), Vec2::ZERO, "not centered: its corner at its position");
+    assert_eq!(o("Pivot"), Vec2::new(16.0, 32.0), "pivot 0.5, 1 of 32 × 32: bottom middle");
+    assert_eq!(o("Wall"), Vec2::new(10.0, 30.0));
+    assert_eq!(t.shape_matrix(get("Wall")).w_axis.truncate(), Vec3::new(200.0, 0.0, 0.0), "the shape's middle where it was");
+    assert_eq!(o("Ball"), Vec2::new(8.0, 8.0));
+    assert_eq!(o("Canvas"), Vec2::new(128.0, 0.0));
+    for n in ["Centered", "Corner", "Pivot"] {
+        let p = &t.objects[get(n)].props;
+        assert!(!p.contains_key("centered") && !p.contains_key("pivot_x"), "{}: {:?}", n, p.keys());
+    }
+    // A sprite whose picture has sprite settings was placed by the picture's origin.
+    let with_pic = r#"(root: (name: "R", kind: Some(Object2D), children: [(name: "Hero", kind: Some(Sprite2D), props: {"texture": Res("res://hero.png")})]))"#;
+    let read = |p: &str| if p == "res://hero.png.sprite" { Ok("(hframes: 4, origin: (3.0, 30.0))".to_string()) } else { Err("none".to_string()) };
+    let t2 = crate::blueprint::load(with_pic, &read).unwrap();
+    assert_eq!(t2.objects[t2.find_path(None, "R/Hero").unwrap()].transform.origin, Vec3::new(3.0, 30.0, 0.0));
+}
+

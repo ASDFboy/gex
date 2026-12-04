@@ -231,17 +231,31 @@ impl BlueprintTree {
         self.walk().into_iter().filter(|id| self.objects[*id].groups.iter().any(|g| g == group)).collect()
     }
 
-    /// Where the object's own content (what it draws, its shape) is: its global matrix (the
-    /// origin is in it, as it moves the children too).
+    /// Where the object's own drawing (and shape) is, 0, 0 its top-left corner: moved so its
+    /// origin point sits at its position. (Its children are placed from the origin point:
+    /// global_matrix.)
     pub fn content_matrix(&self, id: ObjectId) -> Mat4 {
-        self.global_matrix(id)
+        let m = self.global_matrix(id);
+        match self.objects.get(id) {
+            Some(n) if n.transform.origin != glam::Vec3::ZERO || n.transform.origin_rotation != glam::Vec3::ZERO => m * n.transform.origin_offset(),
+            _ => m,
+        }
     }
 
-    /// The object's position in the world (its contents are moved from it by its origin):
-    /// what it turns and scales around, where the editor's handles and script wires sit.
+    /// A 2D collision shape's middle (Collider2D, Body2D; their drawing's 0, 0 is the top-left
+    /// corner of their box), turned and scaled as they are. Other objects: content_matrix.
+    pub fn shape_matrix(&self, id: ObjectId) -> Mat4 {
+        let m = self.content_matrix(id);
+        match self.objects.get(id) {
+            Some(n) => m * Mat4::from_translation(crate::render::shape_half(n).extend(0.0)),
+            None => m,
+        }
+    }
+
+    /// The object's origin point in the world (its position): what it turns and scales
+    /// around, where the editor's handles and script wires sit.
     pub fn pivot(&self, id: ObjectId) -> glam::Vec3 {
-        let o = self.objects.get(id).map(|n| n.transform.origin).unwrap_or_default();
-        self.global_matrix(id).transform_point3(-o)
+        self.global_matrix(id).w_axis.truncate()
     }
 
     /// The object's transform combined with all of its parents'.

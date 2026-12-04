@@ -46,7 +46,7 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
     egui::Grid::new("xform").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
         let flat = kind.is_2d();
         // Menus and buttons are placed by x and y only (their size is their width and height).
-        let origin_tip = "Moves everything in the object (what it draws, its shape and what's inside it) this far from its position, in its own pixels or metres: -45, -45 moves it 45 left and up. The position stays where the move, turn and scale handles are, and it turns and scales around that point: give a 90 px character -45, -45 and it turns around its middle. Scripts: self.origin_x, origin_y, origin_z.";
+        let origin_tip = "The origin: the point of this object's own picture or box that sits at its Position, in pixels from its top-left corner. A 32 × 32 sprite with origin 16, 16 has its middle there. It turns and scales around this point, the move, turn and scale handles sit on it, and its children are placed from it (a child at 0, 0 sits on it). When its size changes, the origin keeps its place on it. Scripts: self.origin_x, origin_y, origin_z.";
         if kind.is_ui() {
             ui.label("Position");
             ui.horizontal(|ui| {
@@ -96,6 +96,23 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
             drag(ui, &mut t.origin.x, speed, "x ");
             drag(ui, &mut t.origin.y, speed, "y ");
             drag(ui, &mut t.origin.z, speed, "z ");
+            if let Some(size) = origin_box(&st.tree.objects[id]) {
+                if let Some(o) = origin_picker(ui, size, t.origin.truncate()) {
+                    t.origin.x = o.x;
+                    t.origin.y = o.y;
+                }
+            }
+        });
+        ui.end_row();
+        ui.label("Origin turn").tip("The origin's own turn: its children are placed turned by it, while what this object draws stays as it is. (Turn it in the view with the Origin switch and Rotate.) Scripts: self.origin_rotation.");
+        ui.horizontal(|ui| {
+            if flat {
+                drag(ui, &mut t.origin_rotation.z, 1.0, "°");
+            } else {
+                drag(ui, &mut t.origin_rotation.x, 1.0, "x ");
+                drag(ui, &mut t.origin_rotation.y, 1.0, "y ");
+                drag(ui, &mut t.origin_rotation.z, 1.0, "z ");
+            }
         });
         ui.end_row();
     });
@@ -103,6 +120,82 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
         st.will_change(&format!("xform {:?}", id));
         st.tree.objects[id].transform = t;
     }
+}
+
+/// The box an object's origin is measured in (its picture or shape, from its top-left
+/// corner): what the nine-point picker places the origin on. None: it has no box.
+pub(crate) fn origin_box(n: &gex_core::Object) -> Option<gex_core::glam::Vec2> {
+    use gex_core::glam::Vec2;
+    let wh = |d: f64| Vec2::new(n.num("width", d) as f32, n.num("height", d) as f32);
+    match n.kind {
+        ObjectKind::Sprite2D | ObjectKind::Collider2D => Some(wh(32.0)),
+        ObjectKind::Body2D if matches!(n.text("shape"), "circle" | "ball") => Some(Vec2::splat(n.num("radius", 16.0) as f32 * 2.0)),
+        ObjectKind::Body2D => Some(wh(32.0)),
+        ObjectKind::Canvas2D => Some(wh(256.0)),
+        ObjectKind::TileMap2D => {
+            let rows: Vec<&str> = n.text("tiles").lines().filter(|l| !l.trim().is_empty()).collect();
+            let cols = rows.iter().map(|r| r.split(',').count()).max().unwrap_or(0);
+            Some(Vec2::new(cols as f32 * n.num("tile_width", 32.0) as f32, rows.len() as f32 * n.num("tile_height", 32.0) as f32)).filter(|s| s.x > 0.0)
+        }
+        _ if n.kind.is_ui() && n.props.contains_key("width") => Some(wh(100.0)),
+        _ => None,
+    }
+}
+
+/// The nine-point origin picker: a small grid that opens nine boxes when hovered (top-left to
+/// bottom-right of `size`); the origin picked, if one was.
+fn origin_picker(ui: &mut egui::Ui, size: gex_core::glam::Vec2, now: gex_core::glam::Vec2) -> Option<gex_core::glam::Vec2> {
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+    let open_id = ui.id().with("origin picker open");
+    let mut open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(false);
+    let c = if r.hovered() || open { theme::accent() } else { theme::text_dim() };
+    // The button: nine dots, the one nearest the origin filled.
+    let at = |i: usize, j: usize| rect.min + egui::vec2(3.0 + i as f32 * 6.0, 3.0 + j as f32 * 6.0);
+    let near = |v: f32, s: f32| if s <= 0.0 { 0 } else { ((v / s) * 2.0).round().clamp(0.0, 2.0) as usize };
+    let (ni, nj) = (near(now.x, size.x), near(now.y, size.y));
+    for j in 0..3 {
+        for i in 0..3 {
+            let p = at(i, j);
+            if (i, j) == (ni, nj) {
+                ui.painter().rect_filled(egui::Rect::from_center_size(p, egui::vec2(4.0, 4.0)), 0.0, c);
+            } else {
+                ui.painter().rect_stroke(egui::Rect::from_center_size(p, egui::vec2(3.0, 3.0)), 0.0, egui::Stroke::new(1.0, c), egui::StrokeKind::Inside);
+            }
+        }
+    }
+    let r = r.tip("Put the origin on a corner, an edge's middle or the middle");
+    if r.hovered() || r.clicked() {
+        open = true;
+    }
+    let mut picked = None;
+    if open {
+        let names = [["top left", "top middle", "top right"], ["left middle", "middle", "right middle"], ["bottom left", "bottom middle", "bottom right"]];
+        let area = egui::Area::new(open_id.with("area")).order(egui::Order::Foreground).fixed_pos(rect.left_bottom() + egui::vec2(-30.0, 2.0)).show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                let (all, _) = ui.allocate_exact_size(egui::vec2(3.0 * 22.0 + 2.0 * 3.0, 3.0 * 22.0 + 2.0 * 3.0), egui::Sense::hover());
+                for (j, row) in names.iter().enumerate() {
+                    for (i, name) in row.iter().enumerate() {
+                        let cell = egui::Rect::from_min_size(all.min + egui::vec2(i as f32 * 25.0, j as f32 * 25.0), egui::vec2(22.0, 22.0));
+                        let r = ui.interact(cell, open_id.with((i, j)), egui::Sense::click()).on_hover_text(*name);
+                        let on = (i, j) == (ni, nj);
+                        let fill = if on { theme::accent() } else if r.hovered() { theme::accent_dim() } else { Color32::TRANSPARENT };
+                        ui.painter().rect_filled(cell, 2.0, fill);
+                        ui.painter().rect_stroke(cell, 2.0, egui::Stroke::new(1.0, theme::text_dim()), egui::StrokeKind::Inside);
+                        if r.clicked() {
+                            picked = Some(gex_core::glam::Vec2::new(size.x * i as f32 / 2.0, size.y * j as f32 / 2.0));
+                        }
+                    }
+                }
+            });
+        });
+        // Closes once the pointer has left both (or after a pick).
+        let over = ui.ctx().pointer_hover_pos().is_some_and(|p| area.response.rect.expand(6.0).contains(p) || rect.expand(4.0).contains(p));
+        if picked.is_some() || !over {
+            open = false;
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(open_id, open));
+    picked
 }
 
 /// Edits a property value; true when it changed.
@@ -437,6 +530,9 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
                     let mut v = st.tree.objects[id].props[k].clone();
                     if prop_ui(ui, &mut v, k, &info) {
                         st.will_change(&format!("prop {:?} {}", id, k));
+                        if let ("width" | "height" | "radius", Some(new)) = (k.as_str(), v.as_f64()) {
+                            st.tree.objects[id].keep_origin_on_resize(k, new);
+                        }
                         st.tree.objects[id].props.insert(k.clone(), v);
                     }
                     crate::docs::mark(ui, row.union(ui.min_rect().intersect(egui::Rect::everything_below(row.top())).intersect(egui::Rect::everything_above(row.bottom() + 4.0))), format!("prop:{}.{}", kind.name(), k));

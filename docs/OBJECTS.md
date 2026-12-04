@@ -8,6 +8,13 @@ just becomes a new property on that object.
 Positions: 2D objects use pixels with y going down; 3D objects use metres with y going up.
 Rotations are in degrees. A child moves, turns and scales with its parent.
 
+Origin: every object has one, a point of its own picture or box in pixels from its top-left
+corner. That point sits at the object's position; the object turns and scales around it, the
+editor's move, turn and scale handles sit on it, and its children are placed from it (a child
+at 0, 0 sits right on it). New sprites and 2D shapes start with it in their middle (16, 16 for
+32 × 32), and it keeps its place on them when their size changes. A 10 × 10 sprite with origin
+5, 5 placed at 0, 0 under a parent sits centered on the parent's origin.
+
 ## General
 
 | Kind | What it is | Main properties |
@@ -29,11 +36,11 @@ on top. `layer` adds to z, for drawing order that scripts change without moving 
 | Kind | What it is | Main properties |
 |---|---|---|
 | `Object2D` | an empty 2D object to group others | |
-| `Sprite2D` | a picture or a colored rectangle | `texture`, `width`, `height`, `color` (tint), `layer` (higher draws on top), `pivot_x/y` (the point at its position that it turns around: 0.5, 0.5 the middle), `flip_h`, `flip_v`, `parallax_x/y`, `repeat_x/y`, `slice` (nine-slice: that many of the picture's pixels on each side keep their size when it's stretched, for panels and frames), `video` (an .mp4 shown as its picture, with its sound) with `video_playing`, `video_loop`, `video_volume`, `solid` (a wall its own size, turning with it) and `solid_shape` (box or circle), `mouse_precise`; effects `brightness`, `hue`, `saturation`, `invert`, and a custom `shader` with `value_1`–`value_4` (see SHADERS.md) |
+| `Sprite2D` | a picture or a colored rectangle | `texture`, `width`, `height`, `color` (tint), `layer` (higher draws on top), `flip_h`, `flip_v`, `parallax_x/y`, `repeat_x/y`, `slice` (nine-slice: that many of the picture's pixels on each side keep their size when it's stretched, for panels and frames), `video` (an .mp4 shown as its picture, with its sound) with `video_playing`, `video_loop`, `video_volume`, `solid` (a wall its own size, turning with it) and `solid_shape` (box or circle), `mouse_precise`; effects `brightness`, `hue`, `saturation`, `invert`, and a custom `shader` with `value_1`–`value_4` (see SHADERS.md) |
 | `Label2D` | text in the world (moves with the camera), in layer order with sprites | `text`, `size`, `color`, `font`, `layer`, `align` (left, center, right), `valign` (top, middle, bottom), `wrap_width`, `outline` and `outline_color`; turns and scales with its transform |
 | `Camera2D` | what the game shows; follows its parent | `zoom`, `current`, `smoothing` (0 = locked on, higher = catches up faster), `limits` with `limit_left/top/right/bottom` (the view stays inside), `ambient` (below white darkens the blueprint for Light2Ds) |
 | `Light2D` | a light in a dark 2D blueprint | `color`, `energy`, `radius`, `texture` (a soft glow if empty) |
-| `Canvas2D` | a picture scripts draw into, kept from frame to frame (Scratch's pen layer) | `width`, `height` (its pixels), `clear_color` (what it starts as; see-through by default), `color`, `opacity`, `layer`, `pivot_x/y` (0, 0: its top-left at its position). Draw into it with any `DRAW_*` and `target: "<its name>"`; `CLEAR_CANVAS` empties it |
+| `Canvas2D` | a picture scripts draw into, kept from frame to frame (Scratch's pen layer) | `width`, `height` (its pixels), `clear_color` (what it starts as; see-through by default), `color`, `opacity`, `layer`. Draw into it with any `DRAW_*` and `target: "<its name>"`; `CLEAR_CANVAS` empties it |
 | `Collider2D` | an area that reports overlaps (pickups, triggers) with other colliders and bodies | `width`, `height`, `layer`, `mask` |
 | `Body2D` | a physics object | `body` (dynamic / kinematic / static), `shape` (box / circle), `width`, `height`, `radius`, `friction`, `bounce`, `density`, `gravity_scale`, `fixed_rotation`; live: `vx`, `vy`, `on_floor` |
 | `TileMap2D` | a grid of tiles from one tileset picture | `tileset`, `tile_width`, `tile_height`, `solid`, `solid_tiles` |

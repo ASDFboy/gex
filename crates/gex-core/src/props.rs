@@ -76,7 +76,6 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (Label2D, "wrap_width") => p(&[], None, "Lines longer than this many pixels break at a space (0: no wrapping)."),
         (Label2D, "outline") => p(&[], Some((0.0, 8.0)), "An outline around the letters this many pixels wide (0: none), in outline_color."),
         (Sprite2D, "mouse_precise") => p(&[], None, "Mouse events (on_mouse_enter, on_clicked...) only count the picture's visible pixels, not its whole rectangle."),
-        (Sprite2D, "pivot_x") | (Sprite2D, "pivot_y") => p(&[], Some((0.0, 1.0)), "Which point of the picture sits at the sprite's position (and it turns and scales around): 0 the left / top edge, 0.5 the middle, 1 the right / bottom edge. Used when centered is on."),
         (Sprite2D, "brightness") => p(&[], Some((-1.0, 1.0)), "Lighter (up to 1, white) or darker (down to -1, black): added to every color."),
         (Sprite2D, "hue") => p(&[], Some((0.0, 360.0)), "Turns every color around the color wheel by this many degrees (red becomes green at 120)."),
         (Sprite2D, "saturation") => p(&[], Some((0.0, 2.0)), "How colorful: 1 as drawn, 0 grey, above 1 stronger."),
@@ -250,7 +249,6 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (ProgressBar, "max") => p(&[], None, "The value that fills the bar."),
         (_, "slice") => p(&[], Some((0.0, 512.0)), "Nine-slice: this many of the picture's pixels on each side keep their size when it's stretched (sharp corners and borders). 0 stretches it all."),
         // ---- sprites and animation ----
-        (Sprite2D, "centered") => p(&[], None, "Its position is the picture's middle (or the pivot). Off: its top-left corner."),
         (Sprite2D, "flip_h") => p(&[], None, "Drawn mirrored left to right (a character facing the other way)."),
         (Sprite2D, "flip_v") => p(&[], None, "Drawn upside down."),
         (Sprite2D, "hframes") | (Sprite2D, "vframes") => p(&[], None, "The texture is a sprite sheet of this many frames across / down; frame picks which one shows."),
@@ -267,7 +265,6 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (Sprite2D, "repeat_x") => p(&[], None, "The picture repeats left and right forever (endless skies, floors)."),
         (Sprite2D, "repeat_y") => p(&[], None, "The picture repeats up and down forever."),
         (Sprite3D, "billboard") => p(&[], None, "Always turns to face the camera (trees, signs, sprites in a 3D world). Off: it keeps its own rotation."),
-        (Canvas2D, "pivot_x") | (Canvas2D, "pivot_y") => p(&[], Some((0.0, 1.0)), "Which point of the picture sits at its position: 0 the left / top edge, 0.5 the middle, 1 the right / bottom edge."),
         // ---- 3D models ----
         (Mesh3D, "collision") => p(&[], None, "Solid: bodies and the player stop at its shape (floors, walls, a whole map). It never moves."),
         (Mesh3D, "map_props") => p(&[], None, "A Source game's .bsp map: its physics props (crates, barrels) come in as bodies that fall and get knocked about. Off: they're left out."),

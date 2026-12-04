@@ -462,7 +462,7 @@ pub(crate) fn sprite_settings_window(ui: &mut egui::Ui, st: &mut EditorState) {
                 ui.add(egui::DragValue::new(&mut p.fps).range(0.0..=240.0).speed(0.25));
                 ui.end_row();
                 let fs = p.frame_size([size[0] as u32, size[1] as u32]);
-                ui.label("Origin").tip("Where the sprite's position is, in pixels from a frame's top-left (click the picture to set it).");
+                ui.label("Origin").tip("Where a sprite's origin starts when it's given this picture, in pixels from a frame's top-left (click the picture to set it). Sprites that still have the old one take the new one.");
                 ui.horizontal(|ui| {
                     ui.add(egui::DragValue::new(&mut p.origin[0]).prefix("x ").speed(0.5));
                     ui.add(egui::DragValue::new(&mut p.origin[1]).prefix("y ").speed(0.5));
@@ -510,9 +510,9 @@ pub(crate) fn sprite_settings_window(ui: &mut egui::Ui, st: &mut EditorState) {
                 p.origin = [(local.x % fs.x).floor(), (local.y % fs.y).floor()];
             }
             ui.horizontal(|ui| {
-                save = ui.button("Save").tip("Kept beside the picture; every Sprite2D showing it uses these.").clicked();
+                save = ui.button("Save").tip("Kept beside the picture; every Sprite2D showing it uses its frames.").clicked();
                 if st.picture_meta(&path).is_some() {
-                    remove = ui.button("Remove").tip("Back to a plain picture (each sprite's own frames and pivot).").clicked();
+                    remove = ui.button("Remove").tip("Back to a plain picture (each sprite's own frames).").clicked();
                 }
             });
         });
@@ -526,14 +526,26 @@ pub(crate) fn sprite_settings_window(ui: &mut egui::Ui, st: &mut EditorState) {
                     st.forget_picture_meta(&file);
                     // Sprites in this blueprint showing it at one frame's old size take the new one.
                     let pic = [size[0] as u32, size[1] as u32];
+                    let old_origin = old.as_ref().map(|(o, _)| o.origin);
                     let was = old.map(|(o, _)| o.frame_size(pic)).unwrap_or(gex_core::glam::Vec2::new(pic[0] as f32, pic[1] as f32));
                     let now = if save { p.frame_size(pic) } else { gex_core::glam::Vec2::new(pic[0] as f32, pic[1] as f32) };
                     let ids: Vec<_> = st.tree.walk().into_iter().filter(|i| st.tree.objects[*i].kind == ObjectKind::Sprite2D && st.tree.objects[*i].text("texture") == path).collect();
+                    // Sprites whose origin was the picture's take its new one.
+                    let moved: Vec<_> = ids.iter().copied().filter(|i| save && p.origin != old_origin.unwrap_or([f32::NAN; 2]) && old_origin.is_some_and(|o| st.tree.objects[*i].transform.origin.truncate() == gex_core::glam::Vec2::from(o))).collect();
+                    if !moved.is_empty() {
+                        st.will_change("sprite settings origin");
+                        for i in moved {
+                            st.tree.objects[i].transform.origin.x = p.origin[0];
+                            st.tree.objects[i].transform.origin.y = p.origin[1];
+                        }
+                    }
                     if was != now && !ids.is_empty() {
                         st.will_change("sprite settings");
                         for i in ids {
                             let n = &mut st.tree.objects[i];
                             if (n.num("width", 32.0) as f32 - was.x).abs() < 0.5 && (n.num("height", 32.0) as f32 - was.y).abs() < 0.5 {
+                                n.keep_origin_on_resize("width", now.x as f64);
+                                n.keep_origin_on_resize("height", now.y as f64);
                                 n.props.insert("width".into(), Variant::Num(now.x as f64));
                                 n.props.insert("height".into(), Variant::Num(now.y as f64));
                             }

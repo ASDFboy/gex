@@ -145,7 +145,8 @@ pub fn point_on(st: &mut WorldState, id: ObjectId, p: Vec2, precise: bool) -> bo
     if !st.tree.visible_in_tree(id) {
         return false;
     }
-    let m = st.tree.content_matrix(id);
+    // (Collision shapes from their middle: shape_matrix.)
+    let m = st.tree.shape_matrix(id);
     let mut m2 = m;
     m2.w_axis.z = 0.0;
     let local = m2.inverse().transform_point3(p.extend(0.0)).truncate();
@@ -153,10 +154,9 @@ pub fn point_on(st: &mut WorldState, id: ObjectId, p: Vec2, precise: bool) -> bo
     let h = n.num("height", 32.0) as f32;
     match n.kind {
         ObjectKind::Sprite2D => {
-            // A picture's own settings (origin, mask) come first.
+            // (From its top-left corner; a picture's own mask comes first.)
             let meta = st.images.meta(&st.vfs, n.text("texture"));
-            let pivot = meta.as_ref().map(|(p, size)| p.pivot(*size)).unwrap_or_else(|| gex_core::render::pivot_of(n));
-            let uv = (local + pivot * Vec2::new(w, h)) / Vec2::new(w.max(1e-6), h.max(1e-6));
+            let uv = local / Vec2::new(w.max(1e-6), h.max(1e-6));
             if uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 {
                 return false;
             }
@@ -220,9 +220,7 @@ fn local_box(st: &mut WorldState, id: ObjectId) -> Option<(Vec2, Vec2)> {
     let h = n.num("height", 32.0) as f32;
     match n.kind {
         ObjectKind::Sprite2D => {
-            let pivot = st.images.meta(&st.vfs, n.text("texture")).map(|(p, size)| p.pivot(size)).unwrap_or_else(|| gex_core::render::pivot_of(n));
-            let p = pivot * Vec2::new(w, h);
-            Some((-p, Vec2::new(w, h) - p))
+            Some((Vec2::ZERO, Vec2::new(w, h)))
         }
         ObjectKind::Collider2D => Some((Vec2::new(-w / 2.0, -h / 2.0), Vec2::new(w / 2.0, h / 2.0))),
         ObjectKind::Body2D => {
@@ -266,7 +264,7 @@ pub fn objects_in(st: &mut WorldState, lo: Vec2, hi: Vec2) -> Vec<ObjectId> {
             continue;
         }
         let Some((a, b)) = local_box(st, id) else { continue };
-        let m = st.tree.content_matrix(id);
+        let m = st.tree.shape_matrix(id);
         let corners = [a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)].map(|c| m.transform_point3(c.extend(0.0)).truncate());
         let (mn, mx) = corners.iter().fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(mn, mx), c| (mn.min(*c), mx.max(*c)));
         if mn.x <= hi.x && mx.x >= lo.x && mn.y <= hi.y && mx.y >= lo.y {

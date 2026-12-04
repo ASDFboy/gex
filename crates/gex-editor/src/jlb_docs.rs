@@ -220,6 +220,61 @@ fn chapter_of_link(text: &str) -> Option<usize> {
     (1..FILES.len()).contains(&n).then_some(n - 1)
 }
 
+/// Sections whose heading or text has every word of `query`: (chapter, chapter title,
+/// heading, block).
+pub fn search(query: &str) -> Vec<(usize, &'static str, String, usize)> {
+    let f = query.trim().to_lowercase();
+    let words: Vec<&str> = f.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (i, c) in chapters().iter().enumerate() {
+        for (h, b, t) in &c.sections {
+            if words.iter().all(|w| t.contains(w) || h.to_lowercase().contains(w)) {
+                out.push((i, c.title, h.clone(), *b));
+            }
+        }
+    }
+    out
+}
+
+/// Shows a section of JLB Docs (opened from GEX Docs' search).
+pub fn show(st: &mut crate::state::EditorState, ctx: &egui::Context, chapter: usize, block: usize) {
+    let id = egui::Id::new("jlb docs");
+    let filter: String = ctx.data(|d| d.get_temp::<(String, usize, Option<usize>)>(id)).map(|s| s.0).unwrap_or_default();
+    ctx.data_mut(|d| d.insert_temp(id, (filter, chapter, Some(block))));
+    open(st);
+}
+
+/// A JLB built-in's inputs and what it does, from the Built-in commands chapter's tables
+/// (a row starting `NAME(...)`).
+pub fn builtin(upper: &str) -> Option<(String, String)> {
+    static ROWS: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    let rows = ROWS.get_or_init(|| {
+        let mut out = Vec::new();
+        for c in chapters() {
+            for b in &c.blocks {
+                if let Block::Table(rows) = b {
+                    for r in rows.iter().filter(|r| r.len() >= 2) {
+                        out.push((r[0].clone(), plain(&r[1])));
+                    }
+                }
+            }
+        }
+        out
+    });
+    let want = format!("`{}(", upper);
+    let want_bare = format!("`{}`", upper);
+    let (cell, what) = rows.iter().find(|(c, _)| c.contains(&want) || c.contains(&want_bare))?;
+    // The cell can name a few (`ROUND(x)`, `FLOOR(x)`): this one's.
+    let sig = cell.split('`').find(|p| p.starts_with(&format!("{}(", upper)) || *p == upper).unwrap_or(upper).to_string();
+    Some((sig, what.clone()))
+}
+
+/// GEX Docs' page for a command, asked for from JLB Docs (picked up by the workspace).
+pub const OPEN_GEX_COMMAND: &str = "open gex command";
+
 /// Opens JLB Docs (or brings it to the front).
 pub fn open(st: &mut crate::state::EditorState) {
     st.jlb_docs_open = true;
@@ -265,6 +320,18 @@ pub fn page(ui: &mut egui::Ui) {
                         if ui.selectable_label(pick == i && goto == Some(*b), h.as_str()).clicked() {
                             pick = i;
                             goto = Some(*b);
+                        }
+                    }
+                }
+                // The engine's commands too (they're in GEX Docs).
+                let cmds: Vec<_> = gex_script::commands::COMMANDS.iter().filter(|c| words.iter().all(|w| c.0.to_lowercase().contains(w) || c.2.to_lowercase().contains(w))).take(30).collect();
+                if !cmds.is_empty() {
+                    any = true;
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("IN GEX DOCS").small().color(theme::text_dim()));
+                    for c in cmds {
+                        if ui.selectable_label(false, RichText::new(c.0).monospace()).on_hover_text(c.2).clicked() {
+                            ui.data_mut(|d| d.insert_temp(egui::Id::new(OPEN_GEX_COMMAND), c.0.to_string()));
                         }
                     }
                 }
@@ -371,6 +438,14 @@ pub fn page(ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn built_ins_have_docs_and_search_looks_inside() {
+        let (sig, what) = super::builtin("ROUND").unwrap();
+        assert!(sig.starts_with("ROUND(") && what.contains("round"), "{} / {}", sig, what);
+        assert!(super::search("round").iter().any(|h| h.1 == "Built-in commands"));
+        assert!(crate::code::builtin_doc("spawn").is_some(), "GEX commands, in any case");
+    }
 
     #[test]
     fn every_chapter_reads() {

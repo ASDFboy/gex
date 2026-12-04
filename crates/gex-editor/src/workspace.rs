@@ -331,6 +331,11 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
         // Again: the Assets and Console panels above may have just opened a blueprint.
         follow_blueprint(l, st);
+        // A command picked in JLB Docs' search: its page in GEX Docs.
+        if let Some(name) = ui.data_mut(|d| d.remove_temp::<String>(egui::Id::new(crate::jlb_docs::OPEN_GEX_COMMAND))) {
+            st.commands_show = Some(name);
+            st.commands_open = true;
+        }
         // The Command reference asked for (View → Commands, F1): its tab (or its window).
         if std::mem::take(&mut st.commands_open) {
             if st.commands_floating {

@@ -47,9 +47,10 @@ pub fn viewport(painter: &egui::Painter, st: &mut EditorState, to_screen: &dyn F
             for u in &p.p.sel {
                 let Some(id) = s.ids.1.get(u).copied().filter(|i| st.tree.contains(*i)) else { continue };
                 let n = &st.tree.objects[id];
-                let m = st.tree.global_matrix(id);
+                // (Their drawing's space: 0, 0 its top-left corner, moved by the origin.)
+                let m = st.tree.content_matrix(id);
                 if st.mode_3d || !matches!(n.kind, ObjectKind::Sprite2D | ObjectKind::Collider2D | ObjectKind::Label | ObjectKind::Button | ObjectKind::Panel) {
-                    if let Some(sp) = to_screen(m.w_axis.truncate()) {
+                    if let Some(sp) = to_screen(st.tree.pivot(id)) {
                         painter.rect_stroke(egui::Rect::from_center_size(sp, egui::vec2(14.0, 14.0)), 0.0, egui::Stroke::new(1.5, c), egui::StrokeKind::Outside);
                     }
                     continue;

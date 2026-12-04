@@ -169,7 +169,7 @@ pub fn register() {
     // Scripts are read through GEX's files (in a browser, the game's pack); a neoScript is
     // read as the JLB it runs as.
     jlb::files::set(jlb::files::Files {
-        read_to_string: |p| gex_core::fs::read_to_string(p).map(|t| gex_core::neo::source(&p.to_string_lossy(), t)),
+        read_to_string: |p| gex_core::fs::read_to_string(p).map(|t| crate::casing::source(&p.to_string_lossy(), t)),
         write: |p, b| gex_core::fs::write(p, b),
         stamp: |p| {
             let m = gex_core::fs::metadata(p).ok()?;
@@ -258,6 +258,9 @@ fn get_prop(st: &WorldState, id: ObjectId, k: &str) -> Value {
         "origin_x" => num(t.origin.x as f64),
         "origin_y" => num(t.origin.y as f64),
         "origin_z" => num(t.origin.z as f64),
+        "origin_rotation" | "origin_rotation_z" => num(t.origin_rotation.z as f64),
+        "origin_rotation_x" => num(t.origin_rotation.x as f64),
+        "origin_rotation_y" => num(t.origin_rotation.y as f64),
         "visible" => Value::Bool(n.visible),
         _ => n.props.get(k).map(to_value).unwrap_or(Value::Null),
     }
@@ -286,8 +289,14 @@ pub(crate) fn set_prop(st: &mut WorldState, id: ObjectId, k: &str, v: &Value) ->
         "origin_x" => t.origin.x = f,
         "origin_y" => t.origin.y = f,
         "origin_z" => t.origin.z = f,
+        "origin_rotation" | "origin_rotation_z" => t.origin_rotation.z = f,
+        "origin_rotation_x" => t.origin_rotation.x = f,
+        "origin_rotation_y" => t.origin_rotation.y = f,
         "visible" => n.visible = var.as_bool(),
         _ => {
+            if let ("width" | "height" | "radius", Some(new)) = (k, var.as_f64()) {
+                n.keep_origin_on_resize(k, new);
+            }
             n.props.insert(k.to_string(), var);
         }
     }
@@ -624,7 +633,7 @@ fn live_transform(it: &Interp, st: &mut WorldState, id: ObjectId) -> Option<gex_
     let Value::Table(t, _) = &*v else { return None };
     let n = st.tree.get_mut(id)?;
     let old = n.transform;
-    for k in ["x", "y", "z", "rotation", "rotation_x", "rotation_y", "scale_x", "scale_y", "scale_z", "origin_x", "origin_y", "origin_z"] {
+    for k in ["x", "y", "z", "rotation", "rotation_x", "rotation_y", "scale_x", "scale_y", "scale_z", "origin_x", "origin_y", "origin_z", "origin_rotation"] {
         if let Some(s) = t.named.get(k) {
             if let Value::Num(f) = &*s.borrow() {
                 crate::world::apply_prop(n, k, gex_core::Variant::Num(f.to_f64()));

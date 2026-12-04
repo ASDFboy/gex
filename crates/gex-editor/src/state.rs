@@ -135,6 +135,9 @@ pub struct EditorState {
     /// Other open blueprints (the one being edited is in the fields above).
     pub docs: Vec<BlueprintDoc>,
     pub tool: Tool,
+    /// The view's handles move and turn the selected object's origin instead of the object
+    /// (the toolbar's Object / Origin switch).
+    pub origin_mode: bool,
     pub undo: Vec<BlueprintTree>,
     pub redo: Vec<BlueprintTree>,
     last_change: Option<(String, Instant)>,
@@ -248,6 +251,7 @@ impl EditorState {
             selection: Vec::new(),
             docs: Vec::new(),
             tool: Tool::Move,
+            origin_mode: false,
             snap2: 0.0,
             snap3: 0.0,
             snap_angle: 0.0,
@@ -373,9 +377,17 @@ impl EditorState {
                 Err(_) => return,
             },
         };
+        let origin = self.picture_meta(&path).map(|(m, _)| m.origin);
         let n = &mut self.tree.objects[id];
+        n.keep_origin_on_resize("width", size.x as f64);
+        n.keep_origin_on_resize("height", size.y as f64);
         n.props.insert("width".into(), gex_core::Variant::Num(size.x as f64));
         n.props.insert("height".into(), gex_core::Variant::Num(size.y as f64));
+        // A picture with sprite settings says where its origin is.
+        if let Some([x, y]) = origin {
+            n.transform.origin.x = x;
+            n.transform.origin.y = y;
+        }
     }
 
     pub fn forget_picture_meta(&self, path: &str) {

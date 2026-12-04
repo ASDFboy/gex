@@ -42,17 +42,26 @@ impl Blend {
     }
 }
 
-/// A Sprite2D's pivot (see Sprite::pivot): pivot_x / pivot_y when it's centered (the
-/// default; 0.5, 0.5 is the middle), its top-left corner when `centered` is off. Collider2D
-/// boxes are always centered.
+/// Which point of an object's box sits at 0, 0 of its drawing, as a fraction of its size (see
+/// Sprite::pivot): the top-left corner for sprites and 2D shapes (their origin says which point
+/// sits at their position), the middle for the rest.
 pub fn pivot_of(n: &crate::Object) -> Vec2 {
-    if n.kind == ObjectKind::Sprite2D && !n.prop("centered").is_none_or(|v| v.as_bool()) {
-        return Vec2::ZERO;
+    if matches!(n.kind, ObjectKind::Sprite2D | ObjectKind::Collider2D | ObjectKind::Body2D) {
+        Vec2::ZERO
+    } else {
+        Vec2::splat(0.5)
     }
-    if n.kind != ObjectKind::Sprite2D {
-        return Vec2::splat(0.5);
+}
+
+/// Half a 2D collision shape's box (Collider2D, Body2D): where its middle is from its
+/// top-left corner. Zero for other objects.
+pub fn shape_half(n: &crate::Object) -> Vec2 {
+    match n.kind {
+        ObjectKind::Collider2D => Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32) / 2.0,
+        ObjectKind::Body2D if matches!(n.text("shape"), "circle" | "ball") => Vec2::splat(n.num("radius", 16.0) as f32),
+        ObjectKind::Body2D => Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32) / 2.0,
+        _ => Vec2::ZERO,
     }
-    Vec2::new(n.num("pivot_x", 0.5) as f32, n.num("pivot_y", 0.5) as f32)
 }
 
 /// An object's own texture filtering: None follows the project's setting.
@@ -98,7 +107,7 @@ pub fn sort_by_layer(sprites: &mut Vec<Sprite>) {
 #[allow(clippy::too_many_arguments)]
 fn sprite_2d(id: ObjectId, n: &crate::Object, model: Mat4, z: f32, tint_down: [f32; 4], blend: Blend, pixel: Option<bool>, lit: bool) -> Sprite {
     use crate::Variant;
-    let (mut w, mut h, mut color, mut centered, mut pivot) = (32.0f64, 32.0f64, [1.0f32; 4], true, [0.5f64, 0.5f64]);
+    let (mut w, mut h, mut color) = (32.0f64, 32.0f64, [1.0f32; 4]);
     let (mut texture, mut layer, mut hf, mut vf, mut frame) = ("", 0.0f64, 1.0f64, 1.0f64, 0.0f64);
     let (mut flip, mut parallax, mut repeat) = ([false; 2], [1.0f64, 1.0f64], [false; 2]);
     let (mut fx, mut shader, mut values, mut opacity, mut slice) = ([0.0f64, 0.0, 1.0, 0.0], "", [0.0f32; 4], 1.0f64, 0.0f64);
@@ -108,9 +117,6 @@ fn sprite_2d(id: ObjectId, n: &crate::Object, model: Mat4, z: f32, tint_down: [f
             "width" => w = num(v, 32.0),
             "height" => h = num(v, 32.0),
             "color" => color = v.as_color(),
-            "centered" => centered = v.as_bool(),
-            "pivot_x" => pivot[0] = num(v, 0.5),
-            "pivot_y" => pivot[1] = num(v, 0.5),
             "texture" => texture = v.as_str().unwrap_or(""),
             "layer" => layer = num(v, 0.0),
             "hframes" => hf = num(v, 1.0),
@@ -143,7 +149,8 @@ fn sprite_2d(id: ObjectId, n: &crate::Object, model: Mat4, z: f32, tint_down: [f
         object: id,
         model,
         size: Vec2::new(w as f32, h as f32),
-        pivot: if centered { Vec2::new(pivot[0] as f32, pivot[1] as f32) } else { Vec2::ZERO },
+        // From its top-left corner (its origin is in `model`).
+        pivot: Vec2::ZERO,
         color: [color[0] * m[0], color[1] * m[1], color[2] * m[2], color[3] * m[3] * o],
         blend,
         pixel,
@@ -830,18 +837,19 @@ impl PictureSettings {
     }
 }
 
-/// Sprites showing a picture that has its own settings take its frames and origin (`lookup`
+/// Sprites showing a picture that has its own settings take its frames (`lookup`
 /// gives a picture's settings and size, when it has settings).
 pub fn apply_picture_settings(sprites: &mut [Sprite], frames: &dyn Fn(ObjectId) -> f64, lookup: &mut dyn FnMut(&str) -> Option<(std::rc::Rc<PictureSettings>, [u32; 2])>) {
     for s in sprites {
         if s.texture.is_empty() || s.texture.starts_with('@') || matches!(s.region, Region::Tile { .. } | Region::Rect { .. }) {
             continue;
         }
-        let Some((p, size)) = lookup(&s.texture) else { continue };
+        let Some((p, _)) = lookup(&s.texture) else { continue };
         let (h, v) = (p.hframes.max(1), p.vframes.max(1));
         let frame = frames(s.object).max(0.0) as u32 % p.count().max(1);
         s.region = if h * v > 1 { Region::Frame { h, v, frame } } else { Region::Whole };
-        s.pivot = p.pivot(size);
+        // (The picture's origin is where a sprite's origin starts when it's given the picture:
+        // the sprite's own origin places it.)
     }
 }
 
@@ -892,7 +900,8 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
         if !vis {
             continue;
         }
-        let mut model = world;
+        // What it draws sits with its origin point at its position.
+        let mut model = if n.transform.origin == Vec3::ZERO && n.transform.origin_rotation == Vec3::ZERO { world } else { world * n.transform.origin_offset() };
         // 2D things are flat: their z (with their parents') is the order they draw in,
         // higher on top.
         let z = if n.kind.is_2d() {
@@ -972,7 +981,7 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
             }),
             ObjectKind::Collider2D => out.colliders.push(Rect2D {
                 object: id,
-                model,
+                model: model * Mat4::from_translation(shape_half(n).extend(0.0)),
                 size: Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32),
             }),
             ObjectKind::Body2D => {
@@ -980,7 +989,7 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                 let r = n.num("radius", 16.0) as f32 * 2.0;
                 out.colliders.push(Rect2D {
                     object: id,
-                    model,
+                    model: model * Mat4::from_translation(shape_half(n).extend(0.0)),
                     size: if circle { Vec2::splat(r) } else { Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32) },
                 });
             }
@@ -993,7 +1002,7 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                     object: id,
                     model,
                     size: Vec2::new(w as f32, h as f32),
-                    pivot: Vec2::new(n.num("pivot_x", 0.0) as f32, n.num("pivot_y", 0.0) as f32),
+                    pivot: Vec2::ZERO,
                     color: c,
                     texture: key.clone(),
                     layer: n.num("layer", 0.0) as f32 + z,

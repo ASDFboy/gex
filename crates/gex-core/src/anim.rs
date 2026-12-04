@@ -116,6 +116,7 @@ pub fn read(tree: &BlueprintTree, id: ObjectId, prop: &str) -> Option<Variant> {
         "origin_x" => f(t.origin.x),
         "origin_y" => f(t.origin.y),
         "origin_z" => f(t.origin.z),
+        "origin_rotation" => f(t.origin_rotation.z),
         "visible" => Some(Variant::Bool(n.visible)),
         _ => n.props.get(prop).cloned(),
     }
@@ -138,6 +139,7 @@ pub fn write(tree: &mut BlueprintTree, id: ObjectId, prop: &str, v: &Variant) {
         "origin_x" => t.origin.x = x,
         "origin_y" => t.origin.y = x,
         "origin_z" => t.origin.z = x,
+        "origin_rotation" => t.origin_rotation.z = x,
         "visible" => n.visible = v.as_bool(),
         _ => {
             n.props.insert(prop.to_string(), v.clone());

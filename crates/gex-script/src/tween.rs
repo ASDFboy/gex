@@ -83,6 +83,7 @@ pub fn read(tree: &BlueprintTree, id: ObjectId, k: &str) -> Option<Val> {
         "origin_x" => f(t.origin.x),
         "origin_y" => f(t.origin.y),
         "origin_z" => f(t.origin.z),
+        "origin_rotation" | "origin_rotation_z" => f(t.origin_rotation.z),
         _ => match n.props.get(k)? {
             Variant::Num(x) => Some(Val::Num(*x)),
             Variant::Color(c) => Some(Val::Color(*c)),
@@ -110,6 +111,7 @@ fn write(tree: &mut BlueprintTree, id: ObjectId, k: &str, v: Val) {
                 "origin_x" => t.origin.x = f,
                 "origin_y" => t.origin.y = f,
                 "origin_z" => t.origin.z = f,
+                "origin_rotation" | "origin_rotation_z" => t.origin_rotation.z = f,
                 _ => {
                     n.props.insert(k.to_string(), Variant::Num(x));
                 }

@@ -277,11 +277,33 @@ pub fn command_page(ui: &mut egui::Ui, st: &mut EditorState) {
                     }
                 }
             }
+            let mut found = f.is_empty();
+            if !f.is_empty() {
+                // Events and the basics are searched too.
+                let events: Vec<_> = EVENTS.iter().filter(|(n, w)| n.to_lowercase().contains(&f) || w.to_lowercase().contains(&f)).collect();
+                if !events.is_empty() {
+                    found = true;
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("EVENTS").small().color(crate::theme::text_dim()));
+                    for (n, w) in events {
+                        if ui.selectable_label(false, RichText::new(*n).monospace()).on_hover_text(*w).clicked() {
+                            pick = "Events".into();
+                        }
+                    }
+                }
+                if BASICS.to_lowercase().contains(&f) {
+                    found = true;
+                    if ui.selectable_label(pick == "Basics", RichText::new("Basics").strong()).clicked() {
+                        pick = "Basics".into();
+                    }
+                }
+            }
             for (group, _) in GROUPS {
                 let cmds: Vec<_> = GUIDE.iter().filter(|g| g.1 == *group && hit(g)).collect();
                 if cmds.is_empty() {
                     continue;
                 }
+                found = true;
                 ui.add_space(6.0);
                 ui.label(RichText::new(group.to_uppercase()).small().color(crate::theme::text_dim()));
                 for g in cmds {
@@ -289,6 +311,24 @@ pub fn command_page(ui: &mut egui::Ui, st: &mut EditorState) {
                         pick = g.0.to_string();
                     }
                 }
+            }
+            // The language's own docs too (built-ins like ROUND, keywords, tables...).
+            if !f.is_empty() {
+                let hits = crate::jlb_docs::search(&f);
+                if !hits.is_empty() {
+                    found = true;
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("IN JLB DOCS").small().color(crate::theme::text_dim()));
+                    for (chapter, title, h, block) in hits.into_iter().take(30) {
+                        if ui.selectable_label(false, h.as_str()).on_hover_text(title).clicked() {
+                            let ctx = ui.ctx().clone();
+                            crate::jlb_docs::show(st, &ctx, chapter, block);
+                        }
+                    }
+                }
+            }
+            if !found {
+                ui.label(RichText::new("Nothing found").color(crate::theme::text_dim()));
             }
         });
     });

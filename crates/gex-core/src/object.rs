@@ -202,6 +202,15 @@ impl ObjectKind {
     }
     /// The built-in properties this kind has, with their defaults. Blueprint files only
     /// store values that differ from these.
+    /// Where a new object's origin is: the middle of its starting size for sprites and 2D
+    /// shapes (32 × 32), so they sit centered on their position; 0, 0 for the rest.
+    pub fn default_origin(self) -> Vec3 {
+        match self {
+            ObjectKind::Sprite2D | ObjectKind::Collider2D | ObjectKind::Body2D => Vec3::new(16.0, 16.0, 0.0),
+            _ => Vec3::ZERO,
+        }
+    }
+
     pub fn default_props(self) -> Vec<(&'static str, Variant)> {
         use Variant::*;
         match self {
@@ -210,7 +219,6 @@ impl ObjectKind {
                 ("width", Num(32.0)),
                 ("height", Num(32.0)),
                 ("color", Color([1.0, 1.0, 1.0, 1.0])),
-                ("centered", Bool(true)),
                 ("solid", Bool(false)),
                 ("solid_shape", Text("box".into())),
                 ("layer", Num(0.0)),
@@ -237,8 +245,6 @@ impl ObjectKind {
                 ("filter", Text("project".into())),
                 ("lit", Bool(true)),
                 ("mouse_precise", Bool(false)),
-                ("pivot_x", Num(0.5)),
-                ("pivot_y", Num(0.5)),
                 ("brightness", Num(0.0)),
                 ("hue", Num(0.0)),
                 ("saturation", Num(1.0)),
@@ -256,8 +262,6 @@ impl ObjectKind {
                 ("color", Color([1.0, 1.0, 1.0, 1.0])),
                 ("opacity", Num(1.0)),
                 ("layer", Num(0.0)),
-                ("pivot_x", Num(0.0)),
-                ("pivot_y", Num(0.0)),
                 ("filter", Text("project".into())),
                 ("lit", Bool(false)),
             ],
@@ -690,14 +694,17 @@ pub struct Transform {
     /// Euler angles in degrees (applied Y, then X, then Z). 2D objects use only `z`.
     pub rotation: Vec3,
     pub scale: Vec3,
-    /// The origin: how far the object's contents (what it draws, its shape and its children)
-    /// sit from its position, in its own space (pixels in 2D, metres in 3D): -45, -45 moves
-    /// them 45 left and up. The position is the point it turns and scales around, where the
-    /// editor's move, turn and scale handles and script wires are; set the origin to minus a
-    /// point of the contents (minus the middle of a 90 px character: -45, -45) to put that
-    /// point there.
+    /// The origin: the point of the object's own drawing (or shape) that sits at its position,
+    /// measured from the drawing's top-left corner in its own pixels (metres in 3D): a 10 × 10
+    /// sprite with origin 5, 5 has its middle at its position. It turns and scales around it,
+    /// the editor's handles and script wires sit on it, and its children are placed from it
+    /// (a child at 0, 0 sits on it).
     #[serde(skip_serializing_if = "is_zero")]
     pub origin: Vec3,
+    /// The origin's own turn, in degrees (like `rotation`; 2D uses z): its children are placed
+    /// turned by it, while what the object itself draws stays as it is.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub origin_rotation: Vec3,
 }
 
 fn is_zero(v: &Vec3) -> bool {
@@ -706,7 +713,7 @@ fn is_zero(v: &Vec3) -> bool {
 
 impl Default for Transform {
     fn default() -> Self {
-        Transform { position: Vec3::ZERO, rotation: Vec3::ZERO, scale: Vec3::ONE, origin: Vec3::ZERO }
+        Transform { position: Vec3::ZERO, rotation: Vec3::ZERO, scale: Vec3::ONE, origin: Vec3::ZERO, origin_rotation: Vec3::ZERO }
     }
 }
 
@@ -715,29 +722,40 @@ impl Transform {
         let r = self.rotation * (std::f32::consts::PI / 180.0);
         Quat::from_euler(EulerRot::YXZ, r.y, r.x, r.z)
     }
-    /// Its own space to its parent's: its contents moved by the origin, then scaled and turned
-    /// around its position, and placed.
+    /// The origin's own turn as a quaternion.
+    pub fn origin_quat(&self) -> Quat {
+        let r = self.origin_rotation * (std::f32::consts::PI / 180.0);
+        Quat::from_euler(EulerRot::YXZ, r.y, r.x, r.z)
+    }
+    /// The space its children are placed in, in its parent's: scaled and turned around its
+    /// position (its origin point), placed there, and turned by the origin's own turn.
     pub fn matrix(&self) -> Mat4 {
         let m = Mat4::from_scale_rotation_translation(self.scale, self.quat(), self.position);
-        if self.origin == Vec3::ZERO {
+        if self.origin_rotation == Vec3::ZERO {
             m
         } else {
-            m * Mat4::from_translation(self.origin)
+            m * Mat4::from_quat(self.origin_quat())
         }
     }
-    /// The position that gives a matrix's translation `t` with rotation `r` (and this scale and
-    /// origin): what `matrix` would need to put the object there.
-    pub fn position_for(&self, t: Vec3, r: Quat) -> Vec3 {
-        t - r * (self.scale * self.origin)
+    /// From the children's space to its own drawing's (0, 0 its top-left corner): the origin's
+    /// turn undone, and moved so the origin point sits at 0, 0.
+    pub fn origin_offset(&self) -> Mat4 {
+        if self.origin_rotation == Vec3::ZERO {
+            Mat4::from_translation(-self.origin)
+        } else {
+            Mat4::from_quat(self.origin_quat().inverse()) * Mat4::from_translation(-self.origin)
+        }
     }
-    /// Takes position, rotation and scale from a matrix made like `matrix` (keeping the origin).
+    /// Takes position, rotation and scale from a matrix made like `matrix` (keeping the
+    /// origin's turn).
     pub fn set_from_matrix(&mut self, m: Mat4) {
         let (s, r, t) = m.to_scale_rotation_translation();
+        let r = r * self.origin_quat().inverse();
         let (y, x, z) = r.to_euler(EulerRot::YXZ);
         self.scale = s;
         // (+ 0 turns -0 into 0.)
         self.rotation = Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees()) + Vec3::ZERO;
-        self.position = self.position_for(t, r);
+        self.position = t;
     }
     pub fn is_default(&self) -> bool {
         *self == Transform::default()
@@ -802,12 +820,34 @@ pub fn splitmix(mut x: u64) -> u64 {
 }
 
 impl Object {
+    /// Before a size property changes (width, height, radius) to `new`: the origin keeps its
+    /// place on the object (the middle stays the middle, a corner stays the corner).
+    pub fn keep_origin_on_resize(&mut self, k: &str, new: f64) {
+        // (Not to 0: the origin's place would be lost while a size is typed.)
+        if !matches!(self.kind, ObjectKind::Sprite2D | ObjectKind::Collider2D | ObjectKind::Body2D | ObjectKind::Canvas2D) || new.abs() < 1e-6 {
+            return;
+        }
+        let d = if self.kind == ObjectKind::Canvas2D { 256.0 } else { 32.0 };
+        let o = &mut self.transform.origin;
+        let scale = |old: f64| if old.abs() > 1e-6 { (new / old) as f32 } else { 1.0 };
+        match k {
+            "width" => o.x *= scale(self.props.get("width").and_then(|v| v.as_f64()).unwrap_or(d)),
+            "height" => o.y *= scale(self.props.get("height").and_then(|v| v.as_f64()).unwrap_or(d)),
+            "radius" if self.kind == ObjectKind::Body2D => {
+                let s = scale(self.props.get("radius").and_then(|v| v.as_f64()).unwrap_or(16.0));
+                o.x *= s;
+                o.y *= s;
+            }
+            _ => {}
+        }
+    }
+
     pub fn new(name: impl Into<String>, kind: ObjectKind) -> Object {
         let props = kind.default_props().into_iter().map(|(k, v)| (k.to_string(), v)).collect();
         Object {
             name: name.into(),
             kind,
-            transform: Transform::default(),
+            transform: Transform { origin: kind.default_origin(), ..Transform::default() },
             visible: true,
             props,
             scripts: Vec::new(),

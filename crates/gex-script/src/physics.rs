@@ -113,8 +113,8 @@ fn shape_key(tree: &BlueprintTree, id: ObjectId, scale: Vec3, settings: &Physics
     // Rounded: a turned object's scale comes back out of its matrix with noise in the last
     // digits, and that must not count as a new shape (the body would be rebuilt every step).
     let r = |v: f32| (v * 1000.0).round() / 1000.0;
-    let o = n.transform.origin;
-    let mut s = format!("{:?}|{}|{:?}", [r(scale.x), r(scale.y), r(scale.z)], settings.sleeping, [o.x, o.y, o.z]);
+    let (o, ro) = (n.transform.origin, n.transform.origin_rotation);
+    let mut s = format!("{:?}|{}|{:?}|{:?}", [r(scale.x), r(scale.y), r(scale.z)], settings.sleeping, [o.x, o.y, o.z], [ro.x, ro.y, ro.z]);
     for k in ["body", "shape", "width", "height", "depth", "radius", "density", "mass", "can_sleep", "layer", "mask"] {
         s.push_str(&format!("|{:?}", n.props.get(k)));
     }
@@ -285,6 +285,14 @@ impl World2 {
             "capsule" => d2::ColliderBuilder::capsule_y((h / 2.0 - r).max(0.001), r),
             _ => d2::ColliderBuilder::cuboid(w / 2.0, h / 2.0),
         }
+        // The body is at its origin point: its shape's middle is half its box from its
+        // top-left corner, and the origin is measured from that corner.
+        .position({
+            let ro = -n.transform.origin_rotation.z.to_radians();
+            let off = (gex_core::render::shape_half(n) - n.transform.origin.truncate()) * scale.truncate() / PIXELS_PER_METRE;
+            let off = Vec2::from_angle(ro).rotate(off);
+            d2::Pose::new(d2::Vector::new(off.x, off.y), ro)
+        })
         .collision_groups(groups2(layers.of(tree, id)));
         let mass = num(tree, id, "mass", 0.0);
         let col = if mass > 0.0 { col.mass(mass) } else { col.density(num(tree, id, "density", 1.0).max(0.001)) };
@@ -419,7 +427,8 @@ impl World2 {
         let n = &mut tree.objects[id];
         n.transform.position.x = local.x;
         n.transform.position.y = local.y;
-        n.transform.rotation.z = (angle - parent_angle).to_degrees();
+        // (The body turns with the origin's own turn; the object's rotation is without it.)
+        n.transform.rotation.z = (angle - parent_angle).to_degrees() - n.transform.origin_rotation.z;
     }
 
     fn body_pose(b: &d2::RigidBody) -> (Vec2, f32) {
@@ -699,6 +708,11 @@ impl World3 {
             }
             _ => d3::ColliderBuilder::cuboid(half.x, half.y, half.z),
         }
+        // Its shape sits with its origin point at the body (3D shapes are measured from their middle).
+        .position({
+            let ro = n.transform.origin_quat().inverse();
+            d3::Pose::from_parts(ro * (-n.transform.origin * scale), ro)
+        })
         .collision_groups(groups3(layers.of(tree, id)));
         let mass = num(tree, id, "mass", 0.0);
         let col = if mass > 0.0 { col.mass(mass) } else { col.density(num(tree, id, "density", 1.0).max(0.001)) };
@@ -846,10 +860,10 @@ impl World3 {
         let pm = parent_matrix(tree, id);
         let local = pm.inverse() * Mat4::from_rotation_translation(rot, pos);
         let (_, lr, lt) = local.to_scale_rotation_translation();
-        let (y, x, z) = lr.to_euler(EulerRot::YXZ);
         let n = &mut tree.objects[id];
-        // (The body is where the object's matrix puts its own 0, 0: turned around its origin.)
-        n.transform.position = n.transform.position_for(lt, lr);
+        let lr = lr * n.transform.origin_quat().inverse();
+        let (y, x, z) = lr.to_euler(EulerRot::YXZ);
+        n.transform.position = lt;
         n.transform.rotation = Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees());
     }
 
@@ -1207,8 +1221,8 @@ impl Physics {
             let w = self.w3.as_mut().ok_or("no 3D physics")?;
             w.move_body(id, delta).ok_or("that body isn't in the physics world")?
         };
+        let local = pm.inverse().transform_point3(world_pos);
         let n = &mut tree.objects[id];
-        let local = n.transform.position_for(pm.inverse().transform_point3(world_pos), n.transform.quat());
         if kind == ObjectKind::Body2D {
             n.transform.position.x = local.x;
             n.transform.position.y = local.y;

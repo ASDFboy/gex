@@ -1,0 +1,44 @@
+# GEX: working notes
+
+How the owner (ASDFboy) wants GEX to work. Read this first, keep it up to date as decisions are
+made, and follow it. Don't mention this file in conversation.
+
+## Working rules
+
+- Credit only "ASDFboy" (commits: `git -c user.name=ASDFboy -c user.email=57370309+ASDFboy@users.noreply.github.com`, no co-author lines). No real names or personal emails anywhere.
+- Save tokens: batch the work, test only what changed while working, then one full build, test run and push at the end. Don't narrate.
+- Release: bump `Cargo.toml` version, notes under "New in X:" at the top of `.github/release-notes.md`, push main (CI publishes). Tests: `cargo test --release -p gex-script --lib`, `-p gex-editor --bin gex`, `-p gex-core`, `-p gex-assets`, `-p gex-render`, `-p gex-player`, `-p gex-export --lib`; JLB's own: `cargo test --release` in `third_party/jlb`.
+- Free tools only; mind CPU/RAM (no idle redraws, no busy threads). Verify by running before calling anything done.
+- Games stay out of this repo. Don't install GEX builds on the owner's laptop.
+- Icons: the Silk icon set, used with discretion (only where an icon helps).
+- Prefer making a real game in GEX and fixing what gets in the way over adding breadth.
+
+## Decided behavior
+
+### Origin (2D and 3D)
+- An object's origin is a point of its own picture/box, in pixels (metres in 3D) from its top-left corner. That point sits at the object's position.
+- The object turns and scales around its origin. Move/rotate/scale handles, the selection marker and script wires sit on it.
+- Children are placed from the parent's origin point; the parent's origin does not move its children. Example: parent at 0,0 with origin 0,0; a 10x10 sprite at 0,0 with origin 5,5 looks centered on the parent.
+- Origin has its own rotation (`origin_rotation`): children are placed turned by it; the object's own drawing doesn't turn.
+- No "Centered" switch and no pivot_x/pivot_y: the origin replaces them. New sprites and 2D shapes start with the origin in the middle (16,16 for 32x32). Resizing keeps the origin's relative place.
+- Inspector: a nine-point picker next to the origin fields (opens on hover) sets corners/edges/middle.
+- Toolbar: an Object / Origin switch (default Object). In Origin mode, Move and Rotate move/turn the origin (drawing stays put, children follow); no Scale.
+- Old blueprints (format < 2) are converted on load so nothing moves.
+
+### Sprite editor
+- UI, tools and keyboard shortcuts should match Aseprite closely (the owner's pixel-art workflow). Edits standard image formats and .aseprite; no custom formats.
+
+### Shortcuts
+- A Shortcuts page in GEX settings; any action in the engine can be rebound. Sprite editor defaults = Aseprite's, and they apply only while the sprite editor tab is active.
+
+### Scripting (JLB in GEX)
+- Built-in commands may be typed in lowercase in GEX (the JLB language itself is unchanged). The user's own names win over a lowercase command name.
+- Hovering a built-in shows its documentation. Script editor suggests command names while typing: nothing is inserted unless Tab is pressed, and inputs are shown only as a hint (never typed in).
+- Dragging a script into an open script adds `IMPORT "res://..."` (skipped if already there).
+- Docs windows (GEX and JLB): search looks inside every category, not just category names.
+
+### Platforms
+- Achievements: Steam, Game Jolt, Newgrounds; add Google Play Games (Android) and Game Center (iOS/macOS).
+
+### Planned
+- Node-based shader/material editor (graph → WGSL), starting with 2D effects; must feel like the rest of GEX.

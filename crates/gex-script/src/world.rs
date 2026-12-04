@@ -811,7 +811,7 @@ impl Game {
         let st = self.st.borrow();
         let Some(n) = st.tree.get(id) else { return };
         let t = &n.transform;
-        let base: [(&str, f64); 12] = [
+        let base: [(&str, f64); 13] = [
             ("x", t.position.x as f64),
             ("y", t.position.y as f64),
             ("z", t.position.z as f64),
@@ -824,6 +824,7 @@ impl Game {
             ("origin_x", t.origin.x as f64),
             ("origin_y", t.origin.y as f64),
             ("origin_z", t.origin.z as f64),
+            ("origin_rotation", t.origin_rotation.z as f64),
         ];
         let count = 2 + base.len() + n.props.len();
         let table = Interp::env_get(env, "self");
@@ -2221,7 +2222,7 @@ fn collect_areas(tree: &BlueprintTree, layers: &crate::physics::Layers, has_scri
             ObjectKind::Body2D => {
                 let mut r = aabb(tree, id);
                 if matches!(n.text("shape"), "circle" | "ball") {
-                    let c = tree.global_matrix(id).w_axis;
+                    let c = tree.shape_matrix(id).w_axis;
                     let rad = n.num("radius", 16.0) as f32;
                     r = [c.x - rad, c.y - rad, c.x + rad, c.y + rad];
                 }
@@ -2327,7 +2328,8 @@ pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_script
 
 pub fn aabb(tree: &BlueprintTree, id: ObjectId) -> [f32; 4] {
     let n = &tree.objects[id];
-    let m = tree.global_matrix(id);
+    // Its box from its middle (its origin says where that is from its position).
+    let m = tree.shape_matrix(id);
     let (w, h) = (n.num("width", 32.0) as f32 / 2.0, n.num("height", 32.0) as f32 / 2.0);
     let mut r = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
     for (x, y) in [(-w, -h), (w, -h), (w, h), (-w, h)] {
@@ -2394,6 +2396,7 @@ pub(crate) fn apply_prop(n: &mut gex_core::Object, k: &str, v: Variant) {
         "origin_x" => tr.origin.x = f,
         "origin_y" => tr.origin.y = f,
         "origin_z" => tr.origin.z = f,
+        "origin_rotation" | "origin_rotation_z" => tr.origin_rotation.z = f,
         "visible" => n.visible = v.as_bool(),
         _ => match n.props.get_mut(k) {
             Some(slot) => *slot = v,
@@ -2452,7 +2455,7 @@ pub(crate) fn load_script(rc: &Rc<RefCell<WorldState>>, it: &mut Interp, id: Obj
 let info = match cached {
         Some((s, info)) if meta.is_some() && s == stamp => info,
         _ => {
-            let text = gex_core::neo::source(res, gex_core::fs::read_to_string(&path).unwrap_or_default());
+            let text = crate::casing::source(res, gex_core::fs::read_to_string(&path).unwrap_or_default());
             let info = Rc::new((scan_handlers_text(&text), gex_core::object::script_vars(&text)));
             rc.borrow_mut().script_info.insert(path.clone(), (stamp, info.clone()));
             info
@@ -2513,7 +2516,7 @@ pub(crate) fn self_table(rc: &Rc<RefCell<WorldState>>, id: ObjectId) -> (Value, 
     let st = rc.borrow();
     let Some(n) = st.tree.get(id) else { return (Value::Null, Vec::new()) };
     let t = &n.transform;
-    let base: [(&str, Variant); 14] = [
+    let base: [(&str, Variant); 15] = [
         ("name", Variant::Text(n.name.clone())),
         ("x", Variant::Num(t.position.x as f64)),
         ("y", Variant::Num(t.position.y as f64)),
@@ -2527,6 +2530,7 @@ pub(crate) fn self_table(rc: &Rc<RefCell<WorldState>>, id: ObjectId) -> (Value, 
         ("origin_x", Variant::Num(t.origin.x as f64)),
         ("origin_y", Variant::Num(t.origin.y as f64)),
         ("origin_z", Variant::Num(t.origin.z as f64)),
+        ("origin_rotation", Variant::Num(t.origin_rotation.z as f64)),
         ("visible", Variant::Bool(n.visible)),
     ];
     let mut snap: SelfSnap = Vec::with_capacity(base.len() + n.props.len());
