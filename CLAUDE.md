@@ -57,6 +57,8 @@ made, and follow it. Don't mention this file in conversation.
 - Everything holding the GPU is dropped in `on_exit` (wgpu's GL backend panics on Windows if dropped after the window); a panic after that is logged and exits quietly (`startup::CLOSING`).
 
 ### Objects
+- Visibility never affects collision: hidden solids, colliders and bodies still collide, and their outlines draw with Colliders on.
+- Tile maps' cells are counted from where they're drawn (`content_matrix`, i.e. from the origin), everywhere: painting, TILE_AT, FIND_PATH, solids.
 - Solid: Sprite2D, Canvas2D (`solid` + `solid_shape`), TileMap2D, Sprite3D (`solid`, thin box), Mesh3D (`collision`). Objects without a shape can't be solid.
 - Object types: root prop `editor_object_type` (inspector switch on non-main blueprints' roots) puts the blueprint in + Object's "Your objects" column (2D/3D filtered like kinds) instead of + Instance; placing one makes an instance.
 - Inspector: 3D rotations are yaw (y), pitch (x), roll (z); "Origin Rotation".

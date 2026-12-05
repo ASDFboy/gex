@@ -905,9 +905,6 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
             None => pmod,
         };
         info.insert(id, (world, vis, tint_down, z_order));
-        if !vis {
-            continue;
-        }
         // What it draws sits with its origin point at its position.
         let mut model = if n.transform.origin == Vec3::ZERO && n.transform.origin_rotation == Vec3::ZERO { world } else { world * n.transform.origin_offset() };
         // 2D things are flat: their z (with their parents') is the order they draw in,
@@ -918,17 +915,37 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
         } else {
             0.0
         };
+        // Collision outlines, shown or hidden alike: being hidden doesn't stop anything colliding.
+        match n.kind {
+            ObjectKind::Sprite2D | ObjectKind::Canvas2D if n.prop("solid").is_some_and(|v| v.as_bool()) => {
+                let d = if n.kind == ObjectKind::Canvas2D { 256.0 } else { 32.0 };
+                let (w, h) = (n.num("width", d) as f32, n.num("height", d) as f32);
+                let mid = (Vec2::splat(0.5) - pivot_of(n)) * Vec2::new(w, h);
+                let size = if n.text("solid_shape") == "circle" { Vec2::splat(w.max(h)) } else { Vec2::new(w, h) };
+                out.colliders.push(Rect2D { object: id, model: model * Mat4::from_translation(mid.extend(0.0)), size });
+            }
+            ObjectKind::Collider2D => out.colliders.push(Rect2D {
+                object: id,
+                model: model * Mat4::from_translation(shape_half(n).extend(0.0)),
+                size: Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32),
+            }),
+            ObjectKind::Body2D => {
+                let circle = matches!(n.text("shape"), "circle" | "ball");
+                let r = n.num("radius", 16.0) as f32 * 2.0;
+                out.colliders.push(Rect2D {
+                    object: id,
+                    model: model * Mat4::from_translation(shape_half(n).extend(0.0)),
+                    size: if circle { Vec2::splat(r) } else { Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32) },
+                });
+            }
+            _ => {}
+        }
+        if !vis {
+            continue;
+        }
         let blend = Blend::from_name(n.text("blend"));
         let pixel = filter_of(n);
         let lit = n.prop("lit").is_none_or(|v| v.as_bool());
-        // A solid sprite's or canvas's wall, outlined with the colliders.
-        if matches!(n.kind, ObjectKind::Sprite2D | ObjectKind::Canvas2D) && n.prop("solid").is_some_and(|v| v.as_bool()) {
-            let d = if n.kind == ObjectKind::Canvas2D { 256.0 } else { 32.0 };
-            let (w, h) = (n.num("width", d) as f32, n.num("height", d) as f32);
-            let mid = (Vec2::splat(0.5) - pivot_of(n)) * Vec2::new(w, h);
-            let size = if n.text("solid_shape") == "circle" { Vec2::splat(w.max(h)) } else { Vec2::new(w, h) };
-            out.colliders.push(Rect2D { object: id, model: model * Mat4::from_translation(mid.extend(0.0)), size });
-        }
         match n.kind {
             ObjectKind::Sprite2D => out.sprites.push(sprite_2d(id, n, model, z, tint_down, blend, pixel, lit)),
             ObjectKind::TileMap2D => {
@@ -988,20 +1005,6 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                 outline: n.num("outline", 0.0) as f32,
                 outline_color: n.color("outline_color"),
             }),
-            ObjectKind::Collider2D => out.colliders.push(Rect2D {
-                object: id,
-                model: model * Mat4::from_translation(shape_half(n).extend(0.0)),
-                size: Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32),
-            }),
-            ObjectKind::Body2D => {
-                let circle = matches!(n.text("shape"), "circle" | "ball");
-                let r = n.num("radius", 16.0) as f32 * 2.0;
-                out.colliders.push(Rect2D {
-                    object: id,
-                    model: model * Mat4::from_translation(shape_half(n).extend(0.0)),
-                    size: if circle { Vec2::splat(r) } else { Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32) },
-                });
-            }
             ObjectKind::Canvas2D => {
                 let (w, h) = (n.num("width", 256.0).clamp(1.0, 8192.0) as u32, n.num("height", 256.0).clamp(1.0, 8192.0) as u32);
                 let key = canvas_key(id);

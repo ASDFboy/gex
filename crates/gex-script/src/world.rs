@@ -1468,7 +1468,13 @@ impl Game {
             }
             keep.insert(id);
             let m = st.tree.content_matrix(id);
-            let key = format!("{}|{}|{:?}|{:?}|{:?}", n.text("tiles"), n.text("solid_tiles"), n.props.get("tile_width"), n.props.get("tile_height"), m);
+            // (A hash, not the text: a big map's tiles would be copied every frame.)
+            let key = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                (n.text("tiles"), n.text("solid_tiles")).hash(&mut h);
+                format!("{:x}|{:?}|{:?}|{:?}", h.finish(), n.props.get("tile_width"), n.props.get("tile_height"), m)
+            };
             if let Some((k, b)) = st.tile_boxes.get(&id) {
                 if *k == key {
                     boxes.extend_from_slice(b);
@@ -1503,7 +1509,7 @@ impl Game {
         // Sprites and canvases switched to solid are walls their own size.
         for &id in st.tree.of_kinds(&[ObjectKind::Sprite2D, ObjectKind::Canvas2D]).iter() {
             let n = &st.tree.objects[id];
-            if !matches!(n.kind, ObjectKind::Sprite2D | ObjectKind::Canvas2D) || !n.prop("solid").is_some_and(|v| v.as_bool()) || !st.tree.visible_in_tree(id) {
+            if !matches!(n.kind, ObjectKind::Sprite2D | ObjectKind::Canvas2D) || !n.prop("solid").is_some_and(|v| v.as_bool()) {
                 continue;
             }
             // Its own box (or circle), turned and scaled the way it is.
@@ -2217,7 +2223,8 @@ fn collect_areas(tree: &BlueprintTree, layers: &crate::physics::Layers, has_scri
     let mut out = Vec::new();
     for &id in tree.of_kinds(&[ObjectKind::Collider2D, ObjectKind::Collider3D, ObjectKind::Body2D, ObjectKind::Body3D]).iter() {
         let n = &tree.objects[id];
-        if !matches!(n.kind, ObjectKind::Collider2D | ObjectKind::Collider3D | ObjectKind::Body2D | ObjectKind::Body3D) || !tree.visible_in_tree(id) {
+        // (Hidden or shown: being hidden doesn't stop anything colliding.)
+        if !matches!(n.kind, ObjectKind::Collider2D | ObjectKind::Collider3D | ObjectKind::Body2D | ObjectKind::Body3D) {
             continue;
         }
         let body = matches!(n.kind, ObjectKind::Body2D | ObjectKind::Body3D);

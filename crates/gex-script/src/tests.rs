@@ -1828,3 +1828,35 @@ fn import_takes_res_paths_and_errors_read_plainly() {
     assert!(e.details.contains("Called from:") && e.details.contains("on_create()"), "{}", e.details);
     assert_eq!(e.line, 5);
 }
+
+/// Hidden things still collide: a hidden solid sprite and a hidden collider are touched the same.
+#[test]
+fn hidden_things_still_collide() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "box", kind: Some(Object2D), scripts: ["res://m.jlb"], children: [
+            (name: "Collider2D", kind: Some(Collider2D), visible: Some(false), props: {"width": Num(32.0), "height": Num(32.0)}),
+        ]),
+        (name: "wall", kind: Some(Sprite2D), visible: Some(false), transform: Some((position: (20.0, 0.0, 0.0))), props: {"solid": Bool(true)}),
+    ]))"#;
+    let m = "def on_step(dt) {\n\tLOCAL out = \"\"\n\tfor o in colliding() { out += name_of(o) + \" \" }\n\tprint(\"[\" + out + \"]\")\n}\n";
+    let pr = project("hidden_collide", &[("main.jblueprint", blueprint), ("m.jlb", m)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    assert!(logs.iter().any(|l| l == "[wall ]"), "{:?}", logs);
+}
+
+/// TILE_AT counts cells from where the tiles are drawn: the map's origin point.
+#[test]
+fn tile_at_follows_the_origin() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://m.jlb"], children: [
+        (name: "map", kind: Some(TileMap2D), transform: Some((origin: (4.0, 4.0, 0.0))), props: {"tiles": Text("1,2"), "tile_width": Num(8.0), "tile_height": Num(8.0)}),
+    ]))"#;
+    let m = "def on_create() {\n\tc = tile_at(object(\"map\"), 5, 0)\n\tprint(c.col + \",\" + c.row)\n}\n";
+    let pr = project("tile_origin", &[("main.jblueprint", blueprint), ("m.jlb", m)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    // The map's top-left is at -4,-4, so x 5 is in the second column (8 to 16 from it).
+    assert!(logs.iter().any(|l| l == "1,0"), "{:?}", logs);
+}

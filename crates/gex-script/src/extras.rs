@@ -16,7 +16,8 @@ pub fn find_path(tree: &BlueprintTree, map: ObjectId, from: glam::Vec2, to: glam
     let grid = gex_core::tiles::parse(n.text("tiles"));
     let only = gex_core::tiles::solid_set(n.text("solid_tiles"));
     let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
-    let m = tree.global_matrix(map);
+    // (The tiles as drawn: from the map's origin point.)
+    let m = tree.content_matrix(map);
     let inv = m.inverse();
     let cell = |p: glam::Vec2| {
         let l = inv.transform_point3(p.extend(0.0));

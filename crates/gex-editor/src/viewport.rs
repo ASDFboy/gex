@@ -475,7 +475,8 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
             let w = cams.screen_to_2d(to_px(pp));
             let n = &st.tree.objects[id];
             let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
-            let local = st.tree.global_matrix(id).inverse().transform_point3(w.extend(0.0));
+            // (Tiles are drawn from the map's origin point: content_matrix, as the renderer does.)
+            let local = st.tree.content_matrix(id).inverse().transform_point3(w.extend(0.0));
             let (c, r) = ((local.x / tw).floor() as i32, (local.y / th).floor() as i32);
             let brush = if ui.input(|i| i.modifiers.shift) { -1 } else { st.tile_brush.unwrap() };
             let mut grid = gex_core::tiles::parse(n.text("tiles"));

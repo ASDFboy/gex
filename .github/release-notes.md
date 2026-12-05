@@ -2,6 +2,11 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.13:
+- Fixed: hidden things stopped colliding. A solid sprite or canvas, a Collider2D/3D or a body that's hidden (or inside something hidden) is still solid and still touched (COLLIDING, on_collide...). Their outlines show with Colliders on, hidden or not.
+- Fixed: on a TileMap2D whose origin isn't 0,0, painting tiles in the blueprint view, TILE_AT and FIND_PATH were off by the origin (tiles landed beside the mouse).
+- Solid tile maps are quicker to check each frame (big maps no longer copy all their tiles every frame).
+
 New in 0.8.12:
 - KDE's Oxygen icons: pick them for GEX itself (GEX settings → Appearance → Icons: Silk or Oxygen), and choose any of them as an object's or blueprint's icon (the icon picker has Silk and Oxygen).
 - Object types: a blueprint's root has an **Object type** switch (any blueprint but the main one). Switched on, the blueprint is offered in + Object, in a column of its own, instead of + Instance.
