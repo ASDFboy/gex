@@ -135,7 +135,7 @@ pub fn update(tree: &BlueprintTree, emitters: &mut HashMap<ObjectId, Emitter>, d
             p.rot += p.spin * dt;
         }
         e.parts.retain(|p| p.age < p.life);
-        let on = n.prop("emitting").is_none_or(|v| v.as_bool()) && tree.visible_in_tree(id);
+        let on = n.prop("emitting").is_none_or(|v| v.as_bool());
         if on {
             e.owed += n.num("rate", 30.0).max(0.0) * amount * dt as f64;
             let k = e.owed.floor();
@@ -288,7 +288,7 @@ pub fn update_3d(tree: &BlueprintTree, emitters: &mut HashMap<ObjectId, Emitter3
             p.pos += p.vel * dt;
         }
         e.parts.retain(|p| p.age < p.life);
-        if n.prop("emitting").is_none_or(|v| v.as_bool()) && tree.visible_in_tree(id) {
+        if n.prop("emitting").is_none_or(|v| v.as_bool()) {
             e.owed += n.num("rate", 30.0).max(0.0) * amount * dt as f64;
             let k = e.owed.floor();
             e.owed -= k;
@@ -310,6 +310,7 @@ pub fn draw_3d(tree: &BlueprintTree, emitters: &HashMap<ObjectId, Emitter3>, lis
         let (s0, s1) = (n.num("size", 0.3) as f32, n.num("size_end", 0.05) as f32);
         let (c0, c1) = (n.color("color"), n.color("color_end"));
         let glow = n.prop("glow").is_none_or(|v| v.as_bool());
+        let lit = n.prop("lit").is_some_and(|v| v.as_bool());
         let tint = gex_core::render::tinted(tree, *id, [1.0; 4]);
         let pixel = gex_core::render::filter_of(n);
         let fog = n.prop("fog").is_none_or(|v| v.as_bool());
@@ -323,7 +324,7 @@ pub fn draw_3d(tree: &BlueprintTree, emitters: &HashMap<ObjectId, Emitter3>, lis
                 color,
                 texture: tex.clone(),
                 cast_shadows: false,
-                unlit: true,
+                unlit: !lit,
                 billboard: true,
                 emissive: if glow { 1.0 } else { 0.0 },
                 pixel,

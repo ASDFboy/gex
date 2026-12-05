@@ -83,6 +83,12 @@ impl Renderer {
                 },
             ],
         });
+        // Sprites: their texture, then the 2D light map (both tex_layout).
+        let sprite_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("gex sprites"),
+            bind_group_layouts: &[Some(&globals_layout), Some(&tex_layout), Some(&tex_layout)],
+            immediate_size: 0,
+        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("gex"),
             bind_group_layouts: &[Some(&globals_layout), Some(&tex_layout)],
@@ -180,15 +186,15 @@ impl Renderer {
         let alpha_pipe = pipe("transparent meshes", &shader, &mesh_pl, "vs_mesh", Some("fs_mesh_alpha"), &mesh_bufs, tri, None, depth(false, less));
         let shadow_pipe = pipe("shadows", &shadow_shader, &shadow_pl, "vs_shadow", None, &mesh_bufs, tri, None, depth(true, wgpu::CompareFunction::LessEqual));
         let sky_pipe = pipe("sky", &shader, &layout, "vs_sky", Some("fs_sky"), &[], tri, None, depth(false, wgpu::CompareFunction::Always));
-        let sprite_pipe = pipe("sprites", &shader, &layout, "vs_sprite", Some("fs_sprite"), &[Some(sprite_layout.clone()), Some(instance_layout.clone())], tri, None, depth(false, wgpu::CompareFunction::Always));
+        let sprite_pipe = pipe("sprites", &shader, &sprite_pl, "vs_sprite", Some("fs_sprite"), &[Some(sprite_layout.clone()), Some(instance_layout.clone())], tri, None, depth(false, wgpu::CompareFunction::Always));
         let line3_pipe = pipe("lines 3d", &shader, &line_layout, "vs_line", Some("fs_line"), &[Some(line_vlayout.clone())], lines, None, depth(false, wgpu::CompareFunction::LessEqual));
         let line2_pipe = pipe("lines 2d", &shader, &line_layout, "vs_line", Some("fs_line"), &[Some(line_vlayout)], lines, None, depth(false, wgpu::CompareFunction::Always));
         // Full-screen passes and blends of their own.
-        let pipe_b = |label: &str, vs: &str, fs: &str, buffers: &[Option<wgpu::VertexBufferLayout>], blend: Option<wgpu::BlendState>, ds: Option<wgpu::DepthStencilState>| {
+        let pipe_l = |pl: &wgpu::PipelineLayout, label: &str, vs: &str, fs: &str, buffers: &[Option<wgpu::VertexBufferLayout>], blend: Option<wgpu::BlendState>, ds: Option<wgpu::DepthStencilState>| {
             let targets = [Some(wgpu::ColorTargetState { format: COLOR_FORMAT, blend, write_mask: wgpu::ColorWrites::ALL })];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
-                layout: Some(&layout),
+                layout: Some(pl),
                 vertex: wgpu::VertexState { module: &shader, entry_point: Some(vs), compilation_options: Default::default(), buffers },
                 primitive: wgpu::PrimitiveState { topology: tri, ..Default::default() },
                 depth_stencil: ds,
@@ -198,6 +204,7 @@ impl Renderer {
                 cache: None,
             })
         };
+        let pipe_b = |label: &str, vs: &str, fs: &str, buffers: &[Option<wgpu::VertexBufferLayout>], blend: Option<wgpu::BlendState>, ds: Option<wgpu::DepthStencilState>| pipe_l(&layout, label, vs, fs, buffers, blend, ds);
         let add = wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
@@ -233,10 +240,10 @@ impl Renderer {
         let mul_pipe = mesh_b("meshes, multiply", "fs_mesh_mul", mul_pre, less, Some(wgpu::Face::Back));
         let top_pipe = mesh_b("meshes, on top", "fs_mesh_alpha", wgpu::BlendState::ALPHA_BLENDING, wgpu::CompareFunction::Always, Some(wgpu::Face::Back));
         let sprite_bufs = [Some(sprite_layout.clone()), Some(instance_layout.clone())];
-        let sprite_add_pipe = pipe_b("sprites, add", "vs_sprite", "fs_sprite", &sprite_bufs, Some(add_alpha), depth(false, wgpu::CompareFunction::Always));
-        let sprite_mul_pipe = pipe_b("sprites, multiply", "vs_sprite", "fs_sprite_mul", &sprite_bufs, Some(mul_pre), depth(false, wgpu::CompareFunction::Always));
+        let sprite_add_pipe = pipe_l(&sprite_pl, "sprites, add", "vs_sprite", "fs_sprite", &sprite_bufs, Some(add_alpha), depth(false, wgpu::CompareFunction::Always));
+        let sprite_mul_pipe = pipe_l(&sprite_pl, "sprites, multiply", "vs_sprite", "fs_sprite_mul", &sprite_bufs, Some(mul_pre), depth(false, wgpu::CompareFunction::Always));
         let final_pipe = pipe_b("final", "vs_sky", "fs_final", &[], None, None);
-        let light2d_pipe = pipe_b("2d lights", "vs_sprite", "fs_sprite", &[Some(sprite_layout.clone()), Some(instance_layout.clone())], Some(add_alpha), None);
+        let light2d_pipe = pipe_b("2d lights", "vs_sprite", "fs_light2d", &[Some(sprite_layout.clone()), Some(instance_layout.clone())], Some(add_alpha), None);
         let multiply_pipe = pipe_b("2d light map", "vs_sky", "fs_copy", &[], Some(multiply), depth(false, wgpu::CompareFunction::Always));
         let bright_pipe = pipe_b("bloom bright", "vs_sky", "fs_bright", &[], None, None);
         let blur_h_pipe = pipe_b("bloom blur h", "vs_sky", "fs_blur_h", &[], None, None);

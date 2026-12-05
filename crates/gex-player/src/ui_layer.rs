@@ -80,7 +80,9 @@ pub fn paint_ui(
             ObjectKind::Button => {
                 let disabled = it.props.get("disabled").is_some_and(|v| v.as_bool());
                 let id = ui.id().with(("ui button", it.object));
-                let resp = if live && !disabled { Some(ui.interact(shown, id, egui::Sense::click())) } else { None };
+                // clickable: whether clicks reach it (it looks the same); disabled: greyed and unusable.
+                let clickable = it.props.get("clickable").is_none_or(|v| v.as_bool());
+                let resp = if live && !disabled && clickable { Some(ui.interact(shown, id, egui::Sense::click())) } else { None };
                 let mut fill = c32(it.color("color"));
                 if let Some(r) = &resp {
                     if r.is_pointer_button_down_on() {

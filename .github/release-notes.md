@@ -2,6 +2,14 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.14:
+- Clickable: every 2D object with an area (Sprite2D, Label2D, Canvas2D, TileMap2D, Collider2D, Body2D) and Button has a Clickable switch, and it alone decides whether mouse events reach it. Being hidden no longer stops them. Canvases and tile maps (on their tiles) now get mouse events too, and OBJECTS_AT / OBJECTS_IN / POINT_ON find hidden things and canvases.
+- One switch, one job, everywhere:
+  - Lit (2D) only decides lighting. Unlit sprites used to be drawn on top of every lit one whatever their layer; now each sprite is lit as it's drawn, so layers hold.
+  - Visible only decides drawing: hidden particles keep emitting (Emitting decides that).
+  - Particles3D: Glow only makes them glow (bloom); the new Lit switch decides whether lights and shade touch them (before, they always ignored lights).
+  - Mesh3D's Collision switch is shown as Solid, like every other object's.
+
 New in 0.8.13:
 - Fixed: hidden things stopped colliding. A solid sprite or canvas, a Collider2D/3D or a body that's hidden (or inside something hidden) is still solid and still touched (COLLIDING, on_collide...). Their outlines show with Colliders on, hidden or not.
 - Fixed: on a TileMap2D whose origin isn't 0,0, painting tiles in the blueprint view, TILE_AT and FIND_PATH were off by the origin (tiles landed beside the mouse).

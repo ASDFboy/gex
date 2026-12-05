@@ -838,6 +838,10 @@ impl Renderer {
         pass.set_vertex_buffer(0, self.quad.vb.slice(..));
         pass.set_vertex_buffer(1, self.instances.as_ref().unwrap().slice(..));
         pass.set_index_buffer(self.quad.ib.slice(..), wgpu::IndexFormat::Uint32);
+        // The 2D light map, for lit sprites (each says whether it's lit).
+        if let Some(t) = &self.target {
+            pass.set_bind_group(2, &t.light.1, &[]);
+        }
         let mut current: Option<(Blend, &str)> = None;
         for (tex, px, blend, start, count, shader) in batches {
             if current != Some((*blend, shader.as_str())) {

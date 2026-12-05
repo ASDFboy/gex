@@ -2084,7 +2084,12 @@ impl Game {
             let p = glam::Vec2::new(st.input.mouse[0], st.input.mouse[1]);
             let mut now = HashSet::new();
             for id in &ids {
-                let precise = st.tree.get(*id).is_some_and(|n| n.prop("mouse_precise").is_some_and(|v| v.as_bool()));
+                // Its clickable switch says whether mouse events reach it (nothing else does).
+                let Some(n) = st.tree.get(*id) else { continue };
+                if !n.prop("clickable").is_none_or(|v| v.as_bool()) {
+                    continue;
+                }
+                let precise = n.prop("mouse_precise").is_some_and(|v| v.as_bool());
                 if crate::hit::point_on(st, *id, p, precise) {
                     now.insert(*id);
                 }
@@ -2095,7 +2100,7 @@ impl Game {
                 v
             };
             // The objects that can have the mouse on them, in tree order.
-            let order: Vec<ObjectId> = st.tree.of_kinds(&[ObjectKind::Sprite2D, ObjectKind::Collider2D, ObjectKind::Body2D, ObjectKind::Label2D]).iter().copied().filter(|i| ids.contains(i) || was_hovered.contains(i)).collect();
+            let order: Vec<ObjectId> = st.tree.of_kinds(&[ObjectKind::Sprite2D, ObjectKind::Collider2D, ObjectKind::Body2D, ObjectKind::Label2D, ObjectKind::Canvas2D, ObjectKind::TileMap2D]).iter().copied().filter(|i| ids.contains(i) || was_hovered.contains(i)).collect();
             (order, now, sorted(&st.input.mouse_pressed), sorted(&st.input.mouse_down), sorted(&st.input.mouse_released))
         };
         let was = std::mem::take(&mut self.hovered);

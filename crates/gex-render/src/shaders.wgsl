@@ -68,6 +68,9 @@ struct Globals {
 @group(1) @binding(6) var height_tex: texture_2d<f32>;
 @group(1) @binding(7) var ao_tex: texture_2d<f32>;
 @group(1) @binding(8) var sky_tex: texture_2d<f32>;
+// Sprites only: the 2D light map (lit sprites are multiplied by it where they're drawn).
+@group(2) @binding(0) var light_tex: texture_2d<f32>;
+@group(2) @binding(1) var light_samp: sampler;
 
 fn encode(c: vec4<f32>) -> vec4<f32> {
     let lo = c.rgb * 12.92;
@@ -477,6 +480,9 @@ struct SpriteOut {
     @location(4) world: vec2<f32>,
     // how much of the texture the picture covers (less than 1: padded out for compression)
     @location(5) k: vec2<f32>,
+    // where it is on the screen, and 1 when the 2D light map darkens it
+    @location(6) ndc: vec2<f32>,
+    @location(7) lit: f32,
 };
 
 // The drawn sprite's k (see SpriteOut), for sprite_texture.
@@ -494,7 +500,19 @@ fn vs_sprite(v: SpriteIn, i: InstanceIn) -> SpriteOut {
     o.values = i.extra0;
     o.world = w.xy;
     o.k = vec2<f32>(1.0) - i.extra1.xy;
+    o.ndc = o.clip.xy / o.clip.w;
+    o.lit = i.extra1.z;
     return o;
+}
+
+// A lit sprite's (screen) color, darkened by the 2D light map where it is. Done per sprite, so a
+// sprite that isn't lit still draws in its own place among the others.
+fn sprite_light(o: SpriteOut, c: vec4<f32>) -> vec4<f32> {
+    if (o.lit < 0.5) {
+        return c;
+    }
+    let l = textureSampleLevel(light_tex, light_samp, vec2<f32>(o.ndc.x * 0.5 + 0.5, 0.5 - o.ndc.y * 0.5), 0.0);
+    return vec4<f32>(c.rgb * l.rgb, c.a);
 }
 
 // Screen colors (sRGB) back to linear light.
@@ -572,13 +590,23 @@ fn fs_sprite(o: SpriteOut) -> @location(0) vec4<f32> {
         if (c.a < 0.004) {
             discard;
         }
-        return encode(c);
+        return sprite_light(o, encode(c));
     }
     let c = sprite_base(o);
     if (c.a < 0.004) {
         discard;
     }
-    return c;
+    return sprite_light(o, c);
+}
+
+// Lights drawn into the 2D light map (that map can't be read while it's drawn into).
+@fragment
+fn fs_light2d(o: SpriteOut) -> @location(0) vec4<f32> {
+    let c = sprite_texel(o);
+    if (c.a < 0.004) {
+        discard;
+    }
+    return encode(c);
 }
 
 @fragment

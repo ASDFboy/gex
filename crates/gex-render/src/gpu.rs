@@ -28,7 +28,8 @@ pub(crate) fn build_sprite_pipeline(device: &wgpu::Device, globals_layout: &wgpu
     let sm = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(path), source: wgpu::ShaderSource::Wgsl(src.into()) });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("gex sprite shader"),
-        bind_group_layouts: &[Some(globals_layout), Some(tex_layout)],
+        // (The texture, then the 2D light map: tex_layout both.)
+        bind_group_layouts: &[Some(globals_layout), Some(tex_layout), Some(tex_layout)],
         immediate_size: 0,
     });
     let sprite_attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2];
@@ -277,7 +278,7 @@ pub(crate) fn make_tex_levels(device: &wgpu::Device, queue: &wgpu::Queue, layout
 /// A custom sprite shader's whole WGSL: GEX's shaders, the user's fn sprite, and its fragment entry points.
 pub(crate) fn sprite_source(path: &str, user: &str) -> String {
     format!(
-        "{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_sprite_custom(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    if (c.a < 0.004) {{\n        discard;\n    }}\n    return c;\n}}\n\n@fragment\nfn fs_sprite_custom_mul(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    return vec4<f32>(c.rgb * c.a, c.a);\n}}\n",
+        "{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_sprite_custom(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    if (c.a < 0.004) {{\n        discard;\n    }}\n    return sprite_light(o, c);\n}}\n\n@fragment\nfn fs_sprite_custom_mul(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    return vec4<f32>(c.rgb * c.a, c.a);\n}}\n",
         include_str!("shaders.wgsl"),
         path,
         user

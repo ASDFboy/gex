@@ -142,9 +142,8 @@ fn solid_at(mask: &AlphaMask, region: Region, u: f32, v: f32) -> bool {
 /// Whether a 2D world point is on an object. `precise`: only a Sprite2D's visible pixels.
 pub fn point_on(st: &mut WorldState, id: ObjectId, p: Vec2, precise: bool) -> bool {
     let Some(n) = st.tree.get(id) else { return false };
-    if !st.tree.visible_in_tree(id) {
-        return false;
-    }
+    // (Shown or hidden alike: what's at a point doesn't depend on being drawn. Whether mouse
+    // events reach it is its clickable switch, checked where they're sent.)
     // (Collision shapes from their middle: shape_matrix.)
     let m = st.tree.shape_matrix(id);
     let mut m2 = m;
@@ -200,6 +199,18 @@ pub fn point_on(st: &mut WorldState, id: ObjectId, p: Vec2, precise: bool) -> bo
                 local.x.abs() <= w / 2.0 && local.y.abs() <= h / 2.0
             }
         }
+        // (From the middle, as shape_matrix gives it.)
+        ObjectKind::Canvas2D => {
+            let (cw, ch) = (n.num("width", 256.0) as f32, n.num("height", 256.0) as f32);
+            local.x.abs() <= cw / 2.0 && local.y.abs() <= ch / 2.0
+        }
+        // A tile map: on one of its tiles (empty cells don't count).
+        ObjectKind::TileMap2D => {
+            let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
+            let grid = gex_core::tiles::parse(n.text("tiles"));
+            let (c, r) = ((local.x / tw).floor() as i32, (local.y / th).floor() as i32);
+            gex_core::tiles::get(&grid, c, r) >= 0
+        }
         ObjectKind::Label2D => {
             let (text, size, font, wrap) = (n.text("text").to_string(), n.num("size", 16.0) as f32, n.text("font").to_string(), n.num("wrap_width", 0.0) as f32);
             let a = gex_core::render::label_anchor(n);
@@ -223,6 +234,16 @@ fn local_box(st: &mut WorldState, id: ObjectId) -> Option<(Vec2, Vec2)> {
             Some((Vec2::ZERO, Vec2::new(w, h)))
         }
         ObjectKind::Collider2D => Some((Vec2::new(-w / 2.0, -h / 2.0), Vec2::new(w / 2.0, h / 2.0))),
+        ObjectKind::Canvas2D => {
+            let (cw, ch) = (n.num("width", 256.0) as f32, n.num("height", 256.0) as f32);
+            Some((Vec2::new(-cw / 2.0, -ch / 2.0), Vec2::new(cw / 2.0, ch / 2.0)))
+        }
+        ObjectKind::TileMap2D => {
+            let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
+            let grid = gex_core::tiles::parse(n.text("tiles"));
+            let cols = grid.iter().map(|r| r.len()).max().unwrap_or(0);
+            Some((Vec2::ZERO, Vec2::new(cols as f32 * tw, grid.len() as f32 * th)))
+        }
         ObjectKind::Body2D => {
             if matches!(n.text("shape"), "circle" | "ball") {
                 let r = n.num("radius", 16.0) as f32;
@@ -245,7 +266,7 @@ fn local_box(st: &mut WorldState, id: ObjectId) -> Option<(Vec2, Vec2)> {
 /// The 2D objects that can be found by place (sprites, labels, colliders, bodies), the one
 /// drawn on top first (higher z and layer, then later in the tree).
 fn by_place(st: &WorldState) -> Vec<ObjectId> {
-    let ids = st.tree.of_kinds(&[ObjectKind::Sprite2D, ObjectKind::Label2D, ObjectKind::Collider2D, ObjectKind::Body2D]);
+    let ids = st.tree.of_kinds(&[ObjectKind::Sprite2D, ObjectKind::Label2D, ObjectKind::Collider2D, ObjectKind::Body2D, ObjectKind::Canvas2D, ObjectKind::TileMap2D]);
     let mut v: Vec<(f64, usize, ObjectId)> = ids.iter().enumerate().map(|(i, id)| (gex_core::render::draw_order(&st.tree, *id) as f64, i, *id)).collect();
     v.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
     v.into_iter().map(|x| x.2).collect()
@@ -260,9 +281,6 @@ pub fn objects_at(st: &mut WorldState, p: Vec2, precise: bool) -> Vec<ObjectId> 
 pub fn objects_in(st: &mut WorldState, lo: Vec2, hi: Vec2) -> Vec<ObjectId> {
     let mut out = Vec::new();
     for id in by_place(st) {
-        if !st.tree.visible_in_tree(id) {
-            continue;
-        }
         let Some((a, b)) = local_box(st, id) else { continue };
         let m = st.tree.shape_matrix(id);
         let corners = [a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)].map(|c| m.transform_point3(c.extend(0.0)).truncate());

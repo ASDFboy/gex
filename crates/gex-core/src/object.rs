@@ -254,6 +254,7 @@ impl ObjectKind {
                 ("value_2", Num(0.0)),
                 ("value_3", Num(0.0)),
                 ("value_4", Num(0.0)),
+                ("clickable", Bool(true)),
             ],
             ObjectKind::Canvas2D => vec![
                 ("width", Num(256.0)),
@@ -266,6 +267,7 @@ impl ObjectKind {
                 ("layer", Num(0.0)),
                 ("filter", Text("project".into())),
                 ("lit", Bool(false)),
+                ("clickable", Bool(true)),
             ],
             ObjectKind::Light2D => vec![("color", Color([1.0, 0.9, 0.7, 1.0])), ("energy", Num(1.0)), ("radius", Num(200.0)), ("texture", Res(String::new()))],
             ObjectKind::TileMap2D => vec![
@@ -283,6 +285,7 @@ impl ObjectKind {
                 ("blend", Text("normal".into())),
                 ("filter", Text("project".into())),
                 ("lit", Bool(true)),
+                ("clickable", Bool(true)),
             ],
             ObjectKind::Particles2D => vec![
                 ("emitting", Bool(true)),
@@ -350,6 +353,7 @@ impl ObjectKind {
                 ("slice", Num(0.0)),
                 ("anchor", Text("top_left".into())),
                 ("opacity", Num(1.0)),
+                ("clickable", Bool(true)),
             ],
             ObjectKind::Label => vec![
                 ("text", Text("Label".into())),
@@ -443,6 +447,7 @@ impl ObjectKind {
                 ("wrap_width", Num(0.0)),
                 ("outline", Num(0.0)),
                 ("outline_color", Color([0.0, 0.0, 0.0, 1.0])),
+                ("clickable", Bool(true)),
             ],
             ObjectKind::Camera2D => vec![
                 ("zoom", Num(1.0)),
@@ -455,7 +460,7 @@ impl ObjectKind {
                 ("limit_bottom", Num(720.0)),
                 ("ambient", Color([1.0; 4])),
             ],
-            ObjectKind::Collider2D => vec![("width", Num(32.0)), ("height", Num(32.0)), ("layer", Text(String::new())), ("mask", Text(String::new()))],
+            ObjectKind::Collider2D => vec![("width", Num(32.0)), ("height", Num(32.0)), ("layer", Text(String::new())), ("mask", Text(String::new())), ("clickable", Bool(true))],
             ObjectKind::Collider3D => vec![
                 ("shape", Text("box".into())),
                 ("width", Num(1.0)),
@@ -569,6 +574,7 @@ impl ObjectKind {
                 ("color_end", Color([1.0, 0.3, 0.1, 0.0])),
                 ("area", Num(0.0)),
                 ("glow", Bool(true)),
+                ("lit", Bool(false)),
                 ("opacity", Num(1.0)),
                 ("filter", Text("project".into())),
                 ("fog", Bool(true)),
@@ -651,6 +657,7 @@ impl ObjectKind {
                 ("modulate", Color([1.0; 4])),
                 ("layer", Text(String::new())),
                 ("mask", Text(String::new())),
+                ("clickable", Bool(true)),
             ],
             ObjectKind::Body3D => vec![
                 ("body", Text("dynamic".into())),

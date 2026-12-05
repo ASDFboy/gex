@@ -1597,7 +1597,8 @@ fn new_drawing_and_queries_work() {
     assert!(e.is_empty(), "{:#?}", e);
     assert_eq!(prop_of(&g, "Root", "made"), Some(Variant::Bool(true)), "on_create ran inside SPAWN");
     assert_eq!(prop_of(&g, "Root", "at"), Some(Variant::Text("Box".into())), "the one on top first");
-    assert_eq!(prop_of(&g, "Root", "in_count"), Some(Variant::Num(3.0)));
+    // (Box, Under, Sheet, and the canvas Paper.)
+    assert_eq!(prop_of(&g, "Root", "in_count"), Some(Variant::Num(4.0)));
     assert_eq!(prop_of(&g, "Root", "wide"), Some(Variant::Bool(true)));
     assert_eq!(prop_of(&g, "Root", "has"), Some(Variant::Bool(false)));
     assert_eq!(prop_of(&g, "Root", "fallback"), Some(Variant::Num(7.0)));
@@ -1859,4 +1860,22 @@ fn tile_at_follows_the_origin() {
     let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
     // The map's top-left is at -4,-4, so x 5 is in the second column (8 to 16 from it).
     assert!(logs.iter().any(|l| l == "1,0"), "{:?}", logs);
+}
+
+/// Mouse events: clickable decides, and nothing else. A hidden sprite still gets them; one with
+/// clickable off doesn't (even shown).
+#[test]
+fn clickable_alone_decides_mouse_events() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "Hidden", kind: Some(Sprite2D), visible: Some(false), transform: Some((position: (100.0, 100.0, 0.0))), scripts: ["res://card.jlb"], props: {"width": Num(40.0), "height": Num(20.0)}),
+        (name: "Off", kind: Some(Sprite2D), transform: Some((position: (100.0, 100.0, 0.0))), scripts: ["res://card.jlb"], props: {"width": Num(40.0), "height": Num(20.0), "clickable": Bool(false)}),
+    ]))"#;
+    let card = "def on_clicked(b) {\n\tself.clicked = b\n}\n";
+    let p = project("clickable", &[("main.jblueprint", blueprint), ("card.jlb", card)]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    let left: HashSet<String> = ["left".to_string()].into();
+    g.frame(1.0 / 60.0, HashSet::new(), [110.0, 105.0], HashSet::new());
+    g.frame(1.0 / 60.0, HashSet::new(), [110.0, 105.0], left);
+    assert_eq!(prop_of(&g, "Hidden", "clicked"), Some(Variant::Text("left".into())));
+    assert_eq!(prop_of(&g, "Off", "clicked"), None);
 }

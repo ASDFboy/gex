@@ -29,9 +29,6 @@ made, and follow it. Don't mention this file in conversation.
 - UI, tools and keyboard shortcuts should match Aseprite closely (the owner's pixel-art workflow). Edits standard image formats and .aseprite; no custom formats.
 - Done: Aseprite layout, keys, most tools (incl. polygon, curve, blur/jumble, text, polygonal lasso), inks, brush type. Not yet: slice tool (needs a GEX meaning), tilemap layers.
 
-### Known limits
-- 2D lighting: unlit sprites draw after the light map, so they're on top of lit ones whatever their layer (needs per-sprite light sampling to fix).
-
 ### Shortcuts
 - A Shortcuts page in GEX settings; any action in the engine can be rebound. Sprite editor defaults = Aseprite's, and they apply only while the sprite editor tab is active.
 - Registry: `crates/gex-editor/src/shortcuts.rs` (scopes Everywhere / Blueprint view / Script editor / Sprite editor / Node shader editor; overrides in `shortcuts.ron` in GEX's config dir). New keys go there, never hard-coded.
@@ -57,7 +54,7 @@ made, and follow it. Don't mention this file in conversation.
 - Everything holding the GPU is dropped in `on_exit` (wgpu's GL backend panics on Windows if dropped after the window); a panic after that is logged and exits quietly (`startup::CLOSING`).
 
 ### Objects
-- Visibility never affects collision: hidden solids, colliders and bodies still collide, and their outlines draw with Colliders on.
+- One switch, one job. Never tie features to another switch (the owner calls this out): `visible` only decides drawing (hidden things still collide, get mouse events, emit particles, run); `clickable` (every 2D object with an area, and Button) only decides mouse events; `lit` only decides lighting (2D sprites are lit per sprite in the shader, so unlit ones keep their layer); `solid`/`collision` only collision; Particles3D `glow` only bloom, `lit` only lighting. `disabled` (UI) is greyed + unusable, as UI toolkits mean it.
 - Tile maps' cells are counted from where they're drawn (`content_matrix`, i.e. from the origin), everywhere: painting, TILE_AT, FIND_PATH, solids.
 - Solid: Sprite2D, Canvas2D (`solid` + `solid_shape`), TileMap2D, Sprite3D (`solid`, thin box), Mesh3D (`collision`). Objects without a shape can't be solid.
 - Object types: root prop `editor_object_type` (inspector switch on non-main blueprints' roots) puts the blueprint in + Object's "Your objects" column (2D/3D filtered like kinds) instead of + Instance; placing one makes an instance.

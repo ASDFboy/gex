@@ -17,6 +17,10 @@ pub(crate) fn fmt(n: f64, _: std::ops::RangeInclusive<usize>) -> String {
 
 /// A built-in property's name as words: border_color → "Border color" (UV, FPS... stay capitals).
 pub fn prop_label(k: &str) -> String {
+    // Mesh3D's collision is the same switch every other object calls Solid.
+    if k == "collision" {
+        return "Solid".into();
+    }
     let words: Vec<String> = k
         .split('_')
         .filter(|w| !w.is_empty())

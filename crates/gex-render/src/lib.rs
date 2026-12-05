@@ -901,7 +901,6 @@ impl Renderer {
         // ---- sprites ----
         // Batches: (texture, pixel filtering, blend, first instance, count).
         let mut sprite_batches: Vec<SpriteBatch> = Vec::new();
-        let mut unlit_batches: Vec<SpriteBatch> = Vec::new();
         let mut light_batches: Vec<SpriteBatch> = Vec::new();
         let lit_2d = gs.lights_2d && cams.draw_2d && list.ambient_2d[..3].iter().any(|c| *c < 0.999);
         if cams.draw_2d {
@@ -914,12 +913,13 @@ impl Renderer {
                 vis_hi = vis_hi.max(p);
             }
             let cam_c = list.camera2d.map(|c| c.center).unwrap_or_default();
-            let push = |inst: &mut Vec<Instance>, batches: &mut Vec<SpriteBatch>, model: Mat4, color: [f32; 4], uv: [f32; 4], tex: &str, pixel: bool, blend: Blend, fx: ([f32; 4], [f32; 4], &str), k: [f32; 2]| {
+            // k: how much of the texture the picture covers, then 1 when the 2D light map darkens it.
+            let push = |inst: &mut Vec<Instance>, batches: &mut Vec<SpriteBatch>, model: Mat4, color: [f32; 4], uv: [f32; 4], tex: &str, pixel: bool, blend: Blend, fx: ([f32; 4], [f32; 4], &str), k: [f32; 3]| {
                 let start = inst.len() as u32;
                 let mut i = Instance::flat(model, color, uv);
                 i.mat = fx.0;
                 i.extra0 = fx.1;
-                i.extra1 = [1.0 - k[0], 1.0 - k[1], 0.0, 0.0];
+                i.extra1 = [1.0 - k[0], 1.0 - k[1], k[2], 0.0];
                 // A canvas holds its colors premultiplied by alpha: the shader is told so.
                 if is_canvas(tex) {
                     i.color[3] -= 2.0;
@@ -959,13 +959,16 @@ impl Renderer {
                     // Still loading: in the editor, a faint box where it goes.
                     if overlay.placeholders {
                         let model = s.model * local;
-                        push(&mut inst, &mut sprite_batches, model, [0.5, 0.5, 0.55, 0.25], [0.0, 0.0, 1.0, 1.0], "", true, Blend::Normal, ([0.0; 4], [0.0; 4], ""), [1.0, 1.0]);
+                        push(&mut inst, &mut sprite_batches, model, [0.5, 0.5, 0.55, 0.25], [0.0, 0.0, 1.0, 1.0], "", true, Blend::Normal, ([0.0; 4], [0.0; 4], ""), [1.0, 1.0, 0.0]);
                     }
                     continue;
                 }
                 let (tex_size, k) = { let t = self.tex(&s.texture, pixel); (t.size, t.uv_k) };
-                // Unlit sprites draw after the 2D light map, so the dark doesn't touch them.
-                let batches = if lit_2d && !s.lit { &mut unlit_batches } else { &mut sprite_batches };
+                // Lit sprites are darkened by the 2D light map as they're drawn (each in its own
+                // place among the others, lit or not). (Multiply-blended ones darken what's
+                // under them, which is lit already.)
+                let k = [k[0], k[1], if lit_2d && s.lit && s.blend != Blend::Multiply { 1.0 } else { 0.0 }];
+                let batches = &mut sprite_batches;
                 let mut uv = region_uv(s.region, tex_size);
                 if s.flip[0] {
                     uv.swap(0, 2);
@@ -1046,7 +1049,7 @@ impl Renderer {
                 for l in &list.lights_2d {
                     let model = Mat4::from_translation(Vec3::new(l.pos.x - l.radius, l.pos.y - l.radius, 0.0)) * Mat4::from_scale(Vec3::new(l.radius * 2.0, l.radius * 2.0, 1.0));
                     let tex = if l.texture.is_empty() { "@glow" } else { l.texture.as_str() };
-                    push(&mut inst, &mut light_batches, model, srgb_to_linear(l.color), [0.0, 0.0, 1.0, 1.0], tex, true, Blend::Add, ([0.0; 4], [0.0; 4], ""), [1.0, 1.0]);
+                    push(&mut inst, &mut light_batches, model, srgb_to_linear(l.color), [0.0, 0.0, 1.0, 1.0], tex, true, Blend::Add, ([0.0; 4], [0.0; 4], ""), [1.0, 1.0, 0.0]);
                 }
             }
         }
@@ -1335,16 +1338,15 @@ impl Renderer {
                 pass.set_vertex_buffer(0, self.lines.as_ref().unwrap().slice(..));
                 pass.draw(0..n3, 0..1);
             }
-            if cams.draw_2d && !sprite_batches.is_empty() {
-                self.draw_sprites(&mut pass, &sprite_batches);
-            }
+            // The light map over what's there before the sprites (the background, 3D): the
+            // sprites light themselves as they're drawn.
             if lit_2d {
                 pass.set_pipeline(&self.multiply_pipe);
                 pass.set_bind_group(1, &t.light.1, &[]);
                 pass.draw(0..3, 0..1);
             }
-            if cams.draw_2d && !unlit_batches.is_empty() {
-                self.draw_sprites(&mut pass, &unlit_batches);
+            if cams.draw_2d && !sprite_batches.is_empty() {
+                self.draw_sprites(&mut pass, &sprite_batches);
             }
             if n2 > 0 {
                 pass.set_pipeline(&self.line2_pipe);
