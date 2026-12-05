@@ -171,4 +171,4 @@ How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Credits
 
-Icons: [Silk](http://www.famfamfam.com/lab/icons/silk/) by Mark James and [Silk Companion](https://damieng.com/creative/icons/silk-companion-1-icons) by Damien Guard, Creative Commons Attribution 2.5.
+Icons: [Silk](http://www.famfamfam.com/lab/icons/silk/) by Mark James and [Silk Companion](https://damieng.com/creative/icons/silk-companion-1-icons) by Damien Guard, Creative Commons Attribution 2.5; [Oxygen](https://github.com/KDE/oxygen-icons) by the KDE community, LGPL 3 (crates/gex-editor/assets/OXYGEN-LICENSE.txt).

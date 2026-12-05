@@ -124,7 +124,7 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
         for id in tree.walk() {
             let n = &tree.objects[id];
             if matches!(n.kind, ObjectKind::Body3D | ObjectKind::Collider3D) {
-                let color = if n.kind == ObjectKind::Collider3D { [0.95, 0.75, 0.3, 0.8] } else { [0.3, 0.9, 0.5, 0.7] };
+                let color = st.collider_color;
                 let size = if matches!(n.text("shape"), "sphere" | "ball") {
                     Vec3::splat(n.num("radius", 0.5) as f32 * 2.0)
                 } else {
@@ -151,7 +151,7 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
             o.quad2([[0.0, 0.0], [w as f32, 0.0], [w as f32, h as f32], [0.0, h as f32]], [0.6, 0.6, 0.9, 0.5]);
         }
         for c in list.colliders.iter().filter(|_| st.show_colliders) {
-            o.quad2(corners(c.model, c.size, Vec2::splat(0.5)), [0.3, 0.9, 0.5, 0.8]);
+            o.quad2(corners(c.model, c.size, Vec2::splat(0.5)), st.collider_color);
         }
 
         for sel in st.selection.iter().copied().chain(st.selected).filter(|s| tree.contains(*s)) {
@@ -310,8 +310,11 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         ui.separator();
         let r = ui.checkbox(&mut st.show_grid, "Grid").tip("Shows or hides the grid in the blueprint view. It isn't part of the game.");
         crate::docs::mark(ui, r.rect, "ui:grid");
-        let r = ui.checkbox(&mut st.show_colliders, "Colliders").tip("Outline 2D colliders and bodies (in the editor and while playing)");
+        let r = ui.checkbox(&mut st.show_colliders, "Colliders").tip("Outline colliders and bodies (in the editor and while playing)");
         crate::docs::mark(ui, r.rect, "ui:colliders");
+        if st.show_colliders {
+            ui.color_edit_button_rgba_unmultiplied(&mut st.collider_color).tip("The colour colliders and bodies are outlined in");
+        }
         if st.playing.is_none() && st.tree.walk().into_iter().any(|i| matches!(st.tree.objects[i].kind, ObjectKind::Particles2D | ObjectKind::Particles3D)) {
             ui.checkbox(&mut st.animate_particles, "Particles").tip("Particles play here as they will in the game (at up to 30 frames a second, while GEX is the window in front). Off: they hold still.");
         }
@@ -510,6 +513,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                 if let Some((g, handle)) = grabbed {
                     let objects: Vec<(ObjectId, Mat4)> = st.selected_roots().into_iter().map(|i| (i, st.tree.global_matrix(i))).collect();
                     let starts = objects.iter().map(|(i, _)| (*i, st.tree.objects[*i].transform)).collect();
+                    st.begin_change(if st.origin_mode { "drag origin" } else { "drag" });
                     ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot: g.pivot, screen_start: to_px(pp), handle, giz: g, starts }));
                 }
                 if let Some(h) = hit {
@@ -525,6 +529,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                     let pivot = st.tree.pivot(h);
                     if let Some(g) = Gizmo::new(&cams, st.mode_3d, st.tool, pivot, hm.to_scale_rotation_translation().1, ppp) {
                         let starts = objects.iter().map(|(i, _)| (*i, st.tree.objects[*i].transform)).collect();
+                        st.begin_change(if st.origin_mode { "drag origin" } else { "drag" });
                         ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot, screen_start: to_px(pp), handle: Handle::Free, giz: g, starts }));
                     }
                 }
@@ -655,7 +660,13 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
             }
         }
         if resp.drag_stopped() {
-            ui.data_mut(|d| d.remove::<Drag>(drag_id));
+            let d = ui.data(|m| m.get_temp::<Drag>(drag_id));
+            ui.data_mut(|m| m.remove::<Drag>(drag_id));
+            if let Some(d) = d {
+                // Only a click (or let go where it started): no undo step.
+                let same = d.starts.iter().all(|(i, t)| st.tree.get(*i).is_none_or(|n| n.transform == *t));
+                st.end_change(same);
+            }
         }
         if resp.clicked() {
             if let Some(pp) = pointer.filter(|pp| giz.is_none_or(|g| g.hit(&cams, to_px(*pp), ppp).is_none())) {
@@ -677,7 +688,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         // Colliders stay visible while playing (unless switched off), as a debugging aid.
         let mut o = Overlay::default();
         for c in list.colliders.iter().filter(|_| st.show_colliders) {
-            o.quad2(corners(c.model, c.size, Vec2::splat(0.5)), [0.3, 0.9, 0.5, 0.5]);
+            o.quad2(corners(c.model, c.size, Vec2::splat(0.5)), st.collider_color);
         }
         o
     } else {

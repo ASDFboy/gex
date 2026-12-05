@@ -2,6 +2,14 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.12:
+- KDE's Oxygen icons: pick them for GEX itself (GEX settings → Appearance → Icons: Silk or Oxygen), and choose any of them as an object's or blueprint's icon (the icon picker has Silk and Oxygen).
+- Object types: a blueprint's root has an **Object type** switch (any blueprint but the main one). Switched on, the blueprint is offered in + Object, in a column of its own, instead of + Instance.
+- Solid on more objects: Canvas2D (a wall its size, box or circle) and Sprite3D (a thin wall), as well as Sprite2D, TileMap2D and Mesh3D (collision).
+- The colour colliders are outlined in can be picked (the colour button beside Colliders in the view's toolbar); it's used in the editor and while playing.
+- 3D rotations are shown as yaw, pitch and roll; "Origin turn" is now "Origin Rotation".
+- Fixed: undo and redo after moving objects in the blueprint view. Two moves close together were one step, and clicking an object (without moving it) made an empty step and lost redo.
+
 New in 0.8.11:
 - The node shader editor looks like the rest of GEX: glass panels, the blueprint view's background and grid, boxes drawn like GEX's windows in the theme's colours, a box list like the hierarchy (click a box, or drag it onto the canvas), and a tidier Preview panel with its mesh and picture choices in its header.
 - Double-clicking a picture in the asset browser opens it in the Sprite editor, in its own tab.

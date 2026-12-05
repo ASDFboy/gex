@@ -76,9 +76,10 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
             if flat {
                 drag(ui, &mut t.rotation.z, 1.0, "°");
             } else {
-                drag(ui, &mut t.rotation.x, 1.0, "x ");
-                drag(ui, &mut t.rotation.y, 1.0, "y ");
-                drag(ui, &mut t.rotation.z, 1.0, "z ");
+                // 3D: y up, so turning around y is yaw, around x pitch, around z roll.
+                drag(ui, &mut t.rotation.y, 1.0, "yaw ");
+                drag(ui, &mut t.rotation.x, 1.0, "pitch ");
+                drag(ui, &mut t.rotation.z, 1.0, "roll ");
             }
         });
         ui.end_row();
@@ -104,14 +105,14 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
             }
         });
         ui.end_row();
-        ui.label("Origin turn").tip("The origin's own turn: its children are placed turned by it, while what this object draws stays as it is. (Turn it in the view with the Origin switch and Rotate.) Scripts: self.origin_rotation.");
+        ui.label("Origin Rotation").tip("The origin's own rotation: its children are placed turned by it, while what this object draws stays as it is. (Turn it in the view with the Origin switch and Rotate.) Scripts: self.origin_rotation.");
         ui.horizontal(|ui| {
             if flat {
                 drag(ui, &mut t.origin_rotation.z, 1.0, "°");
             } else {
-                drag(ui, &mut t.origin_rotation.x, 1.0, "x ");
-                drag(ui, &mut t.origin_rotation.y, 1.0, "y ");
-                drag(ui, &mut t.origin_rotation.z, 1.0, "z ");
+                drag(ui, &mut t.origin_rotation.y, 1.0, "yaw ");
+                drag(ui, &mut t.origin_rotation.x, 1.0, "pitch ");
+                drag(ui, &mut t.origin_rotation.z, 1.0, "roll ");
             }
         });
         ui.end_row();
@@ -421,6 +422,20 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
                 st.tree.objects[id].props.remove("persistent");
             }
         }
+        // A blueprint's root (not the main one's): offered as a kind of object of its own.
+        let main = st.blueprint_res.as_deref().is_none_or(|r| r == st.project.config.main_blueprint);
+        if Some(id) == st.tree.root && !main {
+            let prop = crate::panels::OBJECT_TYPE_PROP;
+            let mut on = st.tree.objects[id].prop(prop).is_some_and(|v| v.as_bool());
+            if ui.checkbox(&mut on, "Object type").tip("This blueprint is offered in + Object (in a column of its own) instead of + Instance, as a kind of object of its own. Each one placed is still an instance of it, so changing this blueprint changes them all.").changed() {
+                st.will_change("object type");
+                if on {
+                    st.tree.objects[id].props.insert(prop.into(), gex_core::Variant::Bool(true));
+                } else {
+                    st.tree.objects[id].props.remove(prop);
+                }
+            }
+        }
     });
     if let Some(p) = st.tree.objects[id].instance_of.clone() {
         ui.horizontal(|ui| {
@@ -460,7 +475,7 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
         }
     }
     let custom = egui::CollapsingHeader::new("Custom properties").id_salt(("insp", &okey, "Custom properties")).default_open(st.inspector_mem.is_open(&okey, "Custom properties")).show(ui, |ui| {
-        let keys: Vec<String> = st.tree.objects[id].props.keys().filter(|k| !defaults.contains(&k.as_str()) && k.as_str() != crate::icons::PROP && k.as_str() != COLOR_PROP && !vars.contains(k)).cloned().collect();
+        let keys: Vec<String> = st.tree.objects[id].props.keys().filter(|k| !defaults.contains(&k.as_str()) && k.as_str() != crate::icons::PROP && k.as_str() != crate::panels::OBJECT_TYPE_PROP && k.as_str() != COLOR_PROP && !vars.contains(k)).cloned().collect();
         let mut remove = None;
         // (No grid at all when there are none: an empty one leaves a gap.)
         if !keys.is_empty() {

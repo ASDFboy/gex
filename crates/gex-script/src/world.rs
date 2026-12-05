@@ -1500,15 +1500,16 @@ impl Game {
             st.tile_boxes.insert(id, (key, boxes[first..].to_vec()));
         }
         st.tile_boxes.retain(|k, _| keep.contains(k));
-        // Sprites switched to solid are walls their own size.
-        for &id in st.tree.of_kinds(&[ObjectKind::Sprite2D]).iter() {
+        // Sprites and canvases switched to solid are walls their own size.
+        for &id in st.tree.of_kinds(&[ObjectKind::Sprite2D, ObjectKind::Canvas2D]).iter() {
             let n = &st.tree.objects[id];
-            if n.kind != ObjectKind::Sprite2D || !n.prop("solid").is_some_and(|v| v.as_bool()) || !st.tree.visible_in_tree(id) {
+            if !matches!(n.kind, ObjectKind::Sprite2D | ObjectKind::Canvas2D) || !n.prop("solid").is_some_and(|v| v.as_bool()) || !st.tree.visible_in_tree(id) {
                 continue;
             }
-            // The sprite's own box (or circle), turned and scaled the way it is.
+            // Its own box (or circle), turned and scaled the way it is.
             let m = st.tree.content_matrix(id);
-            let (w, h) = (n.num("width", 32.0) as f32, n.num("height", 32.0) as f32);
+            let d = if n.kind == ObjectKind::Canvas2D { 256.0 } else { 32.0 };
+            let (w, h) = (n.num("width", d) as f32, n.num("height", d) as f32);
             let mid = (glam::Vec2::splat(0.5) - gex_core::render::pivot_of(n)) * glam::Vec2::new(w, h);
             let center = m.transform_point3(mid.extend(0.0)).truncate();
             let (sx, sy) = (m.x_axis.truncate().length(), m.y_axis.truncate().length());
@@ -1521,18 +1522,22 @@ impl Game {
             }
         }
         st.physics.statics_2d = boxes;
-        // Mesh3D objects with collision on become static triangle meshes.
+        // Mesh3D objects with collision on become static triangle meshes (and solid Sprite3Ds
+        // thin boxes their size).
         let mut meshes = Vec::new();
         let mut keep = HashSet::new();
-        for &id in st.tree.of_kinds(&[ObjectKind::Mesh3D]).iter() {
+        for &id in st.tree.of_kinds(&[ObjectKind::Mesh3D, ObjectKind::Sprite3D]).iter() {
             let n = &st.tree.objects[id];
-            if n.kind != ObjectKind::Mesh3D || !n.prop("collision").is_some_and(|v| v.as_bool()) {
+            let sprite = n.kind == ObjectKind::Sprite3D;
+            let on = if sprite { n.prop("solid") } else { n.prop("collision") };
+            if !matches!(n.kind, ObjectKind::Mesh3D | ObjectKind::Sprite3D) || !on.is_some_and(|v| v.as_bool()) {
                 continue;
             }
-            let mesh = n.text("mesh").to_string();
+            let mesh = if sprite { "cube".to_string() } else { n.text("mesh").to_string() };
             let terrain = mesh.eq_ignore_ascii_case("terrain");
             let detail = n.num("terrain_detail", 128.0).clamp(1.0, 1024.0) as u32;
             let m = st.tree.content_matrix(id);
+            let m = if sprite { m * glam::Mat4::from_scale(glam::Vec3::new(n.num("width", 1.0) as f32, n.num("height", 1.0) as f32, 0.05)) } else { m };
             let key = if terrain { format!("terrain {} {} {:?}", n.text("heightmap"), detail, m) } else { format!("{}{:?}", mesh, m) };
             keep.insert(id);
             if st.mesh_colliders.get(&id).is_none_or(|c| c.0 != key) {

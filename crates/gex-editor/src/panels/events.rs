@@ -399,7 +399,8 @@ pub(crate) fn instance_menu(ui: &mut egui::Ui, st: &mut EditorState) {
     prefab_menu(ui, st);
     let files = project_files(ui, st);
     let open = st.blueprint_res.clone();
-    let blueprints: Vec<&str> = files.iter().filter(|(p, d)| !d && p.ends_with(".jblueprint") && Some(p) != open.as_ref()).map(|(p, _)| p.as_str()).collect();
+    // (Blueprints made object types are in + Object instead.)
+    let blueprints: Vec<&str> = files.iter().filter(|(p, d)| !d && p.ends_with(".jblueprint") && Some(p) != open.as_ref() && !crate::panels::is_object_type(st, p)).map(|(p, _)| p.as_str()).collect();
     if blueprints.is_empty() {
         ui.label(RichText::new("No other blueprints yet").color(theme::text_dim()));
         return;

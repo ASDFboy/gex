@@ -25,11 +25,36 @@ pub fn add_object_menu(ui: &mut egui::Ui, st: &mut EditorState) {
 }
 
 /// What the + Object menu picked.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum ObjectPick {
     Kind(ObjectKind),
     /// A Mesh3D set up as ground from a heightmap.
     Terrain,
+    /// A blueprint made an object type (its root's "Object type" switch): placed as an instance.
+    Custom(String),
+}
+
+/// The root property that makes a blueprint an object type of its own (+ Object, not + Instance).
+pub const OBJECT_TYPE_PROP: &str = "editor_object_type";
+
+/// Is this blueprint file an object type? Read from disk, remembered until the file changes.
+pub fn is_object_type(st: &EditorState, res: &str) -> bool {
+    object_type(st, res).is_some()
+}
+
+/// The kind of a blueprint's root when the blueprint is an object type.
+fn object_type(st: &EditorState, res: &str) -> Option<ObjectKind> {
+    thread_local! {
+        static SEEN: std::cell::RefCell<std::collections::HashMap<String, (Option<std::time::SystemTime>, Option<ObjectKind>)>> = Default::default();
+    }
+    let path = st.project.res_to_path(res)?;
+    let stamp = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    if let Some(v) = SEEN.with(|s| s.borrow().get(res).filter(|e| e.0 == stamp).map(|e| e.1)) {
+        return v;
+    }
+    let v = std::fs::read_to_string(&path).ok().and_then(|t| gex_core::blueprint::load(&t, &st.reader()).ok()).and_then(|t| t.root.map(|r| &t.objects[r]).filter(|n| n.prop(OBJECT_TYPE_PROP).is_some_and(|v| v.as_bool())).map(|n| n.kind));
+    SEEN.with(|s| s.borrow_mut().insert(res.to_string(), (stamp, v)));
+    v
 }
 
 /// Adds what the + Object menu picked under `parent` (None: where + Object puts things).
@@ -37,6 +62,16 @@ pub fn add_picked(st: &mut EditorState, pick: ObjectPick, parent: Option<ObjectI
     let kind = match pick {
         ObjectPick::Kind(k) => k,
         ObjectPick::Terrain => ObjectKind::Mesh3D,
+        ObjectPick::Custom(ref res) => {
+            // Where + Object puts things: under `parent`, or at the top of the blueprint.
+            let before = st.selected;
+            st.selected = parent.or(st.tree.root);
+            let id = st.instance_blueprint(res);
+            if id.is_none() {
+                st.selected = before;
+            }
+            return id.or(before).or(st.tree.root).unwrap_or_default();
+        }
     };
     let id = match parent {
         Some(p) => st.add_child(Some(p), kind),
@@ -63,6 +98,17 @@ pub fn add_object_menu_under(ui: &mut egui::Ui, st: &mut EditorState, parent: Op
 /// The + Object menu: kinds of objects in columns (General, 2D, UI, 3D). Gives the one
 /// clicked.
 pub fn object_menu(ui: &mut egui::Ui, st: &EditorState) -> Option<ObjectPick> {
+    // Blueprints made object types: a column of their own.
+    let files = assets::project_files(ui, st);
+    let open = st.blueprint_res.clone();
+    let root_kind = st.tree.root.map(|r| st.tree.objects[r].kind);
+    // (Only 2D ones in a 2D blueprint and 3D ones in a 3D one, as with the kinds.)
+    let fits = |k: ObjectKind| match root_kind {
+        Some(r) if r.is_2d() => !k.is_3d(),
+        Some(r) if r.is_3d() => !k.is_2d(),
+        _ => true,
+    };
+    let custom: Vec<String> = files.iter().filter(|(p, d)| !d && p.ends_with(".jblueprint") && Some(p) != open.as_ref() && object_type(st, p).is_some_and(fits)).map(|(p, _)| p.clone()).collect();
     let groups: [(&str, fn(ObjectKind) -> bool); 4] = [
         ("General", |k| !k.is_2d() && !k.is_3d() && !k.is_ui()),
         ("2D", |k| k.is_2d()),
@@ -96,6 +142,19 @@ pub fn object_menu(ui: &mut egui::Ui, st: &EditorState) -> Option<ObjectPick> {
                     let r = crate::icons::row(ui, st, &crate::icons::Icon::Silk(crate::icons::kind(ObjectKind::Mesh3D).into()), RichText::new("Terrain"), false);
                     if r.on_hover_text("A Mesh3D whose mesh is terrain: ground shaped by a heightmap picture (white highest). Set its heightmap and texture in the inspector; its scale is its size (y: the tallest hill).").clicked() {
                         out = Some(ObjectPick::Terrain);
+                        ui.close();
+                    }
+                }
+            });
+        }
+        if !custom.is_empty() {
+            ui.separator();
+            ui.vertical(|ui| {
+                ui.label(RichText::new("Your objects").color(theme::text_dim()));
+                for res in &custom {
+                    let r = crate::icons::row(ui, st, &crate::icons::blueprint(st, res), RichText::new(crate::files::blueprint_name(res)), false).tip(format!("{} (a blueprint made an object type: its root's Object type switch)", res));
+                    if r.clicked() {
+                        out = Some(ObjectPick::Custom(res.clone()));
                         ui.close();
                     }
                 }

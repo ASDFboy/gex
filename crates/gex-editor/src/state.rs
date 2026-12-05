@@ -141,6 +141,9 @@ pub struct EditorState {
     pub undo: Vec<BlueprintTree>,
     pub redo: Vec<BlueprintTree>,
     last_change: Option<(String, Instant)>,
+    /// A change being made by a drag (one undo step for all of it), and the redo steps from
+    /// before it (put back if the drag changed nothing).
+    open_change: Option<(String, Vec<BlueprintTree>)>,
     pub logs: Vec<LogLine>,
     pub scripts: HashMap<String, Script>,
     /// Scripts the dock should open as tabs.
@@ -167,6 +170,7 @@ pub struct EditorState {
     pub snap3: f32,
     pub snap_angle: f32,
     pub show_colliders: bool,
+    pub collider_color: [f32; 4],
     /// Particles play in the blueprint view (View tools: Particles).
     pub animate_particles: bool,
     /// Painting tiles into the selected TileMap2D with this tile (-1 erases).
@@ -258,6 +262,7 @@ impl EditorState {
             undo: Vec::new(),
             redo: Vec::new(),
             last_change: None,
+            open_change: None,
             logs: Vec::new(),
             scripts: HashMap::new(),
             open_requests: Vec::new(),
@@ -273,6 +278,7 @@ impl EditorState {
             cam3: EditorCamera3D::default(),
             show_grid: true,
             show_colliders: true,
+            collider_color: crate::view_tools::COLLIDER_COLOR,
             animate_particles: true,
             tile_brush: None,
             ui_images: Default::default(),
@@ -944,6 +950,12 @@ impl EditorState {
         if self.playing.is_some() {
             return;
         }
+        // Inside a drag: its one step already holds the tree from before.
+        match &self.open_change {
+            Some((w, _)) if w == what => return,
+            Some(_) => self.end_change(false),
+            None => {}
+        }
         let now = Instant::now();
         let merge = self.last_change.as_ref().is_some_and(|(w, t)| w == what && now.duration_since(*t).as_secs_f32() < 1.0);
         if !merge {
@@ -956,7 +968,34 @@ impl EditorState {
         self.last_change = Some((what.to_string(), now));
     }
 
+    /// A drag starts: one undo step for all of it, however long it takes (`end_change` at the end).
+    pub fn begin_change(&mut self, what: &str) {
+        if self.playing.is_some() {
+            return;
+        }
+        self.end_change(false);
+        let redo = std::mem::take(&mut self.redo);
+        self.undo.push(self.tree.clone());
+        if self.undo.len() > 200 {
+            self.undo.remove(0);
+        }
+        self.last_change = None;
+        self.open_change = Some((what.to_string(), redo));
+    }
+
+    /// The drag ended. `nothing_changed`: it was only a click, so its step goes and redo is as it was.
+    pub fn end_change(&mut self, nothing_changed: bool) {
+        if let Some((_, redo)) = self.open_change.take() {
+            if nothing_changed {
+                self.undo.pop();
+                self.redo = redo;
+            }
+        }
+        self.last_change = None;
+    }
+
     pub fn undo(&mut self) {
+        self.end_change(false);
         if let Some(t) = self.undo.pop() {
             self.redo.push(std::mem::replace(&mut self.tree, t));
             self.fix_selection();
@@ -964,6 +1003,7 @@ impl EditorState {
         }
     }
     pub fn redo(&mut self) {
+        self.end_change(false);
         if let Some(t) = self.redo.pop() {
             self.undo.push(std::mem::replace(&mut self.tree, t));
             self.fix_selection();

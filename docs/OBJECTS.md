@@ -40,7 +40,7 @@ on top. `layer` adds to z, for drawing order that scripts change without moving 
 | `Label2D` | text in the world (moves with the camera), in layer order with sprites | `text`, `size`, `color`, `font`, `layer`, `align` (left, center, right), `valign` (top, middle, bottom), `wrap_width`, `outline` and `outline_color`; turns and scales with its transform |
 | `Camera2D` | what the game shows; follows its parent | `zoom`, `current`, `smoothing` (0 = locked on, higher = catches up faster), `limits` with `limit_left/top/right/bottom` (the view stays inside), `ambient` (below white darkens the blueprint for Light2Ds) |
 | `Light2D` | a light in a dark 2D blueprint | `color`, `energy`, `radius`, `texture` (a soft glow if empty) |
-| `Canvas2D` | a picture scripts draw into, kept from frame to frame (Scratch's pen layer) | `width`, `height` (its pixels), `clear_color` (what it starts as; see-through by default), `color`, `opacity`, `layer`. Draw into it with any `DRAW_*` and `target: "<its name>"`; `CLEAR_CANVAS` empties it |
+| `Canvas2D` | a picture scripts draw into, kept from frame to frame (Scratch's pen layer) | `width`, `height` (its pixels), `solid` and `solid_shape` (a wall its own size, as for sprites), `clear_color` (what it starts as; see-through by default), `color`, `opacity`, `layer`. Draw into it with any `DRAW_*` and `target: "<its name>"`; `CLEAR_CANVAS` empties it |
 | `Collider2D` | an area that reports overlaps (pickups, triggers) with other colliders and bodies | `width`, `height`, `layer`, `mask` |
 | `Body2D` | a physics object | `body` (dynamic / kinematic / static), `shape` (box / circle), `width`, `height`, `radius`, `friction`, `bounce`, `density`, `gravity_scale`, `fixed_rotation`; live: `vx`, `vy`, `on_floor` |
 | `TileMap2D` | a grid of tiles from one tileset picture | `tileset`, `tile_width`, `tile_height`, `solid`, `solid_tiles` |
@@ -170,7 +170,7 @@ one small frame image makes boxes of any size.
 |---|---|---|
 | `Object3D` | an empty 3D object to group others | |
 | `Mesh3D` | a shape or a model | `mesh` (`cube`, `sphere`, `plane`, `quad`, `terrain`, or a model file: see [File formats](#file-formats)), `color`, `texture`, `uv_scale_x/y`, `cast_shadows`, `collision`; material: `normal_map`, `specular` (0 matte to 1 glossy), `emissive` (glows; with bloom, it shines), `unlit`, `shader` (see [SHADERS.md](SHADERS.md)); more material (all optional, nothing changes until set): `roughness_map` (white rough, black glossy) and `roughness_strength`, `metallic` (0 to 1) and `metallic_map`, `reflect` (0 to 1: how much it mirrors the sky) and `reflect_blur`, `height_map` (white high) with `height_scale` and `height_invert` (parallax depth), `ao_map` (ambient occlusion: dark in creases) and `ao_strength`, `model_maps` (a glTF model's own normal, roughness/metal and occlusion maps where these are empty); terrain: `heightmap` (a picture, white highest: the ground spans the object's scale, x and z across, y the tallest hill) and `terrain_detail` (squares along each side); models: `animation`, `anim_speed`, `anim_loop`, `anim_blend` (seconds to crossfade into a new animation) |
-| `Sprite3D` | a picture in 3D: faces the camera (`billboard`) or stands like a sign | `texture`, `width`, `height`, `color`, `billboard`, `unlit` |
+| `Sprite3D` | a picture in 3D: faces the camera (`billboard`) or stands like a sign | `texture`, `width`, `height`, `color`, `billboard`, `unlit`, `solid` (a thin wall its size) |
 | `Label3D` | text over a point in 3D (names over heads, signs) | `text`, `size` (screen pixels), `color`, `font` |
 | `Particles3D` | fire, smoke, sparks, dust in 3D (plays in the editor too) | like Particles2D, with `direction_x/y/z`, metres and metres per second, and `glow` |
 | `Camera3D` | what the game shows | `fov`, `near`, `far`, `current`; `ortho` (no perspective, `ortho_size` metres tall: strategy and puzzle views) |
@@ -247,6 +247,10 @@ copy show greyed in the Hierarchy; select one and change it in the Inspector to 
 only (only the differences are saved). Right-click a copy → **Open its blueprint** to change them all,
 or **Make local** to cut it loose from the file. `SPAWN("res://blueprints/enemy.jblueprint", x, y)` adds one while the game runs (right-click any
 file in Assets → **Copy path** for the path to put in a script).
+
+**Object types.** Switch on **Object type** on a blueprint's root (any blueprint but the main one) and it's offered in
+**+ Object**, in a column of its own ("Your objects"), instead of **+ Instance**: a kind of object of your own.
+Each one placed is still a copy of that blueprint, so changing the blueprint changes them all.
 
 The **2D/3D** switch above the view makes the open blueprint a 2D or a 3D one (its root becomes an
 Object2D or Object3D; undo turns it back).

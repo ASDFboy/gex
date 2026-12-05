@@ -18,20 +18,25 @@ pub struct ViewTools {
     pub snap_angle: f32,
     pub grid: bool,
     pub colliders: bool,
+    /// The colour colliders and bodies are outlined in (in the editor and while playing).
+    pub collider_color: [f32; 4],
     /// Particles play in the blueprint view (off: they hold still, and the view isn't redrawn
     /// for them).
     pub particles: bool,
 }
 
+/// Colliders' outline colour until another is picked.
+pub const COLLIDER_COLOR: [f32; 4] = [0.3, 0.9, 0.5, 0.8];
+
 impl Default for ViewTools {
     fn default() -> Self {
-        ViewTools { snap2: 0.0, snap3: 0.0, snap_angle: 0.0, grid: true, colliders: true, particles: true }
+        ViewTools { snap2: 0.0, snap3: 0.0, snap_angle: 0.0, grid: true, colliders: true, collider_color: COLLIDER_COLOR, particles: true }
     }
 }
 
 impl ViewTools {
     pub fn of(st: &EditorState) -> ViewTools {
-        ViewTools { snap2: st.snap2, snap3: st.snap3, snap_angle: st.snap_angle, grid: st.show_grid, colliders: st.show_colliders, particles: st.animate_particles }
+        ViewTools { snap2: st.snap2, snap3: st.snap3, snap_angle: st.snap_angle, grid: st.show_grid, colliders: st.show_colliders, collider_color: st.collider_color, particles: st.animate_particles }
     }
     pub fn apply(&self, st: &mut EditorState) {
         st.snap2 = self.snap2;
@@ -39,6 +44,7 @@ impl ViewTools {
         st.snap_angle = self.snap_angle;
         st.show_grid = self.grid;
         st.show_colliders = self.colliders;
+        st.collider_color = self.collider_color;
         st.animate_particles = self.particles;
     }
 }
@@ -90,6 +96,8 @@ pub struct Prefs {
     pub code_zoom: f32,
     /// The panels' sizes as they were last dragged to.
     pub panels: PanelSizes,
+    /// GEX's own icons from KDE's Oxygen set instead of Silk.
+    pub oxygen_icons: bool,
 }
 
 /// How wide the side panels and how tall Properties/Events were dragged to (0: the theme's own).
@@ -119,7 +127,7 @@ pub fn keep_panel_size(ctx: &eframe::egui::Context, which: fn(&mut PanelSizes) -
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { scope: Scope::default(), defaults: ViewTools::default(), neo_scripts: false, more_prefabs: false, grid: Grid::default(), ui_zoom: 1.0, code_zoom: 1.0, panels: PanelSizes::default() }
+        Prefs { scope: Scope::default(), defaults: ViewTools::default(), neo_scripts: false, more_prefabs: false, grid: Grid::default(), ui_zoom: 1.0, code_zoom: 1.0, panels: PanelSizes::default(), oxygen_icons: false }
     }
 }
 

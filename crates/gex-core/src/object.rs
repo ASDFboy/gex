@@ -258,6 +258,8 @@ impl ObjectKind {
             ObjectKind::Canvas2D => vec![
                 ("width", Num(256.0)),
                 ("height", Num(256.0)),
+                ("solid", Bool(false)),
+                ("solid_shape", Text("box".into())),
                 ("clear_color", Color([0.0, 0.0, 0.0, 0.0])),
                 ("color", Color([1.0, 1.0, 1.0, 1.0])),
                 ("opacity", Num(1.0)),
@@ -529,6 +531,7 @@ impl ObjectKind {
                 ("texture", Res(String::new())),
                 ("width", Num(1.0)),
                 ("height", Num(1.0)),
+                ("solid", Bool(false)),
                 ("color", Color([1.0; 4])),
                 ("billboard", Bool(true)),
                 ("unlit", Bool(true)),

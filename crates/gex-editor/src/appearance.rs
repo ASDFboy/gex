@@ -137,6 +137,15 @@ fn page_inner(ui: &mut egui::Ui) {
         });
     }
     ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label("Icons").tip("The icons GEX uses for its menus, objects and files (an icon you picked for an object stays as picked)");
+        let mut p = crate::view_tools::prefs();
+        if theme::segmented(ui, &mut p.oxygen_icons, "Silk", "Oxygen", true).changed() {
+            crate::view_tools::set_prefs(p);
+        }
+        ui.label(RichText::new(if p.oxygen_icons { "KDE's Oxygen set" } else { "The Silk set (famfamfam)" }).small().color(theme::text_dim()));
+    });
+    ui.add_space(6.0);
 
     let mut section: Section = ui.data(|d| d.get_temp(section_id())).unwrap_or_default();
     ui.horizontal(|ui| {

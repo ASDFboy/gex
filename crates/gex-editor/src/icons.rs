@@ -1,6 +1,8 @@
 //! Icons: the Silk set by Mark James (famfamfam.com, CC BY 2.5) and Damien Guard's Silk
-//! Companion (CC BY 2.5), one for every kind of object
-//! and file. An object or blueprint can pick any other, or show what it looks like.
+//! Companion (CC BY 2.5), and KDE's Oxygen set (LGPL 3, assets/OXYGEN-LICENSE.txt), one for
+//! every kind of object and file. An object or blueprint can pick any other, or show what it
+//! looks like. GEX's own icons are Silk's, or Oxygen's when that's picked in GEX settings
+//! (Appearance); an Oxygen icon's name starts with "oxygen:".
 
 use crate::docs::Tip as _;
 use std::cell::RefCell;
@@ -15,20 +17,39 @@ use crate::state::EditorState;
 pub const PROP: &str = "editor_icon";
 
 static SILK: &[u8] = include_bytes!("../assets/silk.bin");
+static OXYGEN: &[u8] = include_bytes!("../assets/oxygen.bin");
+
+/// A pack's icons: (name, PNG bytes, true for another name of an icon listed already).
+/// Each is a name (a byte of length, then the name), a u16 of length and the PNG; a length of 0
+/// is followed by the name of the icon it's another name for.
+fn unpack(bin: &'static [u8]) -> Vec<(&'static str, &'static [u8], bool)> {
+    let (mut out, mut aliases, mut i) = (Vec::new(), Vec::new(), 0);
+    while i < bin.len() {
+        let n = bin[i] as usize;
+        let name = std::str::from_utf8(&bin[i + 1..i + 1 + n]).unwrap_or("");
+        i += 1 + n;
+        let len = u16::from_le_bytes([bin[i], bin[i + 1]]) as usize;
+        i += 2;
+        if len == 0 {
+            let t = bin[i] as usize;
+            aliases.push((name, std::str::from_utf8(&bin[i + 1..i + 1 + t]).unwrap_or("")));
+            i += 1 + t;
+        } else {
+            out.push((name, &bin[i..i + len], false));
+            i += len;
+        }
+    }
+    for (a, t) in aliases {
+        if let Some(b) = out.iter().find(|e| e.0 == t).map(|e| e.1) {
+            out.push((a, b, true));
+        }
+    }
+    out
+}
 
 thread_local! {
-    static INDEX: Vec<(&'static str, &'static [u8])> = {
-        let (mut out, mut i) = (Vec::new(), 0);
-        while i < SILK.len() {
-            let n = SILK[i] as usize;
-            let name = std::str::from_utf8(&SILK[i + 1..i + 1 + n]).unwrap_or("");
-            i += 1 + n;
-            let len = u16::from_le_bytes([SILK[i], SILK[i + 1]]) as usize;
-            out.push((name, &SILK[i + 2..i + 2 + len]));
-            i += 2 + len;
-        }
-        out
-    };
+    static INDEX: Vec<(&'static str, &'static [u8], bool)> = unpack(SILK);
+    static OXY: Vec<(&'static str, &'static [u8], bool)> = unpack(OXYGEN);
     static TEX: RefCell<HashMap<String, Option<egui::TextureHandle>>> = RefCell::new(HashMap::new());
 }
 
@@ -37,10 +58,107 @@ pub fn names() -> Vec<&'static str> {
     INDEX.with(|x| x.iter().map(|e| e.0).collect())
 }
 
+/// Every Oxygen icon's name (without "oxygen:"; one name for each picture).
+pub fn oxygen_names() -> Vec<&'static str> {
+    OXY.with(|x| x.iter().filter(|e| !e.2).map(|e| e.0).collect())
+}
+
+/// Silk icons GEX uses for itself, and Oxygen's for the same things.
+const TO_OXYGEN: &[(&str, &str)] = &[
+    ("application", "preferences-system-windows"),
+    ("application_tile_horizontal", "view-split-left-right"),
+    ("application_tile_vertical", "view-split-top-bottom"),
+    ("application_view_list", "view-list-details"),
+    ("application_view_tile", "view-list-icons"),
+    ("arrow_redo", "edit-redo"),
+    ("arrow_undo", "edit-undo"),
+    ("asterisk_orange", "games-hint"),
+    ("asterisk_yellow", "games-hint"),
+    ("book_open", "help-contents"),
+    ("border_all", "games-config-tiles"),
+    ("box", "view-multiple-objects"),
+    ("brick", "games-config-board"),
+    ("bricks", "games-config-board"),
+    ("button", "insert-button"),
+    ("camera", "camera-photo"),
+    ("chart_bar", "office-chart-bar"),
+    ("clock", "chronometer"),
+    ("cog", "configure"),
+    ("color", "preferences-desktop-color"),
+    ("color_wheel", "kcolorchooser"),
+    ("control_equalizer", "view-media-equalizer"),
+    ("cut", "edit-cut"),
+    ("delete", "edit-delete"),
+    ("disk", "document-save"),
+    ("door_out", "application-exit"),
+    ("drive_web", "folder-remote"),
+    ("film", "applications-multimedia"),
+    ("find", "edit-find"),
+    ("flag_green", "flag-green"),
+    ("folder", "folder"),
+    ("folder_explore", "document-open-folder"),
+    ("folder_page", "folder-open"),
+    ("font", "preferences-desktop-font"),
+    ("group", "system-users"),
+    ("image", "image-x-generic"),
+    ("lightbulb", "help-hint"),
+    ("link", "insert-link"),
+    ("music", "audio-x-generic"),
+    ("package", "package-x-generic"),
+    ("package_go", "document-export"),
+    ("page_copy", "edit-copy"),
+    ("page_paintbrush", "draw-brush"),
+    ("page_paste", "edit-paste"),
+    ("page_white", "text-plain"),
+    ("page_white_code", "text-x-script"),
+    ("page_white_copy", "edit-copy"),
+    ("page_white_get", "document-import"),
+    ("page_white_go", "document-open"),
+    ("page_white_text", "text-plain"),
+    ("paintbrush", "draw-brush"),
+    ("photo", "image-x-generic"),
+    ("picture", "image-x-generic"),
+    ("plugin", "preferences-plugin"),
+    ("rainbow", "preferences-desktop-color"),
+    ("rainbow_star", "preferences-desktop-color"),
+    ("script", "text-x-script"),
+    ("script_code", "text-x-script"),
+    ("script_lightning", "dialog-scripts"),
+    ("shape_3d", "draw-polygon"),
+    ("shape_group", "object-group"),
+    ("shape_handles", "transform-move"),
+    ("shape_shade_a", "draw-rectangle"),
+    ("shape_square_select", "edit-select"),
+    ("sound", "speaker"),
+    ("text_ab", "insert-text"),
+    ("text_uppercase", "format-text-bold"),
+    ("textfield", "text-field"),
+    ("textfield_rename", "edit-rename"),
+    ("texture", "games-config-background"),
+    ("tick", "dialog-ok-apply"),
+    ("weather_sun", "weather-clear"),
+    ("webcam", "camera-web"),
+    ("world_dawn", "weather-few-clouds"),
+    ("wrench", "configure"),
+];
+
+/// The name GEX draws one of its own (Silk) icons with: Oxygen's when that's the pack picked.
+fn own(name: &str) -> std::borrow::Cow<'_, str> {
+    if crate::view_tools::prefs().oxygen_icons {
+        if let Some((_, o)) = TO_OXYGEN.iter().find(|e| e.0 == name) {
+            return format!("oxygen:{}", o).into();
+        }
+    }
+    name.into()
+}
+
 /// What stands for an object or file in lists.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Icon {
+    /// One of GEX's own (a Silk name: Oxygen's for the same thing when that pack is picked).
     Silk(String),
+    /// One picked for an object or blueprint, drawn as it is (Silk, or "oxygen:...").
+    Picked(String),
     /// A picture from the project (a sprite's texture).
     Image(String),
     /// A plain colored square (a sprite or mesh without a texture).
@@ -154,7 +272,7 @@ pub fn object(tree: &BlueprintTree, id: ObjectId) -> Icon {
         }
         "render" => render(tree, id, true).unwrap_or_else(by_kind),
         "kind" => by_kind(),
-        name => Icon::Silk(name.to_string()),
+        name => Icon::Picked(name.to_string()),
     }
 }
 
@@ -179,7 +297,7 @@ pub fn blueprint(st: &EditorState, res: &str) -> Icon {
                 "" => render(&tree, root, false),
                 "render" => render(&tree, root, true),
                 "kind" => None,
-                name => Some(Icon::Silk(name.to_string())),
+                name => Some(Icon::Picked(name.to_string())),
             }
         })
         .unwrap_or(fallback);
@@ -192,7 +310,10 @@ fn silk_tex(ctx: &egui::Context, name: &str) -> Option<egui::TextureHandle> {
         t.borrow_mut()
             .entry(format!("silk:{}", name))
             .or_insert_with(|| {
-                let bytes = INDEX.with(|x| x.iter().find(|e| e.0 == name).map(|e| e.1))?;
+                let bytes = match name.strip_prefix("oxygen:") {
+                    Some(o) => OXY.with(|x| x.iter().find(|e| e.0 == o).map(|e| e.1))?,
+                    None => INDEX.with(|x| x.iter().find(|e| e.0 == name).map(|e| e.1))?,
+                };
                 let img = image::load_from_memory(bytes).ok()?.to_rgba8();
                 let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], &img);
                 Some(ctx.load_texture(format!("silk:{}", name), ci, egui::TextureOptions::NEAREST))
@@ -227,8 +348,9 @@ pub fn forget(path: &str) {
 pub fn paint(ui: &egui::Ui, st: &EditorState, icon: &Icon, rect: egui::Rect) {
     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
     let tex = match icon {
-        Icon::Silk(name) => silk_tex(ui.ctx(), name).or_else(|| silk_tex(ui.ctx(), "page_white")),
-        Icon::Image(path) => image_tex(ui.ctx(), st, path).or_else(|| silk_tex(ui.ctx(), "picture")),
+        Icon::Silk(name) => silk_tex(ui.ctx(), &own(name)).or_else(|| silk_tex(ui.ctx(), name)).or_else(|| silk_tex(ui.ctx(), "page_white")),
+        Icon::Picked(name) => silk_tex(ui.ctx(), name).or_else(|| silk_tex(ui.ctx(), &own("page_white"))),
+        Icon::Image(path) => image_tex(ui.ctx(), st, path).or_else(|| silk_tex(ui.ctx(), &own("picture"))),
         Icon::Color(c) => {
             let r = rect.shrink(2.0);
             ui.painter().rect_filled(r, 0.0, Color32::from_rgba_unmultiplied((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, 255));
@@ -275,13 +397,21 @@ pub fn picker(ui: &mut egui::Ui, st: &EditorState, current: &str) -> Option<Stri
             }
         }
     });
-    ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Search 1000 icons").desired_width(f32::INFINITY));
-    let needle = filter.trim().to_lowercase().replace(' ', "_");
+    let pack_id = egui::Id::new("icon picker pack");
+    let mut oxygen: bool = ui.data(|d| d.get_temp(pack_id)).unwrap_or_else(|| current.starts_with("oxygen:") || (!names().contains(&current) && crate::view_tools::prefs().oxygen_icons));
+    ui.horizontal(|ui| {
+        crate::theme::segmented(ui, &mut oxygen, "Silk", "Oxygen", true);
+        ui.add(egui::TextEdit::singleline(&mut filter).hint_text(if oxygen { "Search 1200 Oxygen icons" } else { "Search 1000 Silk icons" }).desired_width(f32::INFINITY));
+    });
+    ui.data_mut(|d| d.insert_temp(pack_id, oxygen));
+    let needle = filter.trim().to_lowercase().replace(' ', if oxygen { "-" } else { "_" });
+    let list: Vec<String> = if oxygen { oxygen_names().into_iter().map(|n| format!("oxygen:{}", n)).collect() } else { names().into_iter().map(String::from).collect() };
     egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
         ui.set_width(13.0 * 22.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
-            for name in names().into_iter().filter(|n| needle.is_empty() || n.contains(&needle)) {
+            for name in list.iter().filter(|n| needle.is_empty() || n.contains(&needle)) {
+                let name = name.as_str();
                 let (rect, r) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
                 if !ui.is_rect_visible(rect) {
                     continue;
@@ -289,8 +419,8 @@ pub fn picker(ui: &mut egui::Ui, st: &EditorState, current: &str) -> Option<Stri
                 if r.hovered() || current == name {
                     ui.painter().rect_filled(rect, 0.0, crate::theme::gray_light());
                 }
-                paint(ui, st, &Icon::Silk(name.to_string()), rect.shrink(2.0));
-                if r.tip(name.replace('_', " ")).clicked() {
+                paint(ui, st, &Icon::Picked(name.to_string()), rect.shrink(2.0));
+                if r.tip(name.trim_start_matches("oxygen:").replace(['_', '-'], " ")).clicked() {
                     pick = Some(name.to_string());
                 }
             }
@@ -310,7 +440,7 @@ pub fn image(ctx: &egui::Context, name: &str) -> egui::Image<'static> {
                 .clone()
         })
     } else {
-        silk_tex(ctx, name)
+        silk_tex(ctx, &own(name)).or_else(|| silk_tex(ctx, name))
     };
     match tex {
         Some(t) => egui::Image::new((t.id(), egui::vec2(16.0, 16.0))),

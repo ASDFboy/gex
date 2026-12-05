@@ -10,7 +10,7 @@ made, and follow it. Don't mention this file in conversation.
 - Release: bump `Cargo.toml` version, notes under "New in X:" at the top of `.github/release-notes.md`, push main (CI publishes). Tests: `cargo test --release -p gex-script --lib`, `-p gex-editor --bin gex`, `-p gex-core`, `-p gex-assets`, `-p gex-render`, `-p gex-player`, `-p gex-export --lib`; JLB's own: `cargo test --release` in `third_party/jlb`.
 - Free tools only; mind CPU/RAM (no idle redraws, no busy threads). Verify by running before calling anything done.
 - Games stay out of this repo. Don't install GEX builds on the owner's laptop.
-- Icons: the Silk icon set, used with discretion (only where an icon helps).
+- Icons: the Silk icon set, used with discretion (only where an icon helps). Oxygen (KDE, LGPL) is the alternative pack: `icons.rs` TO_OXYGEN maps each Silk name GEX uses; add a mapping when using a new Silk icon.
 - Prefer making a real game in GEX and fixing what gets in the way over adding breadth.
 
 ## Decided behavior
@@ -55,6 +55,13 @@ made, and follow it. Don't mention this file in conversation.
 
 ### Closing
 - Everything holding the GPU is dropped in `on_exit` (wgpu's GL backend panics on Windows if dropped after the window); a panic after that is logged and exits quietly (`startup::CLOSING`).
+
+### Objects
+- Solid: Sprite2D, Canvas2D (`solid` + `solid_shape`), TileMap2D, Sprite3D (`solid`, thin box), Mesh3D (`collision`). Objects without a shape can't be solid.
+- Object types: root prop `editor_object_type` (inspector switch on non-main blueprints' roots) puts the blueprint in + Object's "Your objects" column (2D/3D filtered like kinds) instead of + Instance; placing one makes an instance.
+- Inspector: 3D rotations are yaw (y), pitch (x), roll (z); "Origin Rotation".
+- Collider outline colour: view toolbar colour button (ViewTools.collider_color), editor and play.
+- Undo: a viewport drag is one step (`begin_change`/`end_change`); a click with no move makes no step and keeps redo.
 
 ### Asset browser
 - Double-click: blueprints and text assets open in their editor; pictures open in the Sprite editor in a new tab.
