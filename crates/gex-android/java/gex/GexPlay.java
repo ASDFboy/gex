@@ -25,6 +25,16 @@ public final class GexPlay {
 
     private GexPlay() {}
 
+    /** A failure in words. Status 10 (DEVELOPER_ERROR) is the usual one while setting up. */
+    private static String explain(Exception e) {
+        if (e instanceof com.google.android.gms.common.api.ApiException
+                && ((com.google.android.gms.common.api.ApiException) e).getStatusCode() == 10) {
+            return "Google Play Games doesn't know this game yet: in the Play Console, the game's project ID, "
+                + "its package name and the SHA-1 of the key it's signed with must match this export (" + e + ")";
+        }
+        return String.valueOf(e);
+    }
+
     public static String start(final Activity a) {
         activity = a;
         // (What Java was handed, in the log: a wrong object here shows as calls going astray.)
@@ -52,7 +62,7 @@ public final class GexPlay {
                     problem = "";
                     PlayGames.getPlayersClient(activity).getCurrentPlayer().addOnSuccessListener(p -> name = p.getDisplayName());
                 } else {
-                    problem = task.isSuccessful() ? "not signed in to Google Play Games" : String.valueOf(task.getException());
+                    problem = task.isSuccessful() ? "not signed in to Google Play Games" : explain(task.getException());
                     Log.i("gex", "Play Games: " + problem);
                 }
             });

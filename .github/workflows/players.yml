@@ -206,6 +206,7 @@ jobs:
             ! cmp -s android-early.png android-early-2.png || { echo "after leaving as it started, the video isn't moving"; exit 1; }
             ! grep -q "ANR in gex" android-log.txt || { echo "the app stopped responding"; exit 1; }
             ! grep -q "FATAL EXCEPTION" android-log.txt || { grep -A30 "FATAL EXCEPTION" android-log.txt; echo "Java crashed"; exit 1; }
+            grep -q "GexPlay : starting with android.app.NativeActivity" android-log.txt || { echo "Play Games didn't start on the game's activity"; exit 1; }
             adb uninstall gex.game.gexcheck
             adb install -r universal.apk
             sleep 8
