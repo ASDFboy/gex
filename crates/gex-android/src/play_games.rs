@@ -16,6 +16,21 @@ struct PlayGames {
 
 type Done = Box<dyn FnOnce(Result<(), String>) + Send>;
 
+/// The game's activity (a JNI reference from android-activity, set as the app starts).
+/// ndk-context's "context" is the Application, which can't show the sign-in screens.
+static ACTIVITY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn set_activity(activity: *mut c_void) {
+    ACTIVITY.store(activity as usize, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn activity() -> jobject {
+    match ACTIVITY.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => ndk_context::android_context().context() as jobject,
+        a => a as jobject,
+    }
+}
+
 /// This thread's JNI environment (attached to Java the first time).
 unsafe fn env() -> Result<*mut JNIEnv, String> {
     let vm = ndk_context::android_context().vm() as *mut JavaVM;
@@ -72,7 +87,7 @@ unsafe fn text(env: *mut JNIEnv, j: jobject) -> String {
 /// Android's classes).
 unsafe fn load_class(env: *mut JNIEnv) -> Result<jclass, String> {
     let e = &**env;
-    let activity = ndk_context::android_context().context() as jobject;
+    let activity = activity();
     if activity.is_null() {
         return Err("no activity".into());
     }
@@ -113,7 +128,7 @@ pub fn start() -> Result<Box<dyn Device>, String> {
     unsafe {
         let env = env()?;
         let class = load_class(env)?;
-        let activity = ndk_context::android_context().context() as jobject;
+        let activity = activity();
         let r = call(class, c"start", c"(Landroid/app/Activity;)Ljava/lang/String;", &[jvalue { l: activity }])?;
         if !r.is_empty() {
             return Err(r);

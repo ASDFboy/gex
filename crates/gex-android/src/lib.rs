@@ -84,6 +84,7 @@ mod app {
     #[no_mangle]
     fn android_main(app: AndroidApp) {
         android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("gex"));
+        crate::play_games::set_activity(app.activity_as_ptr());
         gex_script::online::set_device(crate::play_games::start);
         if let Err(e) = start(app) {
             log::error!("the game couldn't start: {}", e);
