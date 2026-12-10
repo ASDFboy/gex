@@ -43,6 +43,8 @@ pub struct Launcher {
     pub settings: bool,
     /// A project made to be kept on GitHub: (folder, name), to link once it's open.
     pub link: Option<(PathBuf, String)>,
+    /// A tutorial to start (its number from 0).
+    pub tutorial: Option<usize>,
 }
 
 impl Default for Launcher {
@@ -50,7 +52,7 @@ impl Default for Launcher {
         let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default();
         // Where the last project was made, or a "GEX Projects" folder.
         let location = std::fs::read_to_string(state::config_dir().join("projects_dir.txt")).ok().map(|s| s.trim().to_string()).filter(|s| Path::new(s).is_dir()).unwrap_or_else(|| home.join("GEX Projects").to_string_lossy().into_owned());
-        Launcher { entries: None, filter: String::new(), name: "My Game".into(), location, on_github: None, open_path: String::new(), dialog: None, focus_name: true, error: String::new(), join: false, settings: false, link: None }
+        Launcher { entries: None, filter: String::new(), name: "My Game".into(), location, on_github: None, open_path: String::new(), dialog: None, focus_name: true, error: String::new(), join: false, settings: false, link: None, tutorial: None }
     }
 }
 
@@ -378,6 +380,14 @@ impl Launcher {
                         }
                     });
                     ui.label(RichText::new("Or drop a project folder on this window.").small().color(theme::text_dim()));
+                    ui.add_space(18.0);
+                    theme::title(ui, "Learn GEX");
+                    ui.add_space(6.0);
+                    for (i, (title, about)) in crate::tutorial::TITLES.iter().enumerate() {
+                        if ui.button(format!("Tutorial {}: {}", i + 1, title)).tip(*about).clicked() {
+                            self.tutorial = Some(i);
+                        }
+                    }
                     ui.add_space(18.0);
                     theme::title(ui, "Work on someone's project");
                     ui.add_space(6.0);

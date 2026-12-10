@@ -6,7 +6,11 @@ const { chromium } = require('playwright');
 (async () => {
   const [url, out] = process.argv.slice(2);
   // PW_CHANNEL=chrome: Google Chrome, which plays H.264 videos (Playwright's own Chromium doesn't).
-  const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
+  const browser = await chromium.launch({
+    ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}),
+    // CI machines have no GPU: Chrome only gives WebGL through its software renderer when asked.
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  });
   const context = await browser.newContext({ viewport: { width: 1200, height: 675 } });
   const page = await context.newPage();
   const logs = [];

@@ -219,7 +219,14 @@ pub fn events(ui: &mut egui::Ui, st: &mut EditorState) {
         if !playing {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let mut add = None;
-                crate::docs::menu(ui, "Add event", |ui| add = add_event_menu(ui, st));
+                // (Stays open while its Custom name box is clicked into; picking an event
+                // closes it.)
+                crate::docs::menu_stays_open(ui, "Add event", |ui| {
+                    add = add_event_menu(ui, st);
+                    if add.is_some() {
+                        ui.close();
+                    }
+                });
                 if let Some(sig) = add {
                     st.add_event_script(id, &sig);
                 }

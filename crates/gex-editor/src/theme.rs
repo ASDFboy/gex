@@ -428,7 +428,10 @@ pub fn tab_row(ui: &mut egui::Ui, labels: &[&str], current: &mut usize) {
         ui.spacing_mut().item_spacing.x = 3.0;
         ui.add_space(6.0);
         for (i, l) in labels.iter().enumerate() {
-            if tab(ui, l, *current == i, false, false).resp.clicked() {
+            let r = tab(ui, l, *current == i, false, false).resp;
+            // (The tutorials point at tabs by this.)
+            crate::docs::mark(ui, r.rect, format!("tab:{}", l));
+            if r.clicked() {
                 *current = i;
             }
         }

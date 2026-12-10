@@ -336,6 +336,10 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
     ("IMAGE_SIZE", "Drawing",
      "A picture's size in pixels: [w:, h:], or NULL when it can't be read. Read once per file and remembered.",
      "s = IMAGE_SIZE(\"res://cards.png\")\nPRINT(s.w + \" x \" + s.h)"),
+    ("SET_PICTURE", "Drawing",
+     "Gives a Sprite2D another picture as the editor does when you drop one on it: SET_PICTURE(object, file). The sprite takes the picture's size (one frame's, for a sheet) and the origin from its sprite settings (Sprite editor: the origin, frames and mouse shape are kept beside the picture), so pictures of different sizes each sit where they should.\n\n\
+      SET(object, \"texture\", file) only swaps the picture and keeps the size and origin.",
+     "SET_PICTURE(\"Portrait\", \"res://portraits/rose.png\")\nSET_PICTURE(NULL, \"res://cards/\" + card.art + \".png\")"),
     ("CLEAR_CANVAS", "Drawing",
      "Empties a Canvas2D or a surface: CLEAR_CANVAS(canvas, color). The color fills it (its clear_color when left out: see-through unless set). What was drawn into it earlier this frame goes too.\n\n\
       Drawing into one: give any DRAW_* the option target: and the Canvas2D (its name, path or id) or the surface. What's drawn stays, frame after frame, until it's cleared (like Scratch's pen), in the canvas's own pixels ((0, 0) its top-left).",

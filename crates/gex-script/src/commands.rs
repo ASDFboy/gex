@@ -85,6 +85,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("LOADING_PROGRESS", "()", "0 to 1: how much of the pictures being got ready (everything in the project when the game starts, and PRELOADs) is ready; 1 when nothing's loading. A loading screen can wait for 1"),
     ("PRELOAD", "(files...)", "gets pictures ready in the background so they show without a pause the first time: files, a table of them, or a folder (every picture in it)"),
     ("IMAGE_SIZE", "(file)", "a picture's size in pixels: [w:, h:] (NULL if it can't be read)"),
+    ("SET_PICTURE", "(object, file)", "gives a Sprite2D another picture the way the editor does: its size (one frame of it) and its origin (from its sprite settings) come with it"),
     ("OBJECTS_AT", "(x, y, precise)", "the 2D objects at a world point (sprites by their picture, labels by their text, colliders and bodies by their shape), the one on top first; precise: only a sprite's visible pixels"),
     ("OBJECTS_IN", "(x, y, w, h)", "the 2D objects whose box overlaps a world rectangle (x, y its top-left corner), the one on top first"),
     ("TEXT_SIZE", "(text, size, font, wrap)", "how big text is drawn, as [w:, h:] in pixels: laid out exactly as a Label2D or DRAW_TEXT does it (size 16 and the built-in font if left out; wrap: the width it wraps at)"),
@@ -1363,6 +1364,30 @@ impl Host for EngineHost {
                     }
                     None => Value::Null,
                 })
+            }
+            "SET_PICTURE" => {
+                let id = target(st, a.first())?;
+                let file = text_arg(name, &a, 1)?;
+                let Some(size) = st.images.size(&st.vfs, &file) else {
+                    return err(format!("can't read the picture {}", file));
+                };
+                let settings = st.vfs.read_text(&gex_core::render::PictureSettings::file_for(&file)).ok().and_then(|t| gex_core::render::PictureSettings::parse(&t));
+                let frame = settings.as_ref().map(|p| p.frame_size(size)).unwrap_or(glam::Vec2::new(size[0] as f32, size[1] as f32));
+                let n = &mut st.tree.objects[id];
+                // Without settings, the origin keeps its place on the picture (the middle stays the middle).
+                let old = glam::Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32).max(glam::Vec2::splat(1e-3));
+                let origin = match &settings {
+                    Some(p) => glam::Vec2::from(p.origin),
+                    None => glam::Vec2::new(n.transform.origin.x, n.transform.origin.y) / old * frame,
+                };
+                n.props.insert("texture".into(), gex_core::Variant::Res(file));
+                n.props.insert("width".into(), gex_core::Variant::Num(frame.x as f64));
+                n.props.insert("height".into(), gex_core::Variant::Num(frame.y as f64));
+                n.transform.origin.x = origin.x;
+                n.transform.origin.y = origin.y;
+                st.area_cache.get_mut().moved(id);
+                st.props_gen += 1;
+                Ok(Value::Null)
             }
             "OBJECTS_AT" => {
                 let p = glam::Vec2::new(num_arg(&a, 0, 0.0) as f32, num_arg(&a, 1, 0.0) as f32);

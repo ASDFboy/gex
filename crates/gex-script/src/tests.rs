@@ -631,7 +631,7 @@ fn tweens_move_props_and_report_the_end() {
     assert_eq!(logs.iter().filter(|l| l.starts_with("done")).count(), 1, "on_tween_end runs on the tweened object only");
 }
 
-/// The scripts from docs/TUTORIAL-1-BASICS.md, as written there.
+/// The scripts from the first written tutorial (a coin game with a menu).
 #[test]
 fn tutorial_one_works() {
     let blueprint = r#"(root: (name: "Main", kind: Some(Object2D), scripts: ["res://scripts/main.jlb"], children: [
@@ -688,7 +688,7 @@ fn spawned_colliders_speak_for_their_object() {
     assert!(logs.iter().any(|l| l == "hit Coin"), "{:?}", logs);
 }
 
-/// Scripts from docs/TUTORIAL-2-ADVANCED.md: a chasing enemy, sprite animation, a condition event.
+/// Scripts from the second written tutorial: a chasing enemy, sprite animation, a condition event.
 #[test]
 fn tutorial_two_snippets_work() {
     let row = |s: &str| s.to_string();
@@ -1605,7 +1605,7 @@ fn new_drawing_and_queries_work() {
     ]))"#;
     let thing = r#"(root: (name: "Thing", kind: Some(Object2D), scripts: ["res://t.jlb"]))"#;
     let next = r#"(root: (name: "Next", kind: Some(Object2D), scripts: ["res://n.jlb"]))"#;
-    let m = "DEF on_create() {\n    LOCAL id = SPAWN(\"res://thing.jblueprint\", 0, 0)\n    self.made = GET(id, \"ready\")\n    self.at = NAME_OF(OBJECTS_AT(100, 100)[1])\n    self.in_count = LEN(OBJECTS_IN(0, 0, 200, 200))\n    self.wide = TEXT_SIZE(\"Hello there\", 20).w > TEXT_SIZE(\"Hi\", 20).w\n    self.has = HAS_GLOBAL(\"nope\")\n    self.fallback = GLOBAL_OR(\"nope\", 7)\n    GLOBAL data = READ_JSON(\"res://d.json\")\n    self.speed_ok = GLOBAL.data.speed == 0.3\n    self.text = READ_FILE(\"res://note.txt\")\n}\nDEF on_draw() {\n    DRAW_RECT(0, 0, 10, 10, \"red\", TRUE, [target: \"Paper\"])\n}\nframes = 0\nDEF on_step(dt) {\n    GLOBAL frames += 1\n    IF frames == 3 { CHANGE_BLUEPRINT(\"res://next.jblueprint\") }\n}\n";
+    let m = "DEF on_create() {\n    LOCAL id = SPAWN(\"res://thing.jblueprint\", 0, 0)\n    self.made = GET(id, \"ready\")\n    self.at = NAME_OF(OBJECTS_AT(100, 100)[1])\n    self.in_count = LEN(OBJECTS_IN(0, 0, 200, 200))\n    self.wide = TEXT_SIZE(\"Hello there\", 20).w > TEXT_SIZE(\"Hi\", 20).w\n    self.has = HAS_GLOBAL(\"nope\")\n    self.fallback = GLOBAL_OR(\"nope\", 7)\n    GLOBAL data = READ_JSON(\"res://d.json\")\n    self.speed_ok = GLOBAL.data.speed == 0.3\n    self.text = READ_FILE(\"res://note.txt\")\n    SET_PICTURE(\"Under\", \"res://sheet.png\")\n}\nDEF on_draw() {\n    DRAW_RECT(0, 0, 10, 10, \"red\", TRUE, [target: \"Paper\"])\n}\nframes = 0\nDEF on_step(dt) {\n    GLOBAL frames += 1\n    IF frames == 3 { CHANGE_BLUEPRINT(\"res://next.jblueprint\") }\n}\n";
     let t = "DEF on_create() {\n    self.ready = TRUE\n}\n";
     let hud = "ticks = 0\nDEF on_create() {\n    GLOBAL ticks += 100\n}\nDEF on_step(dt) {\n    GLOBAL ticks += 1\n    self.ticks = ticks\n}\nDEF on_draw_gui() {\n    DRAW_RECT(0, 0, 50, 10, \"white\")\n}\n";
     let n = "DEF on_create() {\n    self.hud_here = OBJECT(\"Hud\") !== NULL\n}\n";
@@ -1626,6 +1626,11 @@ fn new_drawing_and_queries_work() {
     assert_eq!(prop_of(&g, "Root", "fallback"), Some(Variant::Num(7.0)));
     assert_eq!(prop_of(&g, "Root", "speed_ok"), Some(Variant::Bool(true)));
     assert_eq!(prop_of(&g, "Root", "text"), Some(Variant::Text("hi".into())));
+    // SET_PICTURE: one frame's size and the picture's own origin come with it.
+    assert_eq!(prop_of(&g, "Under", "width"), Some(Variant::Num(16.0)));
+    assert_eq!(prop_of(&g, "Under", "height"), Some(Variant::Num(16.0)));
+    let under = g.tree().find_named("Under").unwrap();
+    assert_eq!(g.tree().objects[under].transform.origin.truncate(), gex_core::glam::Vec2::new(8.0, 16.0));
     let list = g.render_list();
     let paper = list.canvases.iter().find(|c| c.size == [64, 32]).expect("the canvas");
     assert_eq!(paper.sprites.len(), 1, "drawn into the canvas, not the world");

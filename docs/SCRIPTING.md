@@ -281,6 +281,7 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 | `VIDEO_TIME(object)` / `VIDEO_LENGTH(object)` | where a Sprite2D's video is, and how long it is, in seconds; `on_video_end()` when it finishes |
 | `LOADING_PROGRESS()` | 0 to 1: how much of the pictures being got ready is ready (1 when nothing's loading). A loading screen can wait for 1: `IF LOADING_PROGRESS() >= 1 { CHANGE_BLUEPRINT("res://menu.jblueprint") }` |
 | `IMAGE_SIZE(file)` | a picture's size: `[w:, h:]` |
+| `SET_PICTURE(object, file)` | gives a Sprite2D another picture with that picture's own size (one frame of it) and origin, as the editor does |
 | `TEXT_SIZE(text, size, font, wrap)` | how big text is drawn: `[w:, h:]` |
 | `CLEAR_CANVAS(canvas, color)` | empties a Canvas2D or surface |
 | `SURFACE_CREATE(w, h)` | makes a picture to draw into (`target:`) that keeps what's drawn; gives its name, which `DRAW_SPRITE` and textures take like a file |

@@ -2,6 +2,11 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.17:
+- Tutorials inside GEX, in place of the written ones: on the start screen (Learn GEX) and in the new Help menu. Each opens GEX on a project made for it, with a box for every step joined by a line to the part of GEX it's about; do what a box asks and it moves on by itself. 1, The basics (about 5 minutes, then back to the start screen); 2, Your first script (a ball that picks up coins; kept as a project of yours at the end); 3, Going further (blueprints placed many times, objects talking to each other, timers, the origin, solid vs colliders, data that lasts).
+- Add event stays open while you type a Custom event's name (clicking into the name box used to close it).
+- New command SET_PICTURE(object, file): gives a Sprite2D another picture the way the editor does, with the picture's own size (one frame of it) and the origin from its sprite settings, so pictures of different sizes each sit where they should. (SET of `texture` only swaps the picture.)
+
 New in 0.8.16:
 - Sprite editor: the Slice tool (C, as in Aseprite). Drag a box to make a slice: a named part of the picture. Click one to pick it; drag to move it or its corner to size it; above the canvas are its name, nine-slice edges and origin; Delete takes it away. Slices are kept in .aseprite files as Aseprite's own, and for other pictures in their .sprite settings.
 - A Sprite2D's new Part shows one slice of its picture instead of all of it (in a sheet of frames, that part of the frame it's on), so one picture can hold many sprites, and a slice with nine-slice edges makes a panel that stretches cleanly. Picking a part in the Inspector sizes the sprite to it.
