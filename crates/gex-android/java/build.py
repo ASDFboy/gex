@@ -107,8 +107,11 @@ def main():
         open(keep, "w").write("-keep class gex.GexPlay { public static *; }\n"
                               "-keep class com.google.android.gms.common.api.GoogleApiActivity { *; }\n"
                               "-keep class com.google.android.gms.games.internal.v2.resolution.GamesResolutionActivity { *; }\n"
-                              "-dontobfuscate\n-dontwarn **\n-ignorewarnings\n")
-        cmd = ["java", "-cp", r8_jar, "com.android.tools.r8.R8", "--release", "--min-api", "26", "--lib", android_jar, "--output", out, "--pg-conf", keep]
+                              "-dontobfuscate\n-dontoptimize\n-dontwarn **\n-ignorewarnings\n")
+        # Shrunk only, not optimized: some of what the library uses isn't here (it's only reached
+        # on paths a game doesn't take), and R8's optimizing on a half-known class tree made
+        # wrong calls (a Fragment method from GexPlay.start).
+        cmd = ["java", "-cp", r8_jar, "com.android.tools.r8.R8", "--release", "--pg-compat", "--min-api", "26", "--lib", android_jar, "--output", out, "--pg-conf", keep]
         for r in rules:
             cmd += ["--pg-conf", r]
         subprocess.check_call(cmd + [own] + jars)
