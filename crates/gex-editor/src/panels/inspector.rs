@@ -203,6 +203,45 @@ fn origin_picker(ui: &mut egui::Ui, size: gex_core::glam::Vec2, now: gex_core::g
     picked
 }
 
+/// A Sprite2D's Part: a list of its picture's parts (slices). Picking one sizes the sprite to it
+/// and puts its origin where the part's is (or in its middle).
+fn part_ui(ui: &mut egui::Ui, st: &mut EditorState, id: gex_core::ObjectId) {
+    let n = &st.tree.objects[id];
+    let cur = n.text("part").to_string();
+    let parts = st.picture_meta(n.text("texture")).map(|(m, _)| m.parts.clone()).unwrap_or_default();
+    let mut pick: Option<Option<gex_core::render::Part>> = None;
+    let text = if cur.is_empty() { "(all of it)".to_string() } else if parts.iter().any(|p| p.name == cur) { cur.clone() } else { format!("{} (not in the picture)", cur) };
+    let r = egui::ComboBox::from_id_salt(("part", id)).selected_text(text).show_ui(ui, |ui| {
+        if ui.selectable_label(cur.is_empty(), "(all of it)").clicked() && !cur.is_empty() {
+            pick = Some(None);
+        }
+        for p in &parts {
+            if ui.selectable_label(cur == p.name, format!("{}  {}×{}", p.name, p.rect[2], p.rect[3])).clicked() && cur != p.name {
+                pick = Some(Some(p.clone()));
+            }
+        }
+    });
+    if parts.is_empty() {
+        r.response.tip("Its picture has no parts yet: open it in the Sprite editor and make some with the Slice tool (C)");
+    }
+    let Some(p) = pick else { return };
+    st.will_change(&format!("prop {:?} part", id));
+    let o = &mut st.tree.objects[id];
+    match p {
+        Some(p) => {
+            o.props.insert("part".into(), Variant::Text(p.name.clone()));
+            o.props.insert("width".into(), Variant::Num(p.rect[2] as f64));
+            o.props.insert("height".into(), Variant::Num(p.rect[3] as f64));
+            let [x, y] = p.origin.unwrap_or([p.rect[2] as i32 / 2, p.rect[3] as i32 / 2]);
+            o.transform.origin.x = x as f32;
+            o.transform.origin.y = y as f32;
+        }
+        None => {
+            o.props.insert("part".into(), Variant::Text(String::new()));
+        }
+    }
+}
+
 /// Edits a property value; true when it changed.
 /// A built-in property's editor: a list for choices, a slider for numbers with a range,
 /// otherwise the plain editor for its type.
@@ -547,7 +586,9 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
                     let script = format!("In scripts: self.{}", k);
                     label.tip(if info.doc.is_empty() { script } else { format!("{}\n\n{}", info.doc, script) });
                     let mut v = st.tree.objects[id].props[k].clone();
-                    if prop_ui(ui, &mut v, k, &info) {
+                    if k == "part" {
+                        part_ui(ui, st, id);
+                    } else if prop_ui(ui, &mut v, k, &info) {
                         st.will_change(&format!("prop {:?} {}", id, k));
                         if let ("width" | "height" | "radius", Some(new)) = (k.as_str(), v.as_f64()) {
                             st.tree.objects[id].keep_origin_on_resize(k, new);

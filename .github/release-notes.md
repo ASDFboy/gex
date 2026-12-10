@@ -2,6 +2,13 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.16:
+- Sprite editor: the Slice tool (C, as in Aseprite). Drag a box to make a slice: a named part of the picture. Click one to pick it; drag to move it or its corner to size it; above the canvas are its name, nine-slice edges and origin; Delete takes it away. Slices are kept in .aseprite files as Aseprite's own, and for other pictures in their .sprite settings.
+- A Sprite2D's new Part shows one slice of its picture instead of all of it (in a sheet of frames, that part of the frame it's on), so one picture can hold many sprites, and a slice with nine-slice edges makes a panel that stretches cleanly. Picking a part in the Inspector sizes the sprite to it.
+- Sprite editor: tilemap layers (Layer → New tilemap layer, or convert one). Draw on them like any layer and the tiles follow (Auto, or Manual to change a tile everywhere it's used), or switch to Tiles (Shift+Tab) to place whole tiles from the Tiles panel under the palette with the pencil, eraser, bucket and eyedropper. Kept in .aseprite files as Aseprite's tilemaps. File → Use this tilemap layer on the selected TileMap2D saves its tiles as a tileset and gives the map the layer's tiles.
+- .aseprite files with tilemap layers open properly (their tilemap layers used to be left out).
+- Canvas size moved to Ctrl+Alt+C (C is the Slice tool, as in Aseprite).
+
 New in 0.8.15:
 - Autosave: open blueprints, scripts and other text files are saved by themselves every 2 minutes (GEX settings → Editor → Autosave: off, 30 seconds up to 10 minutes). Not while a game is playing.
 - Backups: before GEX writes over a blueprint or a script, the version on disk is kept (the last 30 of each, in GEX's own folder, never in the project). Right-click the file in Assets → Earlier versions to put one back.

@@ -382,3 +382,25 @@ fn every_blueprint_format_still_loads() {
         Ok(_) => panic!("a file from a newer GEX was opened"),
     }
 }
+
+/// A Sprite2D's Part shows that box of its picture: of the frame it's on, in a sheet, and
+/// nine-sliced by the part's edges unless the sprite has its own Slice.
+#[test]
+fn sprites_show_parts() {
+    use crate::render::{apply_picture_settings, Part, PictureSettings, Region, Sprite};
+    let set = std::rc::Rc::new(PictureSettings {
+        hframes: 2,
+        parts: vec![Part { name: "head".into(), rect: [2, 1, 4, 3], edges: [1, 2, 1, 1], origin: None }],
+        ..Default::default()
+    });
+    let mut sprites = vec![
+        Sprite { texture: "res://hero.png".into(), part: "head".into(), ..Default::default() },
+        Sprite { texture: "res://hero.png".into(), part: "head".into(), slice: 5.0, ..Default::default() },
+        Sprite { texture: "res://hero.png".into(), part: "nope".into(), ..Default::default() },
+    ];
+    apply_picture_settings(&mut sprites, &|_| 1.0, &mut |_| Some((set.clone(), [32, 16])));
+    assert_eq!(sprites[0].region, Region::Rect { x: 18.0, y: 1.0, w: 4.0, h: 3.0 }, "the part of frame 1 (16 pixels across)");
+    assert_eq!(sprites[0].slice, 2.0);
+    assert_eq!(sprites[1].slice, 5.0, "its own Slice wins");
+    assert_eq!(sprites[2].region, Region::Frame { h: 2, v: 1, frame: 1 }, "a part that isn't there: the frame");
+}

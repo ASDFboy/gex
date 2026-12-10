@@ -54,7 +54,7 @@ fn group(kind: ObjectKind, k: &str) -> &'static str {
             k if kind == Mesh3D && (k.starts_with("face_") || k.starts_with("hide_")) => "Advanced texture settings",
             "opacity" | "blend" | "filter" | "lit" | "modulate" | "sides" | "emissive_color" | "rim" | "rim_color" | "alpha_cut" | "on_top" | "fog" | "receive_shadows"
             | "cast_shadows" | "draw_distance" | "unlit" | "specular" | "emissive" | "normal_map" | "shader" | "flip_h" | "flip_v" | "glow" => "Look",
-            k if k.starts_with("uv_") || k.starts_with("parallax") || k.starts_with("repeat") || k == "slice" => "Look",
+            k if k.starts_with("uv_") || k.starts_with("parallax") || k.starts_with("repeat") || k == "slice" || k == "part" => "Look",
             k if k.starts_with("roughness") || k.starts_with("metallic") || k.starts_with("reflect") || k.starts_with("height_") || k.starts_with("ao_") || k == "model_maps" => "Material",
             "heightmap" | "terrain_detail" => "Terrain",
             "animations" | "animation" | "hframes" | "vframes" | "frame" | "anim_time" | "anim_blend" => "Animation",
@@ -132,6 +132,7 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (Sprite2D, "video_playing") => p(&[], None, "Playing (off: paused where it is). Goes off by itself at the end; turning it on again plays it from the start."),
         (Sprite2D, "video_loop") => p(&[], None, "Starts over at the end, forever."),
         (Sprite2D, "video_volume") => p(&[], Some((0.0, 1.0)), "How loud its sound is."),
+        (Sprite2D, "part") => p(&[], None, "A named part of the picture to show instead of all of it (parts are made with the Sprite editor's Slice tool). In a sheet of frames, that part of the frame it's on. A part with nine-slice edges is nine-sliced (unless Slice is set). Empty: the whole picture."),
         (Sprite2D, "slice") => p(&[], Some((0.0, 512.0)), "Nine-slice: this many of the picture's pixels on each side keep their size when the sprite is stretched (sharp corners and borders for panels and frames). 0 stretches it all."),
         (_, "uv_scale_x") | (_, "uv_scale_y") => p(&[], None, "How many times the texture repeats across the surface."),
         (_, "unlit") => p(&[], None, "Ignores lights: drawn at its plain color."),

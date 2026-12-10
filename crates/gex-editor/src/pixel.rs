@@ -60,6 +60,53 @@ pub struct Layer {
     /// Aseprite's blend mode (0: normal), kept for Aseprite files.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub blend: u16,
+    /// A tilemap layer: its tile size and tileset (Aseprite's tilemap layers). Its cels are
+    /// pictures like any layer's, kept made of its tiles (see `Doc::retile`).
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "tiles_text")]
+    pub tiles: Option<Tiles>,
+}
+
+pub use gex_assets::aseprite::Tiles;
+
+impl Layer {
+    pub fn new(name: impl Into<String>) -> Layer {
+        Layer { name: name.into(), visible: true, opacity: 255, blend: 0, tiles: None }
+    }
+}
+
+/// A tileset kept as text: its size and its tiles as one PNG strip (in base64).
+mod tiles_text {
+    use super::Tiles;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct T {
+        w: u32,
+        h: u32,
+        tiles: String,
+    }
+
+    pub fn serialize<S: Serializer>(t: &Option<Tiles>, s: S) -> Result<S::Ok, S::Error> {
+        t.as_ref()
+            .map(|t| {
+                let px: Vec<u8> = t.set.concat();
+                let tiles = if t.set.is_empty() { String::new() } else { crate::themes::b64::encode(&super::png(t.w, t.h * t.set.len() as u32, &px)) };
+                T { w: t.w, h: t.h, tiles }
+            })
+            .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Tiles>, D::Error> {
+        let Some(t) = Option::<T>::deserialize(d)? else { return Ok(None) };
+        let (w, h) = (t.w.clamp(1, 1024), t.h.clamp(1, 1024));
+        let mut set = Vec::new();
+        if !t.tiles.is_empty() {
+            let img = crate::themes::b64::decode(&t.tiles).and_then(|b| image::load_from_memory(&b).ok()).map(|i| i.to_rgba8()).ok_or_else(|| serde::de::Error::custom("a tileset isn't a picture"))?;
+            let n = (w * h * 4) as usize;
+            set = img.into_raw().chunks_exact(n).map(|c| c.to_vec()).collect();
+        }
+        Ok(Some(Tiles { w, h, set }))
+    }
 }
 
 fn is_zero(v: &u16) -> bool {
@@ -96,7 +143,12 @@ struct FileData {
     /// Each frame's own time in milliseconds (an Aseprite file's), when they differ.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     durations: Vec<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    slices: Vec<Part>,
 }
+
+/// A slice: a named box of the sprite (the picture's parts, which a Sprite2D can show by name).
+pub use gex_core::render::Part;
 
 /// A sprite in memory: every cel is width × height RGBA (not premultiplied).
 #[derive(Clone, PartialEq, Debug)]
@@ -112,6 +164,8 @@ pub struct Doc {
     /// Each frame's own time in milliseconds, kept from an Aseprite file (used while there's
     /// one for every frame; otherwise every frame takes 1/fps).
     pub durations: Vec<u16>,
+    /// Slices (the Slice tool): named boxes, the same in every frame.
+    pub slices: Vec<Part>,
 }
 
 /// A starting palette: PICO-8's sixteen colors and a few grays.
@@ -165,11 +219,12 @@ impl Doc {
             w,
             h,
             fps: 8.0,
-            layers: vec![Layer { name: "Layer 1".into(), visible: true, opacity: 255, blend: 0 }],
+            layers: vec![Layer::new("Layer 1")],
             cels: vec![vec![vec![0; (w * h * 4) as usize]]],
             tags: Vec::new(),
             palette: DEFAULT_PALETTE.iter().map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8, 255]).collect(),
             durations: Vec::new(),
+            slices: Vec::new(),
         }
     }
 
@@ -214,7 +269,7 @@ impl Doc {
             cels.push(out);
         }
         let palette = f.palette.iter().filter_map(|h| parse_hex(h)).collect::<Vec<_>>();
-        Ok(Doc { w: f.width, h: f.height, fps: f.fps, layers: f.layers, cels, tags: f.tags, palette, durations: f.durations })
+        Ok(Doc { w: f.width, h: f.height, fps: f.fps, layers: f.layers, cels, tags: f.tags, palette, durations: f.durations, slices: f.slices })
     }
 
     pub fn to_text(&self) -> String {
@@ -228,6 +283,7 @@ impl Doc {
             tags: self.tags.clone(),
             palette: self.palette.iter().map(|c| hex(*c)).collect(),
             durations: self.durations.clone(),
+            slices: self.slices.clone(),
         };
         ron::ser::to_string_pretty(&f, ron::ser::PrettyConfig::new().struct_names(false)).unwrap_or_default()
     }
@@ -305,7 +361,7 @@ impl Doc {
         }
         let n = (a.w * a.h * 4) as usize;
         let mut d = Doc::new(a.w, a.h);
-        d.layers = a.layers.iter().map(|l| Layer { name: l.name.clone(), visible: l.visible, opacity: l.opacity, blend: l.blend }).collect();
+        d.layers = a.layers.iter().map(|l| Layer { name: l.name.clone(), visible: l.visible, opacity: l.opacity, blend: l.blend, tiles: l.tiles.clone() }).collect();
         d.cels = a.frames.iter().map(|f| f.cels.iter().map(|c| c.clone().unwrap_or_else(|| vec![0; n])).collect()).collect();
         d.tags = a.tags.iter().map(|t| Tag { name: t.name.replace([' ', ';', '=', ','], "_"), from: t.from as usize, to: t.to as usize }).collect();
         let ms: Vec<u16> = a.frames.iter().map(|f| f.ms).collect();
@@ -315,6 +371,7 @@ impl Doc {
         if ms.iter().any(|m| *m != ms[0]) {
             d.durations = ms;
         }
+        d.slices = a.slices.clone();
         let colors: Vec<[u8; 4]> = a.palette.iter().copied().filter(|c| c[3] > 0).take(256).collect();
         if !colors.is_empty() {
             d.palette = colors;
@@ -330,7 +387,7 @@ impl Doc {
         let s = ase::Sprite {
             w: self.w,
             h: self.h,
-            layers: self.layers.iter().map(|l| ase::Layer { name: l.name.clone(), visible: l.visible, opacity: l.opacity, blend: l.blend }).collect(),
+            layers: self.layers.iter().map(|l| ase::Layer { name: l.name.clone(), visible: l.visible, opacity: l.opacity, blend: l.blend, tiles: l.tiles.clone() }).collect(),
             frames: self
                 .cels
                 .iter()
@@ -342,6 +399,7 @@ impl Doc {
                 .collect(),
             tags: self.tags.iter().map(|t| ase::Tag { name: t.name.clone(), from: t.from as u16, to: t.to as u16 }).collect(),
             palette: self.palette.clone(),
+            slices: self.slices.clone(),
         };
         ase::write(&s)
     }
@@ -372,6 +430,11 @@ impl Doc {
                 *px = out;
             }
         }
+        for p in &mut self.slices {
+            let x = (p.rect[0] as i64 + dx).clamp(0, w as i64 - 1) as u32;
+            let y = (p.rect[1] as i64 + dy).clamp(0, h as i64 - 1) as u32;
+            p.rect = [x, y, p.rect[2].min(w - x).max(1), p.rect[3].min(h - y).max(1)];
+        }
         self.w = w;
         self.h = h;
     }
@@ -392,6 +455,13 @@ impl Doc {
                 }
                 *px = out;
             }
+        }
+        for p in &mut self.slices {
+            let [x, y, sw, sh] = p.rect;
+            p.rect = if clockwise { [h - y - sh, x, sh, sw] } else { [y, w - x - sw, sh, sw] };
+            let [l, t, r, b] = p.edges;
+            p.edges = if clockwise { [b, l, t, r] } else { [t, r, b, l] };
+            p.origin = None;
         }
         self.w = h;
         self.h = w;
@@ -457,8 +527,133 @@ impl Doc {
                 *px = out;
             }
         }
+        let f = |v: u32| if k > 0 { v * k as u32 } else { v / (-k) as u32 };
+        for p in &mut self.slices {
+            p.rect = [f(p.rect[0]), f(p.rect[1]), f(p.rect[2]).max(1), f(p.rect[3]).max(1)];
+            p.edges = p.edges.map(f);
+            p.origin = p.origin.map(|o| o.map(|v| if k > 0 { v * k } else { v / -k }));
+        }
         self.w = w;
         self.h = h;
+    }
+
+    /// The tile a cell of a tilemap layer shows: 0 empty, 1 on for its tileset's tiles (None:
+    /// pixels that aren't one of its tiles, until `retile`).
+    pub fn tile_at(&self, f: usize, l: usize, cx: u32, cy: u32) -> Option<u32> {
+        let t = self.layers.get(l)?.tiles.as_ref()?;
+        let c = t.cell(self.cels.get(f)?.get(l)?, self.w, self.h, cx, cy);
+        if gex_assets::aseprite::empty(&c) {
+            return Some(0);
+        }
+        t.set.iter().position(|x| *x == c).map(|i| i as u32 + 1)
+    }
+
+    /// A cell of a tilemap layer set to a tile (0: emptied).
+    pub fn put_tile(&mut self, f: usize, l: usize, cx: u32, cy: u32, tile: u32) {
+        let (w, h) = (self.w, self.h);
+        let Some(t) = self.layers.get(l).and_then(|l| l.tiles.clone()) else { return };
+        let px = if tile == 0 { vec![0; (t.w * t.h * 4) as usize] } else { t.set.get(tile as usize - 1).cloned().unwrap_or_default() };
+        if let (Some(cel), false) = (self.cels.get_mut(f).and_then(|r| r.get_mut(l)), px.is_empty()) {
+            t.put_cell(cel, w, h, cx, cy, &px);
+        }
+    }
+
+    /// After pixels of a tilemap layer were drawn on (`before`: the sprite as it was), its
+    /// tiles follow, as Aseprite's: in Manual mode a cell drawn on changes its tile everywhere it
+    /// is; in Auto mode a tile used once changes, one used more often gets a new tile for the
+    /// cell drawn on (a cell that matches a tile there is uses it). Anything else that isn't a
+    /// tile yet (after resizing, say) becomes one.
+    pub fn retile(&mut self, before: Option<&Doc>, manual: bool) {
+        let (w, h) = (self.w, self.h);
+        for l in 0..self.layers.len() {
+            let Some(mut t) = self.layers[l].tiles.clone() else { continue };
+            let (cols, rows) = t.grid(w, h);
+            // The same layer, the same size, before: what changed, cell by cell.
+            let prev = before.filter(|b| b.w == w && b.h == h && b.frames() == self.frames() && b.layers.len() == self.layers.len() && b.layers[l].tiles.as_ref().is_some_and(|bt| bt.w == t.w && bt.h == t.h));
+            if let Some(b) = prev {
+                let bt = b.layers[l].tiles.clone().unwrap_or_else(|| t.clone());
+                // How often each tile was used.
+                let mut uses: HashMap<Vec<u8>, usize> = HashMap::new();
+                for row in &b.cels {
+                    for cy in 0..rows {
+                        for cx in 0..cols {
+                            let c = bt.cell(&row[l], w, h, cx, cy);
+                            if !gex_assets::aseprite::empty(&c) {
+                                *uses.entry(c).or_default() += 1;
+                            }
+                        }
+                    }
+                }
+                for f in 0..self.frames() {
+                    for cy in 0..rows {
+                        for cx in 0..cols {
+                            let old = bt.cell(&b.cels[f][l], w, h, cx, cy);
+                            let new = t.cell(&self.cels[f][l], w, h, cx, cy);
+                            if old == new || gex_assets::aseprite::empty(&old) || gex_assets::aseprite::empty(&new) || t.set.contains(&new) {
+                                continue;
+                            }
+                            let Some(i) = t.set.iter().position(|x| *x == old) else { continue };
+                            if manual {
+                                // The tile itself changes, and every cell showing it.
+                                t.set[i] = new.clone();
+                                for row in self.cels.iter_mut() {
+                                    for y in 0..rows {
+                                        for x in 0..cols {
+                                            if t.cell(&row[l], w, h, x, y) == old {
+                                                t.put_cell(&mut row[l], w, h, x, y, &new);
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if uses.get(&old).copied().unwrap_or(0) <= 1 {
+                                t.set[i] = new.clone();
+                                uses.remove(&old);
+                            }
+                        }
+                    }
+                }
+            }
+            // Cells that aren't tiles yet become new tiles.
+            for row in &self.cels {
+                for cy in 0..rows {
+                    for cx in 0..cols {
+                        let c = t.cell(&row[l], w, h, cx, cy);
+                        if !gex_assets::aseprite::empty(&c) && !t.set.contains(&c) {
+                            t.set.push(c);
+                        }
+                    }
+                }
+            }
+            self.layers[l].tiles = Some(t);
+        }
+    }
+
+    /// The tiles of a tilemap layer that no cell shows, taken out (how many).
+    pub fn drop_unused_tiles(&mut self, l: usize) -> usize {
+        let Some(t) = self.layers.get(l).and_then(|x| x.tiles.clone()) else { return 0 };
+        let (cols, rows) = t.grid(self.w, self.h);
+        let mut used = vec![false; t.set.len()];
+        for row in &self.cels {
+            for cy in 0..rows {
+                for cx in 0..cols {
+                    let c = t.cell(&row[l], self.w, self.h, cx, cy);
+                    if let Some(i) = t.set.iter().position(|x| *x == c) {
+                        used[i] = true;
+                    }
+                }
+            }
+        }
+        let n = used.iter().filter(|u| !**u).count();
+        let set = t.set.into_iter().zip(used).filter(|(_, u)| *u).map(|(x, _)| x).collect();
+        if let Some(tt) = &mut self.layers[l].tiles {
+            tt.set = set;
+        }
+        n
+    }
+
+    /// The slice at a pixel (the last made, when they overlap).
+    fn slice_at(&self, x: i32, y: i32) -> Option<usize> {
+        self.slices.iter().rposition(|p| x >= p.rect[0] as i32 && y >= p.rect[1] as i32 && x < (p.rect[0] + p.rect[2]) as i32 && y < (p.rect[1] + p.rect[3]) as i32)
     }
 }
 
@@ -673,6 +868,7 @@ enum Tool {
     Blur,
     Jumble,
     Text,
+    Slice,
 }
 
 impl Tool {
@@ -711,6 +907,7 @@ const TOOLS: &[(Tool, &str, &str, &str)] = &[
     (Tool::Blur, "Blur", "Softens the pixels under the brush. Its key again: jumble", "sprite.blur"),
     (Tool::Jumble, "Jumble", "Shuffles the pixels under the brush a little (rough, noisy edges)", "sprite.jumble"),
     (Tool::Text, "Text", "Click where the text goes, type it, and put it down in the foreground color", "sprite.text"),
+    (Tool::Slice, "Slice", "Drag a box to make a slice: a named part of the picture, which a Sprite2D can show by itself (its Part). Click one to pick it (its name, nine-slice edges and origin are above the canvas); drag it to move it, or its corner to size it. Delete takes it away", "sprite.slice"),
 ];
 
 /// The tool bar's buttons, as in Aseprite: tools that share a button (right click it for the others).
@@ -722,6 +919,7 @@ const GROUPS: &[&[Tool]] = &[
     &[Tool::Zoom],
     &[Tool::Hand],
     &[Tool::Move],
+    &[Tool::Slice],
     &[Tool::Fill, Tool::Gradient],
     &[Tool::Line, Tool::Curve],
     &[Tool::Rect],
@@ -802,7 +1000,7 @@ struct Kit {
     sel_mode: SelMode,
     timeline: bool,
     /// The tool each tool bar button shows (the one of its tools used last).
-    shown: [Tool; 14],
+    shown: [Tool; 15],
     /// Round brushes (off: square), like Aseprite's brush type.
     round: bool,
     /// The Text tool's words and size.
@@ -839,7 +1037,7 @@ impl Default for Kit {
             ink: Ink::Simple,
             sel_mode: SelMode::Replace,
             timeline: true,
-            shown: [Tool::Marquee, Tool::Pencil, Tool::Eraser, Tool::Picker, Tool::Zoom, Tool::Hand, Tool::Move, Tool::Fill, Tool::Line, Tool::Rect, Tool::Ellipse, Tool::Contour, Tool::Blur, Tool::Text],
+            shown: [Tool::Marquee, Tool::Pencil, Tool::Eraser, Tool::Picker, Tool::Zoom, Tool::Hand, Tool::Move, Tool::Slice, Tool::Fill, Tool::Line, Tool::Rect, Tool::Ellipse, Tool::Contour, Tool::Blur, Tool::Text],
             round: true,
             text: "Text".into(),
             text_size: 12.0,
@@ -909,6 +1107,29 @@ struct Ed {
     /// layer) it's for.
     adjust: Option<([f32; 3], Vec<u8>, usize, usize)>,
     version: u64,
+    /// The slice picked with the Slice tool.
+    slice: Option<usize>,
+    /// A slice being dragged: what the drag does, where it started and the box before.
+    slice_drag: Option<(SliceDrag, (i32, i32), [u32; 4])>,
+    /// Tilemap layers: placing whole tiles (on) or drawing pixels; Manual: drawing changes the
+    /// tile itself, everywhere; the tile to place (0: empty); a drag placing tiles.
+    tiles_mode: bool,
+    tile_manual: bool,
+    tile_pick: u32,
+    tile_drag: Option<egui::PointerButton>,
+    /// The version its tiles were last worked out at.
+    tiled_version: u64,
+    /// New tilemap layer / convert one: tile width and height, and whether it converts.
+    tile_size_edit: Option<(u32, u32, bool)>,
+    /// The tileset's picture, for the tiles panel: (layer, version, texture).
+    tiles_tex: Option<(usize, u64, egui::TextureHandle)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SliceDrag {
+    New,
+    Move,
+    Size,
 }
 
 impl Ed {
@@ -945,6 +1166,15 @@ impl Ed {
             resize: None,
             adjust: None,
             version: 0,
+            slice: None,
+            slice_drag: None,
+            tiles_mode: false,
+            tile_manual: false,
+            tile_pick: 1,
+            tile_drag: None,
+            tiled_version: 0,
+            tile_size_edit: None,
+            tiles_tex: None,
         }
     }
 
@@ -1064,6 +1294,29 @@ impl Ed {
         self.adjust = None;
         self.poly.clear();
         self.touched();
+        // (Undo and redo bring back tiles as they were: nothing to work out.)
+        self.tiled_version = self.version;
+    }
+
+    /// The current layer's tiles, when it's a tilemap layer.
+    fn tiles(&self) -> Option<&Tiles> {
+        self.doc.layers.get(self.layer).and_then(|l| l.tiles.as_ref())
+    }
+
+    /// After an edit, tilemap layers' tiles follow it (see `Doc::retile`).
+    fn keep_tiles(&mut self) {
+        if self.version == self.tiled_version || self.drag.is_some() || self.tile_drag.is_some() || self.slice_drag.is_some() {
+            return;
+        }
+        if self.doc.layers.iter().any(|l| l.tiles.is_some()) {
+            let before = self.undo.last().cloned();
+            let was = self.doc.clone();
+            self.doc.retile(before.as_ref(), self.tile_manual && !self.tiles_mode);
+            if self.doc != was {
+                self.touched();
+            }
+        }
+        self.tiled_version = self.version;
     }
 
     fn put(&mut self, x: i32, y: i32, c: [u8; 4]) {
@@ -1397,6 +1650,7 @@ pub fn load_text(st: &EditorState, res: &str) -> Result<String, String> {
                     8.0
                 };
                 d.tags = tags_of(&s.animations, d.frames());
+                d.slices = s.parts.clone();
                 d
             }
         }
@@ -1482,12 +1736,15 @@ pub fn save_picture(st: &mut EditorState, res: &str) -> Result<(), String> {
     // (The speed is kept with tags too, so the editor opens at it.)
     s.anim_fps = if doc.frames() > 1 && !doc.tags.is_empty() { doc.fps } else { 0.0 };
     s.animations = doc.animations();
+    s.parts = doc.slices.clone();
     // A single picture with nothing to say needs no settings file.
-    if had || doc.frames() > 1 || !doc.tags.is_empty() {
+    if had || doc.frames() > 1 || !doc.tags.is_empty() || !doc.slices.is_empty() {
         if let Some(p) = st.project.res_to_path(&settings_res) {
             let _ = gex_core::project::write_if_changed(&p, s.to_text().as_bytes());
         }
     }
+    // (The settings file too: it may be the project's first, which picture_meta looks for.)
+    st.forget_picture_meta(&settings_res);
     st.forget_picture_meta(&sheet);
     if let Some(r) = &mut st.renderer {
         r.reload_textures();
@@ -1645,6 +1902,11 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
                 run.push("use");
                 ui.close();
             }
+            let sel_map = st.selected.is_some_and(|id| st.tree.objects.get(id).is_some_and(|n| n.kind == gex_core::ObjectKind::TileMap2D));
+            if ed.tiles().is_some() && ui.add_enabled(sel_map, egui::Button::new("Use this tilemap layer on the selected TileMap2D")).tip("Saves the layer's tiles as a tileset picture beside this file and gives the selected TileMap2D that tileset, its tile size and this frame's tiles").clicked() {
+                run.push("tiles.use");
+                ui.close();
+            }
             ui.separator();
             if ui.button("Export animated GIF").tip("Saves the frames as a .gif next to the file, for sharing").clicked() {
                 st.status = export_gif(st, res, &ed.doc);
@@ -1721,6 +1983,23 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
         crate::docs::menu(ui, "Layer", |ui| {
             theme::fade_in(ui);
             item(ui, &mut run, "New layer", "sprite.new_layer");
+            if ui.button("New tilemap layer…").tip("A layer made of tiles of one size (Aseprite's tilemap layers): draw on it, or place whole tiles. Kept in .aseprite files; other pictures get it merged in").clicked() {
+                run.push("tiles.new");
+                ui.close();
+            }
+            if ed.tiles().is_some() {
+                if ui.button("Convert to a normal layer").tip("Keeps its pixels, forgets its tiles").clicked() {
+                    run.push("tiles.unconvert");
+                    ui.close();
+                }
+                if ui.button("Remove unused tiles").tip("Takes tiles no cell shows out of its tileset").clicked() {
+                    run.push("tiles.unused");
+                    ui.close();
+                }
+            } else if ui.button("Convert to a tilemap layer…").tip("Cuts this layer into tiles of a size you pick (cells that look the same share a tile)").clicked() {
+                run.push("tiles.convert");
+                ui.close();
+            }
             item(ui, &mut run, "Layer properties (rename)", "sprite.layer_rename");
             item(ui, &mut run, "Show / hide", "sprite.layer_visible");
             if ui.button("Add a picture as a layer…").tip("A picture from your computer on a new layer in this frame, at the top-left (cut to the sprite's size)").clicked() {
@@ -1775,7 +2054,44 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
             }
         });
     });
-    context_bar(ui, kit);
+    context_bar(ui, kit, ed);
+    if let Some((w, h, convert)) = &mut ed.tile_size_edit {
+        let (mut make, mut close) = (false, false);
+        ui.horizontal(|ui| {
+            ui.label(if *convert { "Convert to a tilemap layer:" } else { "New tilemap layer:" });
+            ui.label("Tile width");
+            ui.add(egui::DragValue::new(w).range(1..=256));
+            ui.label("Height");
+            ui.add(egui::DragValue::new(h).range(1..=256));
+            make = ui.button(if *convert { "Convert" } else { "Make" }).clicked();
+            close = ui.button("Cancel").clicked();
+        });
+        if make {
+            let (tw, th, convert) = (*w, *h, *convert);
+            ed.checkpoint();
+            let tiles = Some(Tiles { w: tw, h: th, set: Vec::new() });
+            if convert {
+                ed.doc.layers[ed.layer].tiles = tiles;
+            } else {
+                let n = ed.doc.layers.len() + 1;
+                let mut l = Layer::new(format!("Tilemap {}", n));
+                l.tiles = tiles;
+                ed.doc.layers.insert(ed.layer + 1, l);
+                let blank = ed.doc.blank();
+                for row in &mut ed.doc.cels {
+                    row.insert(ed.layer + 1, blank.clone());
+                }
+                ed.layer += 1;
+            }
+            ed.tiles_mode = false;
+            ed.tile_pick = 1;
+            ed.touched();
+            close = true;
+        }
+        if close {
+            ed.tile_size_edit = None;
+        }
+    }
     if let Some((w, h, center)) = &mut ed.resize {
         let mut close = false;
         let mut apply = false;
@@ -1938,6 +2254,53 @@ fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &m
     for id in run {
         command(id, st, res, kit, ed, now);
     }
+    ed.keep_tiles();
+}
+
+/// A tilemap layer on the selected TileMap2D: its tiles saved as a tileset picture beside the
+/// sprite (`<name>_<layer>_tiles.png`, a row of tiles; GEX's tile 0 is the layer's tile 1), and
+/// the map given that tileset, its tile size and this frame's tiles.
+fn use_on_tilemap(st: &mut EditorState, res: &str, ed: &Ed) -> String {
+    let Some(id) = st.selected.filter(|id| st.tree.objects.get(*id).is_some_and(|n| n.kind == gex_core::ObjectKind::TileMap2D)) else { return "select a TileMap2D first".into() };
+    let Some(t) = ed.tiles().cloned() else { return "this layer isn't a tilemap layer".into() };
+    if t.set.is_empty() {
+        return "this layer has no tiles yet".into();
+    }
+    let across = (t.set.len() as u32).min((8192 / t.w).max(1));
+    let down = (t.set.len() as u32).div_ceil(across);
+    let mut img = image::RgbaImage::new(t.w * across, t.h * down);
+    for (i, tile) in t.set.iter().enumerate() {
+        let (ox, oy) = ((i as u32 % across) * t.w, (i as u32 / across) * t.h);
+        for y in 0..t.h {
+            for x in 0..t.w {
+                let k = ((y * t.w + x) * 4) as usize;
+                img.put_pixel(ox + x, oy + y, image::Rgba([tile[k], tile[k + 1], tile[k + 2], tile[k + 3]]));
+            }
+        }
+    }
+    let layer: String = ed.doc.layers[ed.layer].name.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    let out = format!("{}_{}_tiles.png", stem_of(res), layer);
+    let Some(path) = st.project.res_to_path(&out) else { return "couldn't save the tileset".into() };
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    if let Err(e) = img.write_to(&mut bytes, image::ImageFormat::Png) {
+        return e.to_string();
+    }
+    if let Err(e) = gex_core::project::write_if_changed(&path, bytes.get_ref()) {
+        return e.to_string();
+    }
+    let (cols, rows) = t.grid(ed.doc.w, ed.doc.h);
+    let grid: Vec<String> = (0..rows).map(|cy| (0..cols).map(|cx| (ed.doc.tile_at(ed.frame, ed.layer, cx, cy).unwrap_or(0) as i64 - 1).to_string()).collect::<Vec<_>>().join(",")).collect();
+    st.will_change("sprite editor");
+    let n = &mut st.tree.objects[id];
+    n.props.insert("tileset".into(), gex_core::Variant::Res(out.clone()));
+    n.props.insert("tile_width".into(), gex_core::Variant::Num(t.w as f64));
+    n.props.insert("tile_height".into(), gex_core::Variant::Num(t.h as f64));
+    n.props.insert("tiles".into(), gex_core::Variant::Text(grid.join("\n")));
+    st.forget_picture_meta(&out);
+    if let Some(r) = &mut st.renderer {
+        r.reload_textures();
+    }
+    format!("{} uses {} ({} tiles)", n_name(st, id), out, t.set.len())
 }
 
 /// A tool picked (and the tool bar button it's on shows it from now on).
@@ -2038,7 +2401,7 @@ fn command(id: &str, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &mut Ed
                     let img = img.to_rgba8();
                     ed.checkpoint();
                     let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Picture".into());
-                    ed.doc.layers.insert(ed.layer + 1, Layer { name, visible: true, opacity: 255, blend: 0 });
+                    ed.doc.layers.insert(ed.layer + 1, Layer::new(name));
                     let blank = ed.doc.blank();
                     for row in &mut ed.doc.cels {
                         row.insert(ed.layer + 1, blank.clone());
@@ -2079,6 +2442,13 @@ fn command(id: &str, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &mut Ed
                 pick(kit, Tool::Move);
                 ed.touched();
             }
+        }
+        "sprite.clear" if kit.tool == Tool::Slice && ed.slice.is_some_and(|i| i < ed.doc.slices.len()) => {
+            ed.checkpoint();
+            if let Some(i) = ed.slice.take() {
+                ed.doc.slices.remove(i);
+            }
+            ed.touched();
         }
         "sprite.clear" => {
             ed.checkpoint();
@@ -2136,7 +2506,7 @@ fn command(id: &str, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &mut Ed
         "sprite.new_layer" => {
             ed.checkpoint();
             let n = ed.doc.layers.len() + 1;
-            ed.doc.layers.insert(ed.layer + 1, Layer { name: format!("Layer {}", n), visible: true, opacity: 255, blend: 0 });
+            ed.doc.layers.insert(ed.layer + 1, Layer::new(format!("Layer {}", n)));
             let blank = ed.doc.blank();
             for row in &mut ed.doc.cels {
                 row.insert(ed.layer + 1, blank.clone());
@@ -2176,6 +2546,28 @@ fn command(id: &str, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &mut Ed
         "sprite.play" => ed.playing = if ed.playing.is_some() { None } else { Some(now) },
         "sprite.onion" => kit.onion = !kit.onion,
         "sprite.timeline" => kit.timeline = !kit.timeline,
+        "sprite.tiles_mode" if ed.tiles().is_some() => ed.tiles_mode = !ed.tiles_mode,
+        "tiles.new" => ed.tile_size_edit = Some((16, 16, false)),
+        "tiles.convert" => ed.tile_size_edit = Some((16, 16, true)),
+        "tiles.unconvert" => {
+            ed.checkpoint();
+            ed.doc.layers[ed.layer].tiles = None;
+            ed.tiles_mode = false;
+            ed.touched();
+            ed.tiled_version = ed.version;
+        }
+        "tiles.unused" => {
+            ed.checkpoint();
+            let n = ed.doc.drop_unused_tiles(ed.layer);
+            if n == 0 {
+                ed.undo.pop();
+            } else {
+                ed.touched();
+                ed.tiled_version = ed.version;
+            }
+            st.status = format!("{} unused tile{} taken out", n, if n == 1 { "" } else { "s" });
+        }
+        "tiles.use" => st.status = use_on_tilemap(st, res, ed),
         "sprite.grid" => kit.grid = !kit.grid,
         "sprite.zoom_in" => zoom_step(ed, view, None, 1),
         "sprite.zoom_out" => zoom_step(ed, view, None, -1),
@@ -2201,7 +2593,7 @@ fn command(id: &str, st: &mut EditorState, res: &str, kit: &mut Kit, ed: &mut Ed
 }
 
 /// Aseprite's context bar: the tool's options.
-fn context_bar(ui: &mut egui::Ui, kit: &mut Kit) {
+fn context_bar(ui: &mut egui::Ui, kit: &mut Kit, ed: &mut Ed) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.label(RichText::new(kit.tool.name()).strong());
@@ -2245,11 +2637,27 @@ fn context_bar(ui: &mut egui::Ui, kit: &mut Kit) {
             Tool::Gradient => {
                 ui.checkbox(&mut kit.dither, "Dithered").tip("Only the two colors, in a checker pattern that fades (pixel art); off: blended");
             }
+            Tool::Slice => {
+                slice_bar(ui, ed);
+                return;
+            }
             _ => {}
         }
         if t.selects() {
             for (m, label, tip) in [(SelMode::Replace, "Replace", "A new selection"), (SelMode::Add, "Add", "Adds to the selection (or hold Shift)"), (SelMode::Subtract, "Subtract", "Takes away from it (or hold Alt)"), (SelMode::Intersect, "Intersect", "Keeps where they overlap (or hold Shift+Alt)")] {
                 ui.selectable_value(&mut kit.sel_mode, m, label).on_hover_text(tip);
+            }
+        }
+        if ed.tiles().is_some() {
+            ui.separator();
+            let tip = crate::shortcuts::tip("Pixels: draw as on any layer (the tiles follow). Tiles: place whole tiles from the tileset (left, under the palette)", "sprite.tiles_mode");
+            ui.selectable_value(&mut ed.tiles_mode, false, "Pixels").on_hover_text(tip.clone());
+            ui.selectable_value(&mut ed.tiles_mode, true, "Tiles").on_hover_text(tip);
+            if !ed.tiles_mode {
+                egui::ComboBox::from_id_salt("tile draw mode").selected_text(if ed.tile_manual { "Manual" } else { "Auto" }).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut ed.tile_manual, false, "Auto").on_hover_text("Drawing on a cell changes its tile if that's the only place it's used; otherwise the cell gets a new tile");
+                    ui.selectable_value(&mut ed.tile_manual, true, "Manual").on_hover_text("Drawing on a cell changes its tile, and so every cell showing it");
+                });
             }
         }
         ui.separator();
@@ -2262,6 +2670,7 @@ fn context_bar(ui: &mut egui::Ui, kit: &mut Kit) {
 /// The color bar on the left, as Aseprite's: the palette, then the foreground and background colors.
 fn color_bar(ui: &mut egui::Ui, kit: &mut Kit, ed: &mut Ed) {
     egui::ScrollArea::vertical().id_salt("pixel colors").auto_shrink([false, false]).show(ui, |ui| {
+        tiles_panel(ui, ed);
         ui.spacing_mut().item_spacing.y = 3.0;
         let mut remove = None;
         ui.horizontal_wrapped(|ui| {
@@ -2497,6 +2906,11 @@ fn tool_icon(p: &egui::Painter, r: Rect, t: Tool, c: Color32, filled: bool) {
             let pts = vec![at(3.0, 4.0), at(9.0, 2.0), at(14.0, 6.0), at(11.0, 10.0), at(13.0, 14.0), at(5.0, 13.0), at(2.0, 9.0)];
             p.add(egui::Shape::closed_line(pts, s));
         }
+        Tool::Slice => {
+            // A box with a knife across it.
+            p.rect_stroke(Rect::from_min_max(at(1.5, 5.0), at(11.0, 14.5)), 0.0, s, egui::StrokeKind::Middle);
+            p.add(egui::Shape::convex_polygon(vec![at(7.0, 9.0), at(14.5, 1.5), at(15.0, 4.0), at(9.0, 10.0)], c, Stroke::NONE));
+        }
     }
 }
 
@@ -2620,6 +3034,10 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
                 }
             } else if kit.tool == Tool::Text && !ctrl {
                 ed.text_at = Some((at, p));
+            } else if kit.tool == Tool::Slice && !ctrl && which == egui::PointerButton::Primary {
+                slice_press(ed, at);
+            } else if ed.tiles_mode && ed.tiles().is_some() && !ctrl && !alt && matches!(kit.tool, Tool::Pencil | Tool::Eraser | Tool::Picker | Tool::Fill) {
+                tile_press(kit, ed, at, which);
             } else if ctrl && ed.drag.is_none() {
                 // Ctrl held: the Move tool for this drag (as in Aseprite).
                 kit.back = Some(kit.tool);
@@ -2643,6 +3061,24 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
                 start_drag(kit, ed, at, which, shift, mode);
             }
         }
+    }
+    if let Some(p) = pointer.filter(|_| ed.tile_drag.is_some()) {
+        if down {
+            tile_paint(kit, ed, to_px(p));
+        } else {
+            tile_release(ed);
+        }
+    } else if ed.tile_drag.is_some() && !down {
+        tile_release(ed);
+    }
+    if let Some(p) = pointer.filter(|_| ed.slice_drag.is_some()) {
+        if down {
+            slice_drag(ed, to_px(p));
+        } else {
+            slice_release(ed);
+        }
+    } else if ed.slice_drag.is_some() && !down {
+        slice_release(ed);
     }
     if let (Some(_), Some(p)) = (&ed.drag, pointer) {
         let at = to_px(p);
@@ -2781,6 +3217,8 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
             }
         }
     }
+    draw_tile_grid(&p, ed, origin, shown, resp.hover_pos().map(to_px));
+    draw_slices(&p, kit, ed, origin);
     // Where the brush lands.
     if let Some(m) = resp.hover_pos() {
         let (x, y) = to_px(m);
@@ -2798,6 +3236,8 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
             Tool::Hand => egui::CursorIcon::Grab,
             Tool::Move => egui::CursorIcon::Move,
             Tool::Zoom => egui::CursorIcon::ZoomIn,
+            Tool::Slice if ed.slice.and_then(|i| ed.doc.slices.get(i)).is_some_and(|sl| near_corner(sl, (x, y))) => egui::CursorIcon::ResizeNwSe,
+            Tool::Slice if ed.doc.slice_at(x, y).is_some() => egui::CursorIcon::Move,
             _ if space => egui::CursorIcon::Grab,
             _ => egui::CursorIcon::Crosshair,
         };
@@ -2807,6 +3247,334 @@ fn canvas_ui(ui: &mut egui::Ui, rect: Rect, kit: &mut Kit, ed: &mut Ed, typing: 
         ed.hover = None;
     }
     resp.hovered() || ed.drag.is_some()
+}
+
+/// Tiles mode on a tilemap layer: the pencil places the picked tile (the right button, or the
+/// eraser, empties cells), the eyedropper picks the tile under it, the bucket fills cells of one
+/// tile with the picked one.
+fn tile_press(kit: &mut Kit, ed: &mut Ed, at: (i32, i32), button: egui::PointerButton) {
+    let Some(t) = ed.tiles().cloned() else { return };
+    let (cols, rows) = t.grid(ed.doc.w, ed.doc.h);
+    if at.0 < 0 || at.1 < 0 {
+        return;
+    }
+    let (cx, cy) = (at.0 as u32 / t.w, at.1 as u32 / t.h);
+    if cx >= cols || cy >= rows {
+        return;
+    }
+    match kit.tool {
+        Tool::Picker => {
+            if let Some(i) = ed.doc.tile_at(ed.frame, ed.layer, cx, cy) {
+                ed.tile_pick = i;
+            }
+        }
+        Tool::Fill => {
+            let Some(from) = ed.doc.tile_at(ed.frame, ed.layer, cx, cy) else { return };
+            let to = if button == egui::PointerButton::Secondary { 0 } else { ed.tile_pick };
+            if from == to {
+                return;
+            }
+            ed.checkpoint();
+            let mut todo = vec![(cx, cy)];
+            let mut seen = vec![false; (cols * rows) as usize];
+            while let Some((x, y)) = todo.pop() {
+                if seen[(y * cols + x) as usize] || ed.doc.tile_at(ed.frame, ed.layer, x, y) != Some(from) {
+                    continue;
+                }
+                seen[(y * cols + x) as usize] = true;
+                ed.doc.put_tile(ed.frame, ed.layer, x, y, to);
+                for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
+                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                    if nx >= 0 && ny >= 0 && (nx as u32) < cols && (ny as u32) < rows {
+                        todo.push((nx as u32, ny as u32));
+                    }
+                }
+            }
+            ed.touched();
+        }
+        _ => {
+            ed.checkpoint();
+            ed.tile_drag = Some(button);
+            tile_paint(kit, ed, at);
+        }
+    }
+}
+
+fn tile_paint(kit: &Kit, ed: &mut Ed, at: (i32, i32)) {
+    let (Some(t), Some(button)) = (ed.tiles().cloned(), ed.tile_drag) else { return };
+    let (cols, rows) = t.grid(ed.doc.w, ed.doc.h);
+    if at.0 < 0 || at.1 < 0 || at.0 as u32 / t.w >= cols || at.1 as u32 / t.h >= rows {
+        return;
+    }
+    let (cx, cy) = (at.0 as u32 / t.w, at.1 as u32 / t.h);
+    let tile = if kit.tool == Tool::Eraser || button == egui::PointerButton::Secondary { 0 } else { ed.tile_pick.min(t.set.len() as u32) };
+    if ed.doc.tile_at(ed.frame, ed.layer, cx, cy) != Some(tile) {
+        ed.doc.put_tile(ed.frame, ed.layer, cx, cy, tile);
+        ed.touched();
+    }
+}
+
+fn tile_release(ed: &mut Ed) {
+    ed.tile_drag = None;
+    if ed.undo.last().is_some_and(|u| *u == ed.doc) {
+        ed.undo.pop();
+    }
+}
+
+/// A tilemap layer's grid on the canvas, and in tiles mode the cell under the mouse with the
+/// picked tile in it.
+fn draw_tile_grid(p: &egui::Painter, ed: &mut Ed, origin: Pos2, shown: Rect, hover: Option<(i32, i32)>) {
+    let Some(t) = ed.tiles().cloned() else { return };
+    let z = ed.zoom;
+    let (cols, rows) = t.grid(ed.doc.w, ed.doc.h);
+    let line = Stroke::new(1.0, theme::accent().gamma_multiply(if ed.tiles_mode { 0.55 } else { 0.25 }));
+    if (t.w as f32 * z) >= 4.0 {
+        let (w, h) = (ed.doc.w as f32 * z, ed.doc.h as f32 * z);
+        for c in 1..cols {
+            let x = origin.x + (c * t.w) as f32 * z;
+            if x >= shown.min.x && x <= shown.max.x {
+                p.line_segment([Pos2::new(x, origin.y.max(shown.min.y)), Pos2::new(x, (origin.y + h).min(shown.max.y))], line);
+            }
+        }
+        for r in 1..rows {
+            let y = origin.y + (r * t.h) as f32 * z;
+            if y >= shown.min.y && y <= shown.max.y {
+                p.line_segment([Pos2::new(origin.x.max(shown.min.x), y), Pos2::new((origin.x + w).min(shown.max.x), y)], line);
+            }
+        }
+    }
+    if let (true, Some((x, y))) = (ed.tiles_mode, hover) {
+        if x >= 0 && y >= 0 && (x as u32 / t.w) < cols && (y as u32 / t.h) < rows {
+            let (cx, cy) = (x as u32 / t.w, y as u32 / t.h);
+            let r = Rect::from_min_size(origin + Vec2::new((cx * t.w) as f32, (cy * t.h) as f32) * z, Vec2::new(t.w as f32, t.h as f32) * z);
+            if let Some((_, _, tex)) = &ed.tiles_tex {
+                if ed.tile_pick > 0 && ed.tile_pick as usize <= t.set.len() {
+                    let n = t.set.len() as f32;
+                    let i = (ed.tile_pick - 1) as f32;
+                    p.image(tex.id(), r, Rect::from_min_max(Pos2::new(0.0, i / n), Pos2::new(1.0, (i + 1.0) / n)), Color32::from_white_alpha(170));
+                }
+            }
+            p.rect_stroke(r, 0.0, Stroke::new(2.0, theme::accent()), egui::StrokeKind::Inside);
+        }
+    }
+}
+
+/// The tiles panel (under the palette) for a tilemap layer: its tiles to pick from.
+fn tiles_panel(ui: &mut egui::Ui, ed: &mut Ed) {
+    let Some(t) = ed.tiles().cloned() else { return };
+    let key = (ed.layer, ed.version);
+    if ed.tiles_tex.as_ref().is_none_or(|(l, v, _)| (*l, *v) != key) {
+        ed.tiles_tex = None;
+        if !t.set.is_empty() {
+            let img = egui::ColorImage::from_rgba_unmultiplied([t.w as usize, (t.h as usize) * t.set.len()], &t.set.concat());
+            ed.tiles_tex = Some((key.0, key.1, ui.ctx().load_texture("pixel tiles", img, egui::TextureOptions::NEAREST)));
+        }
+    }
+    ui.add_space(6.0);
+    ui.label(RichText::new(format!("Tiles ({}×{})", t.w, t.h)).small().strong());
+    let size = 22.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(2.0);
+        for i in 0..=t.set.len() as u32 {
+            let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+            let p = ui.painter();
+            checker(p, r, 4.0);
+            if i > 0 {
+                if let Some((_, _, tex)) = &ed.tiles_tex {
+                    let n = t.set.len() as f32;
+                    let k = (i - 1) as f32;
+                    p.image(tex.id(), r, Rect::from_min_max(Pos2::new(0.0, k / n), Pos2::new(1.0, (k + 1.0) / n)), Color32::WHITE);
+                }
+            } else {
+                p.line_segment([r.left_bottom(), r.right_top()], Stroke::new(1.0, Color32::from_rgb(200, 60, 60)));
+            }
+            let picked = ed.tile_pick == i;
+            p.rect_stroke(r, 0.0, Stroke::new(if picked { 2.0 } else { 1.0 }, if picked { theme::accent() } else { theme::gray() }), egui::StrokeKind::Inside);
+            let resp = resp.tip(if i == 0 { "Empty (the eraser, or the right button, places it too)".to_string() } else { format!("Tile {}", i) });
+            if resp.clicked() {
+                ed.tile_pick = i;
+                ed.tiles_mode = true;
+            }
+        }
+    });
+}
+
+/// The bottom-right corner of a slice (where dragging sizes it), within a pixel.
+fn near_corner(sl: &Part, at: (i32, i32)) -> bool {
+    let (cx, cy) = ((sl.rect[0] + sl.rect[2]) as i32 - 1, (sl.rect[1] + sl.rect[3]) as i32 - 1);
+    (at.0 - cx).abs() <= 1 && (at.1 - cy).abs() <= 1 && (sl.rect[2] > 2 || at.0 >= cx) && (sl.rect[3] > 2 || at.1 >= cy)
+}
+
+/// The Slice tool pressed: size the picked slice by its corner, pick and move one, or start a new one.
+fn slice_press(ed: &mut Ed, at: (i32, i32)) {
+    let (w, h) = (ed.doc.w as i32, ed.doc.h as i32);
+    let picked = ed.slice.filter(|i| *i < ed.doc.slices.len());
+    let (kind, i) = if let Some(i) = picked.filter(|i| near_corner(&ed.doc.slices[*i], at)) {
+        (SliceDrag::Size, i)
+    } else if let Some(i) = ed.doc.slice_at(at.0, at.1) {
+        (SliceDrag::Move, i)
+    } else {
+        if at.0 < 0 || at.1 < 0 || at.0 >= w || at.1 >= h {
+            ed.slice = None;
+            return;
+        }
+        ed.checkpoint();
+        let mut n = ed.doc.slices.len() + 1;
+        while ed.doc.slices.iter().any(|p| p.name == format!("Slice {}", n)) {
+            n += 1;
+        }
+        ed.doc.slices.push(Part { name: format!("Slice {}", n), rect: [at.0 as u32, at.1 as u32, 1, 1], ..Default::default() });
+        ed.slice = Some(ed.doc.slices.len() - 1);
+        ed.slice_drag = Some((SliceDrag::New, at, ed.doc.slices[ed.doc.slices.len() - 1].rect));
+        ed.touched();
+        return;
+    };
+    ed.checkpoint();
+    ed.slice = Some(i);
+    ed.slice_drag = Some((kind, at, ed.doc.slices[i].rect));
+}
+
+fn slice_drag(ed: &mut Ed, at: (i32, i32)) {
+    let (Some((kind, start, before)), Some(i)) = (ed.slice_drag, ed.slice) else { return };
+    let Some(sl) = ed.doc.slices.get_mut(i) else { return };
+    let (w, h) = (ed.doc.w as i32, ed.doc.h as i32);
+    let at = (at.0.clamp(0, w - 1), at.1.clamp(0, h - 1));
+    let r = match kind {
+        SliceDrag::New => {
+            let (x0, y0) = (start.0.min(at.0), start.1.min(at.1));
+            let (x1, y1) = (start.0.max(at.0), start.1.max(at.1));
+            [x0 as u32, y0 as u32, (x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32]
+        }
+        SliceDrag::Move => {
+            let x = (before[0] as i32 + at.0 - start.0).clamp(0, w - before[2] as i32);
+            let y = (before[1] as i32 + at.1 - start.1).clamp(0, h - before[3] as i32);
+            [x as u32, y as u32, before[2], before[3]]
+        }
+        SliceDrag::Size => {
+            let sw = (at.0 - before[0] as i32 + 1).max(1);
+            let sh = (at.1 - before[1] as i32 + 1).max(1);
+            [before[0], before[1], sw as u32, sh as u32]
+        }
+    };
+    if sl.rect != r {
+        sl.rect = r;
+        // Nine-slice edges stay inside it.
+        let [l, t, rr, b] = sl.edges;
+        sl.edges = [l.min(r[2]), t.min(r[3]), rr.min(r[2].saturating_sub(l)), b.min(r[3].saturating_sub(t))];
+        ed.touched();
+    }
+}
+
+fn slice_release(ed: &mut Ed) {
+    // A click that changed nothing makes no undo step.
+    if let Some((kind, _, before)) = ed.slice_drag.take() {
+        let same = ed.slice.and_then(|i| ed.doc.slices.get(i)).is_some_and(|sl| sl.rect == before);
+        if same && kind != SliceDrag::New && ed.undo.last().is_some_and(|u| u.slices == ed.doc.slices) {
+            ed.undo.pop();
+        }
+    }
+}
+
+/// The slices on the canvas: their boxes and names (the picked one with its nine-slice edges,
+/// origin and the corner to size it). Faint unless the Slice tool is in hand.
+fn draw_slices(p: &egui::Painter, kit: &Kit, ed: &Ed, origin: Pos2) {
+    if ed.doc.slices.is_empty() {
+        return;
+    }
+    let active = kit.tool == Tool::Slice;
+    let z = ed.zoom;
+    let at = |x: f32, y: f32| origin + Vec2::new(x, y) * z;
+    let col = theme::accent();
+    for (i, sl) in ed.doc.slices.iter().enumerate() {
+        let picked = active && ed.slice == Some(i);
+        let [x, y, w, h] = sl.rect.map(|v| v as f32);
+        let r = Rect::from_min_max(at(x, y), at(x + w, y + h));
+        let c = if active { col } else { col.gamma_multiply(0.45) };
+        p.rect_stroke(r, 0.0, Stroke::new(if picked { 2.0 } else { 1.0 }, c), egui::StrokeKind::Inside);
+        if active || z >= 4.0 {
+            let font = egui::FontId::proportional(11.0);
+            let g = p.layout_no_wrap(sl.name.clone(), font, Color32::WHITE);
+            let bg = Rect::from_min_size(r.left_top() - Vec2::new(0.0, g.size().y + 2.0), g.size() + Vec2::new(6.0, 2.0));
+            p.rect_filled(bg, 2.0, c.gamma_multiply(if active { 0.9 } else { 0.6 }));
+            p.galley(bg.min + Vec2::new(3.0, 1.0), g, Color32::WHITE);
+        }
+        if picked {
+            let [l, t, rr, b] = sl.edges.map(|v| v as f32);
+            let dash = Stroke::new(1.0, c.gamma_multiply(0.8));
+            if l + t + rr + b > 0.0 {
+                for xx in [x + l, x + w - rr] {
+                    p.add(egui::Shape::dashed_line(&[at(xx, y), at(xx, y + h)], dash, 3.0, 3.0));
+                }
+                for yy in [y + t, y + h - b] {
+                    p.add(egui::Shape::dashed_line(&[at(x, yy), at(x + w, yy)], dash, 3.0, 3.0));
+                }
+            }
+            if let Some([ox, oy]) = sl.origin {
+                let o = at(x + ox as f32, y + oy as f32);
+                p.line_segment([o - Vec2::new(6.0, 0.0), o + Vec2::new(6.0, 0.0)], Stroke::new(1.5, c));
+                p.line_segment([o - Vec2::new(0.0, 6.0), o + Vec2::new(0.0, 6.0)], Stroke::new(1.5, c));
+            }
+            p.rect_filled(Rect::from_center_size(r.right_bottom(), Vec2::splat(7.0)), 1.0, c);
+        }
+    }
+}
+
+/// The picked slice's name, nine-slice edges and origin (above the canvas, with the Slice tool).
+fn slice_bar(ui: &mut egui::Ui, ed: &mut Ed) {
+    let Some(i) = ed.slice.filter(|i| *i < ed.doc.slices.len()) else {
+        ui.label(RichText::new(if ed.doc.slices.is_empty() { "Drag a box on the canvas to make a slice" } else { "Click a slice to pick it, or drag a box for a new one" }).color(theme::text_dim()));
+        return;
+    };
+    let mut sl = ed.doc.slices[i].clone();
+    {
+        ui.label("Name");
+        let r = ui.add(egui::TextEdit::singleline(&mut sl.name).desired_width(110.0)).tip("What a Sprite2D's Part calls it");
+        if r.gained_focus() {
+            ui.data_mut(|d| d.insert_temp(egui::Id::new("slice name step"), false));
+        }
+        ui.label(RichText::new(format!("{}, {}  {}×{}", sl.rect[0], sl.rect[1], sl.rect[2], sl.rect[3])).color(theme::text_dim()));
+        ui.separator();
+        let mut nine = sl.edges != [0; 4];
+        if ui.checkbox(&mut nine, "9-slice").tip("Edges that keep their size when a sprite showing it is stretched (panels, frames, buttons)").changed() {
+            let e = (sl.rect[2].min(sl.rect[3]) / 3).max(1);
+            sl.edges = if nine { [e; 4] } else { [0; 4] };
+        }
+        if nine {
+            for (k, name) in ["Left", "Top", "Right", "Bottom"].iter().enumerate() {
+                let most = if k % 2 == 0 { sl.rect[2] } else { sl.rect[3] };
+                ui.add(egui::DragValue::new(&mut sl.edges[k]).range(0..=most).prefix(format!("{} ", name.chars().next().unwrap_or(' ')))).on_hover_text(*name);
+            }
+        }
+        ui.separator();
+        let mut has = sl.origin.is_some();
+        if ui.checkbox(&mut has, "Origin").tip("Where a Sprite2D showing it has its origin, from the slice's top-left").changed() {
+            sl.origin = has.then(|| [sl.rect[2] as i32 / 2, sl.rect[3] as i32 / 2]);
+        }
+        if let Some(o) = &mut sl.origin {
+            ui.add(egui::DragValue::new(&mut o[0]).prefix("x "));
+            ui.add(egui::DragValue::new(&mut o[1]).prefix("y "));
+        }
+        ui.separator();
+        if ui.button(RichText::new("Delete").color(theme::bad())).tip(format!("Takes the slice away ({})", crate::shortcuts::label("sprite.clear"))).clicked() {
+            ed.checkpoint();
+            ed.doc.slices.remove(i);
+            ed.slice = None;
+            ed.touched();
+            return;
+        }
+    }
+    if ed.doc.slices.get(i).is_some_and(|old| *old != sl) {
+        // Typing a name is one undo step, not one per letter.
+        let id = egui::Id::new("slice name step");
+        let only_name = Part { name: sl.name.clone(), ..ed.doc.slices[i].clone() } == sl;
+        let stepped = only_name && ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        if !stepped {
+            ed.checkpoint();
+        }
+        ui.data_mut(|d| d.insert_temp(id, only_name));
+        ed.doc.slices[i] = sl;
+        ed.touched();
+    }
 }
 
 fn play_range(ed: &Ed) -> (usize, usize) {
@@ -3103,7 +3871,7 @@ fn continue_drag(kit: &mut Kit, ed: &mut Ed, at: (i32, i32), shift: bool) {
             }
             ed.touched();
         }
-        Tool::Fill | Tool::Picker | Tool::Hand | Tool::Zoom | Tool::Wand | Tool::PolyLasso | Tool::Polygon | Tool::Text => {}
+        Tool::Fill | Tool::Picker | Tool::Hand | Tool::Zoom | Tool::Wand | Tool::PolyLasso | Tool::Polygon | Tool::Text | Tool::Slice => {}
     }
 }
 
@@ -3294,7 +4062,7 @@ fn timeline_ui(ui: &mut egui::Ui, ed: &mut Ed) {
         if ui.button("+ Layer").clicked() {
             ed.checkpoint();
             let n = ed.doc.layers.len() + 1;
-            ed.doc.layers.insert(ed.layer + 1, Layer { name: format!("Layer {}", n), visible: true, opacity: 255, blend: 0 });
+            ed.doc.layers.insert(ed.layer + 1, Layer::new(format!("Layer {}", n)));
             let blank = ed.doc.blank();
             for row in &mut ed.doc.cels {
                 row.insert(ed.layer + 1, blank.clone());
@@ -3539,7 +4307,7 @@ mod tests {
     fn files_keep_everything() {
         let mut d = Doc::new(4, 3);
         d.cels[0][0][0..4].copy_from_slice(&[255, 0, 0, 255]);
-        d.layers.push(Layer { name: "top".into(), visible: false, opacity: 128, blend: 0 });
+        d.layers.push(Layer { name: "top".into(), visible: false, opacity: 128, blend: 0, tiles: None });
         for row in &mut d.cels {
             row.push(vec![7; 48]);
         }
@@ -3554,7 +4322,7 @@ mod tests {
     #[test]
     fn layers_stack_and_sheets_lay_out() {
         let mut d = Doc::new(2, 1);
-        d.layers.push(Layer { name: "b".into(), visible: true, opacity: 255, blend: 0 });
+        d.layers.push(Layer::new("b"));
         d.cels[0].push(vec![0; 8]);
         d.cels[0][0][0..4].copy_from_slice(&[0, 0, 255, 255]);
         d.cels[0][1][0..4].copy_from_slice(&[255, 0, 0, 255]);
@@ -3705,6 +4473,77 @@ mod tests {
 
     /// Pictures are opened and saved as themselves: frames as a sheet with its sprite settings
     /// (tags as animations), layers merged, other formats written in their own format.
+    /// Tilemap layers: placed tiles, drawing in Auto and Manual mode, and kept through the text
+    /// and Aseprite files.
+    #[test]
+    fn tilemap_layers_keep_their_tiles() {
+        let mut d = Doc::new(4, 2);
+        let mut l = Layer::new("map");
+        l.tiles = Some(Tiles { w: 2, h: 2, set: vec![vec![255; 16]] });
+        d.layers[0] = l;
+        d.put_tile(0, 0, 0, 0, 1);
+        d.put_tile(0, 0, 1, 0, 1);
+        assert_eq!((d.tile_at(0, 0, 0, 0), d.tile_at(0, 0, 1, 0)), (Some(1), Some(1)));
+        let back = Doc::parse(&d.to_text()).unwrap();
+        assert_eq!(back, d, "kept as text");
+        assert_eq!(Doc::from_aseprite(&d.to_aseprite().unwrap()).unwrap().layers[0].tiles, d.layers[0].tiles, "and in Aseprite files");
+        // Auto: a pixel drawn on a tile used twice gives that cell a new tile.
+        let before = d.clone();
+        d.cels[0][0][0..4].copy_from_slice(&[0, 0, 0, 255]);
+        d.retile(Some(&before), false);
+        assert_eq!(d.layers[0].tiles.as_ref().unwrap().set.len(), 2);
+        assert_eq!((d.tile_at(0, 0, 0, 0), d.tile_at(0, 0, 1, 0)), (Some(2), Some(1)));
+        // Auto: drawn again, on the tile now used once: it changes itself.
+        let before = d.clone();
+        d.cels[0][0][4..8].copy_from_slice(&[0, 0, 0, 255]);
+        d.retile(Some(&before), false);
+        assert_eq!(d.layers[0].tiles.as_ref().unwrap().set.len(), 2);
+        // Manual: drawing on cell 1 changes tile 1, wherever it is.
+        d.put_tile(0, 0, 0, 0, 1);
+        let before = d.clone();
+        let i = 2 * 4;
+        d.cels[0][0][i..i + 4].copy_from_slice(&[9, 9, 9, 255]);
+        d.retile(Some(&before), true);
+        assert_eq!((d.tile_at(0, 0, 0, 0), d.tile_at(0, 0, 1, 0)), (Some(1), Some(1)));
+        assert_eq!(&d.cels[0][0][0..4], &[9, 9, 9, 255], "the other cell showing it changed too");
+        assert_eq!(d.drop_unused_tiles(0), 1, "tile 2 isn't used any more");
+    }
+
+    /// Slices are kept in the sprite, saved as the picture's parts (and as an Aseprite file's
+    /// slices), and move with the canvas.
+    #[test]
+    fn slices_are_parts() {
+        let dir = std::env::temp_dir().join(format!("gex-sprite-slices-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let p = crate::templates::create_demo(&dir).unwrap();
+        let mut st = crate::state::EditorState::new(p);
+        image::RgbaImage::new(8, 4).save(dir.join("ui.png")).unwrap();
+        st.open_script("res://ui.png", None);
+        let mut d = Doc::parse(&st.scripts["res://ui.png"].text).unwrap();
+        let panel = Part { name: "panel".into(), rect: [1, 1, 6, 3], edges: [2, 1, 2, 1], origin: Some([3, 0]) };
+        d.slices.push(panel.clone());
+        assert_eq!(Doc::parse(&d.to_text()).unwrap().slices, vec![panel.clone()], "kept while open");
+        st.scripts.get_mut("res://ui.png").unwrap().text = d.to_text();
+        st.save_script("res://ui.png");
+        let s = gex_core::render::PictureSettings::parse(&std::fs::read_to_string(dir.join("ui.png.sprite")).unwrap()).unwrap();
+        assert_eq!(s.parts, vec![panel.clone()], "saved as the picture's parts");
+        st.scripts.remove("res://ui.png");
+        st.forget_picture_meta("res://ui.png");
+        st.open_script("res://ui.png", None);
+        assert_eq!(Doc::parse(&st.scripts["res://ui.png"].text).unwrap().slices, vec![panel.clone()], "and opened again");
+        // Aseprite files keep them as slices.
+        let back = Doc::from_aseprite(&d.to_aseprite().unwrap()).unwrap();
+        assert_eq!(back.slices, vec![panel.clone()]);
+        // The canvas made bigger (kept in the middle) and doubled: slices go along.
+        d.resize(10, 6, true);
+        assert_eq!(d.slices[0].rect, [2, 2, 6, 3]);
+        d.scale(2);
+        assert_eq!((d.slices[0].rect, d.slices[0].edges, d.slices[0].origin), ([4, 4, 12, 6], [4, 2, 4, 2], Some([6, 0])));
+        assert_eq!(d.slice_at(5, 5), Some(0));
+        assert_eq!(d.slice_at(0, 0), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn pictures_open_and_save_as_themselves() {
         let dir = std::env::temp_dir().join(format!("gex-sprite-pictures-{}", std::process::id()));
@@ -3724,7 +4563,7 @@ mod tests {
         assert_eq!(doc.tags, vec![Tag { name: "walk".into(), from: 0, to: 1 }]);
         // A second layer and a third frame, then saved: the picture and its settings.
         let mut d = doc.clone();
-        d.layers.push(Layer { name: "top".into(), visible: true, opacity: 255, blend: 0 });
+        d.layers.push(Layer::new("top"));
         for row in &mut d.cels {
             let mut px = vec![0; 16];
             px[4..8].copy_from_slice(&[0, 255, 0, 255]);

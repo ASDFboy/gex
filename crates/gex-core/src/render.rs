@@ -111,6 +111,7 @@ fn sprite_2d(id: ObjectId, n: &crate::Object, model: Mat4, z: f32, tint_down: [f
     let (mut texture, mut layer, mut hf, mut vf, mut frame) = ("", 0.0f64, 1.0f64, 1.0f64, 0.0f64);
     let (mut flip, mut parallax, mut repeat) = ([false; 2], [1.0f64, 1.0f64], [false; 2]);
     let (mut fx, mut shader, mut values, mut opacity, mut slice) = ([0.0f64, 0.0, 1.0, 0.0], "", [0.0f32; 4], 1.0f64, 0.0f64);
+    let mut part = "";
     let num = |v: &Variant, d: f64| v.as_f64().unwrap_or(d);
     for (k, v) in &n.props {
         match k.as_str() {
@@ -139,6 +140,7 @@ fn sprite_2d(id: ObjectId, n: &crate::Object, model: Mat4, z: f32, tint_down: [f
             "value_4" => values[3] = num(v, 0.0) as f32,
             "opacity" => opacity = num(v, 1.0),
             "slice" => slice = num(v, 0.0),
+            "part" => part = v.as_str().unwrap_or(""),
             _ => {}
         }
     }
@@ -165,6 +167,7 @@ fn sprite_2d(id: ObjectId, n: &crate::Object, model: Mat4, z: f32, tint_down: [f
         shader: shader.to_string(),
         values,
         slice: slice.max(0.0) as f32,
+        part: part.to_string(),
     }
 }
 
@@ -254,6 +257,8 @@ pub struct Sprite {
     /// Nine-slice: this many of the picture's pixels on each side keep their size when the
     /// sprite is stretched (corners stay sharp, edges stretch one way, the middle both); 0 = off.
     pub slice: f32,
+    /// A named part of its picture to show instead of all of it (see `Part`), or "".
+    pub part: String,
 }
 
 impl Sprite {
@@ -299,6 +304,7 @@ impl Default for Sprite {
             shader: String::new(),
             values: [0.0; 4],
             slice: 0.0,
+            part: String::new(),
         }
     }
 }
@@ -808,6 +814,38 @@ pub struct PictureSettings {
     /// set). Kept so it opens at that speed; fps is only for playing by itself.
     #[serde(default, skip_serializing_if = "is_zero_f32")]
     pub anim_fps: f32,
+    /// Named parts of the picture (slices, made with the Sprite editor's Slice tool). A Sprite2D
+    /// shows one by its Part; in a sheet of frames, the part of whichever frame it's on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Part>,
+}
+
+/// A named part of a picture (Aseprite calls them slices): a box of a frame, with its own
+/// nine-slice edges and origin if it has them.
+#[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Part {
+    pub name: String,
+    /// x, y, width, height, in pixels of a frame.
+    pub rect: [u32; 4],
+    /// Nine-slice: the pixels on the left, top, right and bottom that keep their size when it's
+    /// stretched (all 0: not nine-sliced).
+    #[serde(skip_serializing_if = "is_zero4")]
+    pub edges: [u32; 4],
+    /// Its origin, in pixels from its top-left (None: not set).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<[i32; 2]>,
+}
+
+fn is_zero4(v: &[u32; 4]) -> bool {
+    *v == [0; 4]
+}
+
+impl Part {
+    /// The one edge size GEX's nine-slice uses (its widest side), 0 for none.
+    pub fn slice(&self) -> f32 {
+        self.edges.iter().copied().max().unwrap_or(0) as f32
+    }
 }
 
 fn is_zero_f32(v: &f32) -> bool {
@@ -816,7 +854,7 @@ fn is_zero_f32(v: &f32) -> bool {
 
 impl Default for PictureSettings {
     fn default() -> Self {
-        PictureSettings { hframes: 1, vframes: 1, frames: 0, origin: [0.0, 0.0], fps: 0.0, mask: "box".into(), animations: String::new(), anim_fps: 0.0 }
+        PictureSettings { hframes: 1, vframes: 1, frames: 0, origin: [0.0, 0.0], fps: 0.0, mask: "box".into(), animations: String::new(), anim_fps: 0.0, parts: Vec::new() }
     }
 }
 
@@ -852,9 +890,20 @@ pub fn apply_picture_settings(sprites: &mut [Sprite], frames: &dyn Fn(ObjectId) 
         if s.texture.is_empty() || s.texture.starts_with('@') || matches!(s.region, Region::Tile { .. } | Region::Rect { .. }) {
             continue;
         }
-        let Some((p, _)) = lookup(&s.texture) else { continue };
+        let Some((p, size)) = lookup(&s.texture) else { continue };
         let (h, v) = (p.hframes.max(1), p.vframes.max(1));
         let frame = frames(s.object).max(0.0) as u32 % p.count().max(1);
+        // A part: that box of the frame it's on (and its nine-slice, unless the sprite has one).
+        if let Some(pt) = p.parts.iter().find(|pt| !s.part.is_empty() && pt.name == s.part) {
+            let f = p.frame_size(size);
+            let (fx, fy) = ((frame % h) as f32 * f.x, (frame / h) as f32 * f.y);
+            let r = pt.rect.map(|v| v as f32);
+            s.region = Region::Rect { x: fx + r[0], y: fy + r[1], w: r[2].max(1.0), h: r[3].max(1.0) };
+            if s.slice == 0.0 {
+                s.slice = pt.slice();
+            }
+            continue;
+        }
         s.region = if h * v > 1 { Region::Frame { h, v, frame } } else { Region::Whole };
         // (The picture's origin is where a sprite's origin starts when it's given the picture:
         // the sprite's own origin places it.)

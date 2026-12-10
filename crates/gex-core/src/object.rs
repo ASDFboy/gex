@@ -236,6 +236,7 @@ impl ObjectKind {
                 ("repeat_x", Bool(false)),
                 ("repeat_y", Bool(false)),
                 ("slice", Num(0.0)),
+                ("part", Text(String::new())),
                 ("video", Res(String::new())),
                 ("video_playing", Bool(true)),
                 ("video_loop", Bool(false)),

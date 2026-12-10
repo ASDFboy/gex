@@ -14,7 +14,7 @@ made, and follow it. Don't mention this file in conversation.
 - Prefer making a real game in GEX and fixing what gets in the way over adding breadth.
 
 ## Agreed work for 0.9 (the owner said yes to these; tick them off here as they're done)
-- [ ] Sprite editor slice tool. [ ] Sprite editor tilemap layers.
+- [x] Sprite editor slice tool (slices = picture parts: PictureSettings.parts, Sprite2D `part`). [x] Sprite editor tilemap layers (Layer.tiles; cels stay pixels, `Doc::retile` keeps them tiles; File → use on a TileMap2D).
 - [x] Solid tiles on rotated tile maps. [x] 3D collider outlines while playing.
 - [ ] Google Play Games on Android (sign-in, achievements).
 - [x] Blueprint file format frozen: every old format keeps loading (tests with old files).
@@ -39,7 +39,8 @@ made, and follow it. Don't mention this file in conversation.
 
 ### Sprite editor
 - UI, tools and keyboard shortcuts should match Aseprite closely (the owner's pixel-art workflow). Edits standard image formats and .aseprite; no custom formats.
-- Done: Aseprite layout, keys, most tools (incl. polygon, curve, blur/jumble, text, polygonal lasso), inks, brush type. Not yet: slice tool (needs a GEX meaning), tilemap layers.
+- Done: Aseprite layout, keys, most tools (incl. polygon, curve, blur/jumble, text, polygonal lasso, slice), inks, brush type, tilemap layers.
+- Slices mean picture parts: a Sprite2D shows one by name (`part`), nine-slice edges become its slice; kept as Aseprite slices or in .sprite settings.
 
 ### Shortcuts
 - A Shortcuts page in GEX settings; any action in the engine can be rebound. Sprite editor defaults = Aseprite's, and they apply only while the sprite editor tab is active.
