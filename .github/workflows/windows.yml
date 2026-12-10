@@ -42,7 +42,7 @@ jobs:
           ./target/release/gex.exe --export .github/ci/check-game windows installer out
           ./target/release/gex.exe --export .github/ci/check-game windows portable out
           ls -l out
-          unzip -l "out/GEX Check (Windows).zip" | head
+          7z l "out/GEX Check (Windows).zip" | head -20
           TO="$RUNNER_TEMP/GEX Check"
           "out/GEX Check Setup.exe" --install-quiet "$TO"
           test -f "$TO/GEX Check.exe" && test -f "$TO/game/project.jproj"
