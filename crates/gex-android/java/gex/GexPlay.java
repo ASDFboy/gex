@@ -1,6 +1,8 @@
 package gex;
 
 import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import com.google.android.gms.games.GamesSignInClient;
@@ -19,16 +21,20 @@ public final class GexPlay {
     private static volatile String name = "";
     private static volatile String problem = "";
 
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
     private GexPlay() {}
 
     public static String start(final Activity a) {
         activity = a;
+        // (What Java was handed, in the log: a wrong object here shows as calls going astray.)
+        Log.i("GexPlay", "starting with " + a.getClass().getName());
         try {
             PlayGamesSdk.initialize(a.getApplicationContext());
         } catch (Throwable t) {
             return fail("starting", t);
         }
-        a.runOnUiThread(new Runnable() {
+        MAIN.post(new Runnable() {
             public void run() {
                 check(false);
             }
@@ -60,7 +66,7 @@ public final class GexPlay {
         if (activity == null) {
             return "Play Games isn't started";
         }
-        activity.runOnUiThread(() -> check(true));
+        MAIN.post(() -> check(true));
         return "";
     }
 
