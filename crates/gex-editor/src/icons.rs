@@ -65,6 +65,8 @@ pub fn oxygen_names() -> Vec<&'static str> {
 
 /// Silk icons GEX uses for itself, and Oxygen's for the same things.
 const TO_OXYGEN: &[(&str, &str)] = &[
+    ("arrow_refresh", "system-software-update"),
+    ("keyboard", "input-keyboard"),
     ("application", "preferences-system-windows"),
     ("application_tile_horizontal", "view-split-left-right"),
     ("application_tile_vertical", "view-split-top-bottom"),

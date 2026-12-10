@@ -505,27 +505,14 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         ui.data_mut(|d| d.insert_temp(confirm_id, true));
     }
     if ui.data(|d| d.get_temp::<bool>(confirm_id)).unwrap_or(false) {
-        let mut keep = true;
-        let mut go = false;
-        egui::Modal::new(confirm_id.with("modal")).show(ui.ctx(), |ui| {
-            ui.set_max_width(420.0);
-            ui.label(RichText::new("Convert to a JLB script?").strong());
-            ui.add_space(4.0);
+        let a = theme::dialog(ui.ctx(), "Convert to a JLB script?", "Convert", false, true, |ui| {
             ui.label(format!(
                 "{} becomes a typed JLB script that does exactly the same. It can't be turned back into a neoScript: from then on it's edited as code. (A copy of the neoScript is kept in the project's .trash folder.)",
                 neo::script_name(res)
             ));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button(RichText::new("Convert").color(theme::warn())).clicked() {
-                    go = true;
-                    keep = false;
-                }
-                if ui.button("Cancel").clicked() {
-                    keep = false;
-                }
-            });
-        });
+        }, |_| {});
+        let keep = a == theme::Answer::Open;
+        let go = a == theme::Answer::Yes;
         if !keep {
             ui.data_mut(|d| d.remove::<bool>(confirm_id));
         }

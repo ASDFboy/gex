@@ -437,66 +437,55 @@ impl Launcher {
 
     fn dialogs(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.dialog.clone() else { return };
-        let mut keep = true;
         let mut done = false;
-        let title = match &d {
-            Dialog::Rename { .. } => "Rename project",
-            Dialog::Delete { .. } => "Delete project",
-        };
-        egui::Window::new(title).collapsible(false).resizable(false).open(&mut keep).anchor(egui::Align2::CENTER_CENTER, [0.0, -40.0]).show(ctx, |ui| {
-            theme::fade_in(ui);
-            ui.set_width(380.0);
-            match &mut d {
-                Dialog::Rename { dir, name, folder_too } => {
+        let answer = match &mut d {
+            Dialog::Rename { dir, name, folder_too } => {
+                let ready = !name.trim().is_empty();
+                let a = theme::dialog(ctx, "Rename project", "Rename", false, ready, |ui| {
                     let r = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
                     r.request_focus();
                     ui.checkbox(folder_too, "Rename its folder to match");
                     if *folder_too {
                         ui.label(RichText::new(format!("{} → {}", dir.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), slug(name))).small().color(theme::text_dim()));
                     }
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        let ok = !name.trim().is_empty();
-                        let go = ui.add_enabled_ui(ok, |ui| theme::primary_button(ui, "Rename", theme::accent_dim())).inner.clicked();
-                        if ok && (go || ui.input(|i| i.key_pressed(egui::Key::Enter))) {
-                            match rename(dir, name.trim(), *folder_too) {
-                                Ok(()) => done = true,
-                                Err(e) => self.error = e,
-                            }
-                        }
-                        if ui.button("Cancel").clicked() {
-                            done = true;
-                        }
-                    });
+                }, |_| {});
+                if a == theme::Answer::Yes {
+                    match rename(dir, name.trim(), *folder_too) {
+                        Ok(()) => done = true,
+                        Err(e) => self.error = e,
+                    }
                 }
-                Dialog::Delete { dir, name } => {
+                a
+            }
+            Dialog::Delete { dir, name } => {
+                let mut forget = false;
+                let a = theme::dialog(ctx, "Delete project", "Move to Recycle Bin", true, true, |ui| {
                     ui.label(RichText::new(if name.is_empty() { "This project".to_string() } else { name.clone() }).strong());
                     ui.label(RichText::new(dir.to_string_lossy()).small().color(theme::text_dim()));
                     ui.add_space(4.0);
                     ui.label("The whole folder goes to the Recycle Bin: every blueprint, script and asset in it. You can restore it from there.");
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        if theme::primary_button(ui, "Move to Recycle Bin", crate::themes::palette().stop.c()).clicked() {
-                            match trash::delete(&*dir) {
-                                Ok(()) => {
-                                    state::forget_project(dir);
-                                    done = true;
-                                }
-                                Err(e) => self.error = format!("couldn't delete {}: {}", dir.display(), e),
-                            }
-                        }
-                        if ui.button("Only remove from the list").tip("Leaves the folder alone").clicked() {
+                }, |ui| {
+                    if ui.button("Only remove from the list").tip("Leaves the folder alone").clicked() {
+                        forget = true;
+                    }
+                });
+                if forget {
+                    state::forget_project(dir);
+                    done = true;
+                }
+                if a == theme::Answer::Yes {
+                    match trash::delete(&*dir) {
+                        Ok(()) => {
                             state::forget_project(dir);
                             done = true;
                         }
-                        if ui.button("Cancel").clicked() {
-                            done = true;
-                        }
-                    });
+                        Err(e) => self.error = format!("couldn't delete {}: {}", dir.display(), e),
+                    }
                 }
+                a
             }
-        });
-        if done || !keep || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        };
+        if done || answer == theme::Answer::No {
             self.dialog = None;
             self.entries = None;
         } else {

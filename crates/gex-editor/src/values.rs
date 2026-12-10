@@ -180,7 +180,7 @@ pub fn data_page(ui: &mut egui::Ui, st: &mut crate::state::EditorState) {
         changed = true;
     }
     let steps_id = egui::Id::new(("project config steps", st.project.dir.clone()));
-    let mut undo = false;
+    let undo = if editing { crate::undo_steps::asked::<String>(ui, steps_id) } else { None };
     if editing {
         let mem = egui::Id::new("new data name");
         let mut name: String = ui.data(|d| d.get_temp(mem)).unwrap_or_default();
@@ -195,8 +195,7 @@ pub fn data_page(ui: &mut egui::Ui, st: &mut crate::state::EditorState) {
                 name.clear();
                 changed = true;
             }
-            let can = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<String>| s.can_undo());
-            undo = ui.add_enabled(can, egui::Button::new("⟲ Undo")).tip("Puts back the last change (the data is kept as you change it)").clicked();
+
         });
         ui.data_mut(|d| d.insert_temp(mem, name));
     }
@@ -206,8 +205,8 @@ pub fn data_page(ui: &mut egui::Ui, st: &mut crate::state::EditorState) {
         st.project.config.data = data;
         ui.data_mut(|d| d.insert_temp(pending, true));
     }
-    if undo {
-        if let Some(cfg) = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<String>| s.undo()).and_then(|t| ron::from_str(&t).ok()) {
+    if let Some(ask) = undo {
+        if let Some(cfg) = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<String>| if ask == crate::undo_steps::Ask::Redo { s.redo() } else { s.undo() }).and_then(|t| ron::from_str(&t).ok()) {
             st.project.config = cfg;
             ui.data_mut(|d| d.insert_temp(pending, true));
         }

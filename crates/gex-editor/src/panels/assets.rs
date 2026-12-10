@@ -781,34 +781,29 @@ pub fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
     // The open dialog, if any.
     let ctx = ui.ctx().clone();
     let Some(mut d) = ctx.data(|m| m.get_temp::<Option<AssetDialog>>(dialog_id())).flatten() else { return };
-    let mut open = true;
     let mut done = false;
-    let title = match &d {
-        AssetDialog::Rename(..) => "Rename",
-        AssetDialog::Delete(_) => "Delete",
-        AssetDialog::NewScript(..) => "New script",
-    };
-    egui::Window::new(title).collapsible(false).resizable(false).open(&mut open).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(&ctx, |ui| {
-        theme::fade_in(ui);
-        match &mut d {
+    let answer = match &mut d {
         AssetDialog::Rename(res, name) => {
             // The name is shown and typed without its ending (.jblueprint, .png...).
             let ext = res.rsplit('/').next().and_then(|n| n.rfind('.').filter(|i| *i > 0).map(|i| n[i..].to_string())).unwrap_or_default();
             if !ext.is_empty() && name.ends_with(&ext) {
                 name.truncate(name.len() - ext.len());
             }
-            let mut out = egui::TextEdit::singleline(name).show(ui);
-            // The whole name is picked when the dialog opens, so typing replaces it.
-            let fresh = egui::Id::new(("rename picked", res.as_str()));
-            if !ui.data(|d| d.get_temp::<bool>(fresh).unwrap_or(false)) {
-                out.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(name.chars().count()))));
-                out.state.store(ui.ctx(), out.response.id);
-                ui.data_mut(|d| d.insert_temp(fresh, true));
-            }
-            out.response.request_focus();
-            ui.label(RichText::new("Blueprints and scripts that use it are updated too.").small().color(theme::text_dim()));
-            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.button("Rename").clicked() || enter {
+            let ready = !name.trim().is_empty();
+            let res_now = res.clone();
+            let a = theme::dialog(&ctx, "Rename", "Rename", false, ready, |ui| {
+                let mut out = egui::TextEdit::singleline(name).desired_width(f32::INFINITY).show(ui);
+                // The whole name is picked when the dialog opens, so typing replaces it.
+                let fresh = egui::Id::new(("rename picked", res_now.as_str()));
+                if !ui.data(|d| d.get_temp::<bool>(fresh).unwrap_or(false)) {
+                    out.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(name.chars().count()))));
+                    out.state.store(ui.ctx(), out.response.id);
+                    ui.data_mut(|d| d.insert_temp(fresh, true));
+                }
+                out.response.request_focus();
+                ui.label(RichText::new("Blueprints and scripts that use it are updated too.").small().color(theme::text_dim()));
+            }, |_| {});
+            if a == theme::Answer::Yes {
                 let full = format!("{}{}", name.trim(), ext);
                 // The same name: nothing to do.
                 if res.rsplit('/').next() == Some(full.as_str()) {
@@ -820,61 +815,62 @@ pub fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
                     }
                 }
             }
+            a
         }
         AssetDialog::NewScript(id, neo, name) => {
             if st.tree.objects.get(*id).is_none() {
-                done = true;
-                return;
-            }
-            ui.label(format!("A new {} for {}, named:", if *neo { "neoScript" } else { "JLB script" }, st.tree.objects[*id].name));
-            let mut out = egui::TextEdit::singleline(name).hint_text("player_move").show(ui);
-            let fresh = egui::Id::new("new script picked");
-            if !ui.data(|d| d.get_temp::<bool>(fresh).unwrap_or(false)) {
-                out.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(name.chars().count()))));
-                out.state.store(ui.ctx(), out.response.id);
-                ui.data_mut(|d| d.insert_temp(fresh, true));
-            }
-            out.response.request_focus();
-            ui.label(RichText::new(format!("It's made beside the blueprint, attached to the object and opened (.{}).", if *neo { "neo" } else { "jlb" })).small().color(theme::text_dim()));
-            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.horizontal(|ui| {
-                if ui.button("Make it").clicked() || enter {
+                theme::Answer::No
+            } else {
+                let object = st.tree.objects[*id].name.clone();
+                let kind = if *neo { "neoScript" } else { "JLB script" };
+                let ending = if *neo { "neo" } else { "jlb" };
+                let ready = !name.trim().is_empty();
+                let a = theme::dialog(&ctx, "New script", "Make the script", false, ready, |ui| {
+                    ui.label(format!("A new {} for {}, named:", kind, object));
+                    let mut out = egui::TextEdit::singleline(name).hint_text("player_move").desired_width(f32::INFINITY).show(ui);
+                    let fresh = egui::Id::new("new script picked");
+                    if !ui.data(|d| d.get_temp::<bool>(fresh).unwrap_or(false)) {
+                        out.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(name.chars().count()))));
+                        out.state.store(ui.ctx(), out.response.id);
+                        ui.data_mut(|d| d.insert_temp(fresh, true));
+                    }
+                    out.response.request_focus();
+                    ui.label(RichText::new(format!("It's made beside the blueprint, attached to the object and opened (.{}).", ending)).small().color(theme::text_dim()));
+                }, |_| {});
+                if a == theme::Answer::Yes {
                     match st.new_script_called(*id, name, *neo) {
                         Ok(_) => done = true,
                         Err(e) => st.status = e,
                     }
                 }
-                if ui.button("Cancel").clicked() {
-                    done = true;
-                }
-            });
+                a
+            }
         }
         AssetDialog::Delete(res) => {
-            ui.label(format!("Move {} to the trash?", res));
             // Looked up once per dialog, not every frame.
             let uid = egui::Id::new(("asset users", res.as_str()));
-            let users: Vec<String> = ui.data(|d| d.get_temp(uid)).unwrap_or_else(|| {
+            let users: Vec<String> = ctx.data(|d| d.get_temp(uid)).unwrap_or_else(|| {
                 let u = crate::files::users(&st.project, res);
-                ui.data_mut(|d| d.insert_temp(uid, u.clone()));
+                ctx.data_mut(|d| d.insert_temp(uid, u.clone()));
                 u
             });
-            if !users.is_empty() {
-                ui.label(RichText::new(format!("Used in {} file(s): its instances and attached scripts are taken out of those blueprints.", users.len())).color(theme::warn()));
+            let a = theme::dialog(&ctx, "Delete", "Move to trash", true, true, |ui| {
+                ui.label(format!("Move {} to the trash?", res));
+                if !users.is_empty() {
+                    ui.label(RichText::new(format!("Used in {} file(s): its instances and attached scripts are taken out of those blueprints.", users.len())).color(theme::warn()));
+                }
+                ui.label(RichText::new("It goes to the project's hidden .trash folder, so you can get it back.").small().color(theme::text_dim()));
+            }, |_| {});
+            if a == theme::Answer::Yes {
+                match st.delete_asset(res) {
+                    Ok(()) => done = true,
+                    Err(e) => st.status = e,
+                }
             }
-            ui.label(RichText::new("It goes to the project's hidden .trash folder, so you can get it back.").small().color(theme::text_dim()));
-            ui.horizontal(|ui| {
-                if ui.button(RichText::new("Delete").color(theme::bad())).clicked() {
-                    match st.delete_asset(res) {
-                        Ok(()) => done = true,
-                        Err(e) => st.status = e,
-                    }
-                }
-                if ui.button("Cancel").clicked() {
-                    done = true;
-                }
-            });
+            a
         }
-    }});
+    };
+    let open = answer != theme::Answer::No;
     let keep = open && !done;
     if !keep {
         if let AssetDialog::Rename(res, _) = &d {

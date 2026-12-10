@@ -95,6 +95,49 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Re
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// What happened to a dialog this frame.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Answer {
+    /// Still open.
+    Open,
+    /// Its main button (or Enter, when that's safe).
+    Yes,
+    /// Cancel, Esc, or a click outside it.
+    No,
+}
+
+/// A dialog, the same everywhere: a centred window over a dimmed GEX with a title, `body`,
+/// then the main button, any `more` buttons, and Cancel. Esc or a click outside cancels;
+/// Enter presses the main button unless it would delete something (`danger`). `ready` = the
+/// main button can be pressed.
+pub fn dialog(ctx: &egui::Context, title: &str, action: &str, danger: bool, ready: bool, body: impl FnOnce(&mut egui::Ui), more: impl FnOnce(&mut egui::Ui)) -> Answer {
+    let mut answer = Answer::Open;
+    let modal = egui::Modal::new(egui::Id::new(("gex dialog", title))).show(ctx, |ui| {
+        fade_in(ui);
+        ui.set_width(380.0);
+        ui.label(egui::RichText::new(title).heading());
+        ui.add_space(6.0);
+        body(ui);
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            let color = if danger { crate::themes::palette().stop.c() } else { accent_dim() };
+            let go = ui.add_enabled_ui(ready, |ui| primary_button(ui, action, color)).inner.clicked();
+            let enter = !danger && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if ready && (go || enter) {
+                answer = Answer::Yes;
+            }
+            more(ui);
+            if ui.button("Cancel").clicked() {
+                answer = Answer::No;
+            }
+        });
+    });
+    if answer == Answer::Open && modal.should_close() {
+        answer = Answer::No;
+    }
+    answer
+}
+
 /// A panel or section title: small dim capitals, the same everywhere.
 pub fn title(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.label(egui::RichText::new(text.to_uppercase()).small().strong().color(text_dim()))
@@ -135,7 +178,9 @@ pub fn apply_text_sizes(ctx: &egui::Context) {
         let base = egui::Style::default().text_styles;
         for (k, f) in s.text_styles.iter_mut() {
             if let Some(b) = base.get(k) {
-                f.size = b.size * scale;
+                // (egui's own small text, 9 points, is too small to read comfortably.)
+                let size = if *k == egui::TextStyle::Small { 10.5 } else { b.size };
+                f.size = size * scale;
                 if *k == egui::TextStyle::Heading {
                     f.family = if t.fonts.heading.is_empty() { b.family.clone() } else { egui::FontFamily::Name("gex heading".into()) };
                 }

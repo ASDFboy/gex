@@ -1020,6 +1020,7 @@ impl EditorState {
         }
         self.mark_overrides();
         self.mark_pending = true;
+        crate::undo_steps::blueprint_changed();
         let now = Instant::now();
         let merge = self.last_change.as_ref().is_some_and(|(w, t)| w == what && now.duration_since(*t).as_secs_f32() < 1.0);
         if !merge {
@@ -1055,6 +1056,8 @@ impl EditorState {
             if nothing_changed {
                 self.undo.pop();
                 self.redo = redo;
+            } else {
+                crate::undo_steps::blueprint_changed();
             }
         }
         self.last_change = None;

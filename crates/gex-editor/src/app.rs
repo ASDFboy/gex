@@ -122,16 +122,16 @@ impl SettingsForm {
     }
 }
 
-/// Project settings' Undo buttons.
-fn undo_row(ui: &mut egui::Ui, steps_id: egui::Id, undo: &mut bool, undo_all: &mut bool) {
-    let can = ui.data_mut(|d| d.get_temp_mut_or_default::<crate::undo_steps::Steps<String>>(steps_id).can_undo());
-    if ui.add_enabled(can, egui::Button::new("⟲ Undo")).tip("Puts back the last change (settings are kept as you change them)").clicked() {
-        *undo = true;
+/// Project settings' Undo all button (Edit → Undo, Ctrl+Z, takes back one change).
+fn undo_row(ui: &mut egui::Ui, steps_id: egui::Id, undo: &mut Option<crate::undo_steps::Ask>, undo_all: &mut bool) {
+    if undo.is_none() {
+        *undo = crate::undo_steps::asked::<String>(ui, steps_id);
     }
+    let can = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<String>| s.can_undo());
     if ui.add_enabled(can, egui::Button::new("Undo all")).tip("Puts every setting back as it was when this window opened").clicked() {
         *undo_all = true;
     }
-    ui.label(RichText::new("Kept as you change them").small().color(theme::text_dim()));
+    ui.label(RichText::new("Kept as you change them (Ctrl+Z takes a change back)").small().color(theme::text_dim()));
 }
 
 impl EditorApp {
@@ -664,12 +664,16 @@ impl EditorApp {
                 }
             });
             crate::docs::menu(ui, "Edit", |ui| { crate::theme::fade_in(ui);
-                if crate::icons::menu_item(ui, "arrow_undo", "Undo", &crate::shortcuts::label("undo")).tip("Takes back the last change to the blueprint being edited.").clicked() {
-                    st.undo();
+                if crate::icons::menu_item(ui, "arrow_undo", "Undo", &crate::shortcuts::label("undo")).tip("Takes back the last change: to the blueprint being edited, or to the settings or data you changed last.").clicked() {
+                    if !crate::undo_steps::route(ui.ctx(), crate::undo_steps::Ask::Undo) {
+                        st.undo();
+                    }
                     ui.close();
                 }
                 if crate::icons::menu_item(ui, "arrow_redo", "Redo", &crate::shortcuts::label("redo")).tip("Puts back what Undo took away.").clicked() {
-                    st.redo();
+                    if !crate::undo_steps::route(ui.ctx(), crate::undo_steps::Ask::Redo) {
+                        st.redo();
+                    }
                     ui.close();
                 }
                 let file_op = st.file_undo.last().map(|o| o.describe());
@@ -727,10 +731,14 @@ impl EditorApp {
                 ui.checkbox(&mut self.ws.show_assets, "Assets").tip("Shows or hides the Assets panel.");
                 ui.checkbox(&mut self.ws.show_console, "Console").tip("Shows or hides the Console panel.");
                 ui.separator();
-                for t in ["Timeline", "Profiler"] {
-                    if ui.button(t).clicked() {
-                        self.ws.open_tool(t);
-                        ui.close();
+                for (t, tip) in [("Timeline", "Shows or hides the Timeline (animating properties over time)."), ("Profiler", "Shows or hides the Profiler (how long each part of a frame takes while playing).")] {
+                    let mut on = self.ws.tools.iter().any(|x| x == t);
+                    if ui.checkbox(&mut on, t).tip(tip).changed() {
+                        if on {
+                            self.ws.open_tool(t);
+                        } else {
+                            self.ws.tools.retain(|x| x != t);
+                        }
                     }
                 }
                 ui.separator();
@@ -756,6 +764,24 @@ impl EditorApp {
                     }
                 }
                 ui.separator();
+                if crate::icons::menu_item(ui, "book_open", "GEX Docs", &crate::shortcuts::label("docs")).tip("Every engine command for scripts, explained, with examples; and the events.").clicked() {
+                    st.commands_open = true;
+                    ui.close();
+                }
+                if crate::icons::menu_item(ui, "script_code", "JLB Docs", "").tip("The .jlb language reference: syntax, values, operators, control flow, functions, tables, errors and built-in commands.").clicked() {
+                    crate::jlb_docs::open(st);
+                    ui.close();
+                }
+                if crate::icons::menu_item(ui, "keyboard", "Keyboard shortcuts…", "").tip("Every key GEX knows, and changing them (GEX settings → Shortcuts).").clicked() {
+                    { self.gex_settings = Some(4); crate::docks::to_main(crate::docks::Pane::GexSettings); }
+                    ui.close();
+                }
+                if crate::icons::menu_item(ui, "arrow_refresh", "Check for updates…", "").tip("Which version of GEX this is, and getting a newer one (GEX settings → Updates).").clicked() {
+                    { self.gex_settings = Some(1); crate::docks::to_main(crate::docks::Pane::GexSettings); }
+                    ui.close();
+                }
+                ui.separator();
+                ui.label(RichText::new(format!("GEX {}", env!("CARGO_PKG_VERSION"))).small().color(theme::text_dim()));
                 ui.label(RichText::new("Middle-click anything for what it does").small().color(theme::text_dim()));
             });
             // The color picker: click anything in GEX to copy its color.
@@ -944,10 +970,10 @@ impl EditorApp {
         if origin {
             st.origin_mode = !st.origin_mode;
         }
-        if undo {
+        if undo && !crate::undo_steps::route(ctx, crate::undo_steps::Ask::Undo) {
             st.undo();
         }
-        if redo {
+        if redo && !crate::undo_steps::route(ctx, crate::undo_steps::Ask::Redo) {
             st.redo();
         }
         if dup {
@@ -1061,7 +1087,7 @@ impl EditorApp {
             f.load(&st.project.config);
         }
         let mut open = true;
-        let mut undo = false;
+        let mut undo: Option<crate::undo_steps::Ask> = None;
         let mut undo_all = false;
         let steps_id = egui::Id::new(("project config steps", st.project.dir.clone()));
         crate::docks::show(ctx, crate::docks::Pane::ProjectSettings, &mut open, |ui| {
@@ -1218,8 +1244,12 @@ impl EditorApp {
         // Kept as they change: the form's fields go into the project's settings (Half-Life 2's
         // folder once it's typed, not letter by letter), which are written when a change is
         // let go of (not on every step of a drag). Undo goes back a step.
-        if undo || undo_all {
-            let back = if undo_all { f.before.clone() } else { ctx.data_mut(|d| d.get_temp_mut_or_default::<crate::undo_steps::Steps<String>>(steps_id).undo()).and_then(|t| ron::from_str(&t).ok()) };
+        if undo.is_some() || undo_all {
+            let back = if undo_all {
+                f.before.clone()
+            } else {
+                crate::undo_steps::with_ctx(ctx, steps_id, |s: &mut crate::undo_steps::Steps<String>| if undo == Some(crate::undo_steps::Ask::Redo) { s.redo() } else { s.undo() }).and_then(|t| ron::from_str(&t).ok())
+            };
             if let Some(cfg) = back {
                 st.project.config = cfg;
                 f.load(&st.project.config);
@@ -1253,13 +1283,10 @@ impl EditorApp {
             }
         }
         let now = ctx.input(|i| i.time);
-        ctx.data_mut(|d| {
-            let steps = d.get_temp_mut_or_default::<crate::undo_steps::Steps<String>>(steps_id);
-            if undo || undo_all {
-                if undo_all {
-                    steps.reset(&text);
-                }
-            } else {
+        crate::undo_steps::with_ctx(ctx, steps_id, |steps: &mut crate::undo_steps::Steps<String>| {
+            if undo_all {
+                steps.reset(&text);
+            } else if undo.is_none() {
                 steps.track(&text, now);
             }
         });
@@ -1276,14 +1303,8 @@ fn editor_settings_page(ui: &mut egui::Ui) {
     let mut p = prefs();
     let before = p;
     let steps_id = egui::Id::new("editor prefs steps");
-    let can = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<crate::view_tools::Prefs>| s.can_undo());
-    let undo = ui
-        .horizontal(|ui| {
-            let r = ui.add_enabled(can, egui::Button::new("⟲ Undo")).tip("Puts back the last change on this page (settings are kept as you change them)").clicked();
-            ui.label(RichText::new("Kept as you change them").small().color(theme::text_dim()));
-            r
-        })
-        .inner;
+    let undo = crate::undo_steps::asked::<crate::view_tools::Prefs>(ui, steps_id);
+    ui.label(RichText::new("Kept as you change them (Ctrl+Z takes a change back)").small().color(theme::text_dim()));
     theme::title(ui, "Autosave");
     ui.horizontal(|ui| {
         let label = |m: f32| if m <= 0.0 { "Off".to_string() } else if m < 1.0 { format!("Every {} seconds", (m * 60.0).round()) } else if m == 1.0 { "Every minute".to_string() } else { format!("Every {} minutes", m) };
@@ -1307,13 +1328,13 @@ fn editor_settings_page(ui: &mut egui::Ui) {
             ui.data_mut(|d| d.remove::<f32>(id));
             p.ui_zoom = pct / 100.0;
         }
-        if ui.small_button("100%").clicked() {
+        if p.ui_zoom != 1.0 && ui.button("Reset").tip("Back to 100%").clicked() {
             p.ui_zoom = 1.0;
         }
     });
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("Script text: {}% (Ctrl+wheel over a script, Ctrl+0 resets)", (p.code_zoom * 100.0).round())).small().color(theme::text_dim()));
-        if p.code_zoom != 1.0 && ui.small_button("100%").clicked() {
+        if p.code_zoom != 1.0 && ui.button("Reset").tip("Back to 100%").clicked() {
             p.code_zoom = 1.0;
         }
     });
@@ -1384,8 +1405,8 @@ fn editor_settings_page(ui: &mut egui::Ui) {
         x.panels = Default::default();
         x
     };
-    if undo {
-        if let Some(mut back) = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<crate::view_tools::Prefs>| s.undo()) {
+    if let Some(ask) = undo {
+        if let Some(mut back) = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<crate::view_tools::Prefs>| if ask == crate::undo_steps::Ask::Redo { s.redo() } else { s.undo() }) {
             back.panels = p.panels;
             p = back;
         }
@@ -1930,7 +1951,7 @@ fn play_controls(ui: &mut egui::Ui, st: &mut EditorState, rtl: bool) {
         if building {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
         }
-        let b = theme::primary_button(ui, if building { "■  Build" } else { "▶  Build" }, crate::themes::palette().build.c());
+        let b = theme::primary_button(ui, if building { "■  Build" } else { "⚙  Build" }, crate::themes::palette().build.c());
         crate::docs::mark(ui, b.rect, "ui:build");
         if b.on_hover_text(if building { "Close the built game" } else { "Build the game and run it in its own window, with the project's window and graphics settings. Nothing is kept when it closes." }).clicked() {
             if building {

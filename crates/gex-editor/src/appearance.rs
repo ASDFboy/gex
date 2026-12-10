@@ -44,14 +44,9 @@ fn page_inner(ui: &mut egui::Ui) {
     let mut message: Option<String> = ui.data(|d| d.get_temp(egui::Id::new("appearance message")));
 
     let steps_id = egui::Id::new("appearance steps");
-    let can = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<Theme>| s.can_undo());
-    let undo = ui
-        .horizontal(|ui| {
-            let r = ui.add_enabled(can, egui::Button::new("⟲ Undo")).tip("Puts back the last change to the look (changes are kept as you make them)").clicked();
-            ui.label(RichText::new("Kept as you change them").small().color(theme::text_dim()));
-            r
-        })
-        .inner;
+    let ask = crate::undo_steps::asked::<Theme>(ui, steps_id);
+    let undo = ask.is_some();
+    ui.label(RichText::new("Kept as you change them (Ctrl+Z takes a change back)").small().color(theme::text_dim()));
     theme::title(ui, "Theme");
     ui.label(RichText::new("How GEX itself looks (your games aren't changed). Click one to use it.").small().color(theme::text_dim()));
     ui.add_space(4.0);
@@ -167,7 +162,7 @@ fn page_inner(ui: &mut egui::Ui) {
     }
 
     if undo {
-        if let Some(back) = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<Theme>| s.undo()) {
+        if let Some(back) = crate::undo_steps::with(ui, steps_id, |s: &mut crate::undo_steps::Steps<Theme>| if ask == Some(crate::undo_steps::Ask::Redo) { s.redo() } else { s.undo() }) {
             themes::choose(&back.name);
             themes::set(ui.ctx(), back);
             ui.data_mut(|d| d.insert_temp(egui::Id::new("appearance dirty"), true));
