@@ -102,6 +102,41 @@ fn box_lines(o: &mut Overlay, m: Mat4, c: [f32; 4]) {
 }
 
 /// The overlay for editing: grid, colliders, gizmos, selection.
+/// 3D colliders and bodies outlined (in the editor and while playing).
+fn colliders_3d(o: &mut Overlay, tree: &gex_core::BlueprintTree, color: [f32; 4]) {
+    for id in tree.of_kinds(&[ObjectKind::Body3D, ObjectKind::Collider3D]).iter().copied() {
+        let n = &tree.objects[id];
+        let size = if matches!(n.text("shape"), "sphere" | "ball") {
+            Vec3::splat(n.num("radius", 0.5) as f32 * 2.0)
+        } else {
+            Vec3::new(n.num("width", 1.0) as f32, n.num("height", 1.0) as f32, n.num("depth", 1.0) as f32)
+        };
+        box_lines(o, tree.content_matrix(id) * Mat4::from_scale(size), color);
+    }
+    // Solid things: Mesh3D's built-in shapes (as the game makes them: their unit box, a plane a
+    // thin slab under its surface) and solid Sprite3Ds (a thin box their size). Models and
+    // terrain collide by their own triangles, which aren't drawn here.
+    for id in tree.of_kinds(&[ObjectKind::Mesh3D, ObjectKind::Sprite3D]).iter().copied() {
+        let n = &tree.objects[id];
+        let m = tree.content_matrix(id);
+        if n.kind == ObjectKind::Sprite3D {
+            if n.prop("solid").is_some_and(|v| v.as_bool()) {
+                box_lines(o, m * Mat4::from_scale(Vec3::new(n.num("width", 1.0) as f32, n.num("height", 1.0) as f32, 0.05)), color);
+            }
+            continue;
+        }
+        if !n.prop("collision").is_some_and(|v| v.as_bool()) {
+            continue;
+        }
+        match n.text("mesh") {
+            "plane" => box_lines(o, m * Mat4::from_translation(Vec3::new(0.0, -0.025, 0.0)) * Mat4::from_scale(Vec3::new(1.0, 0.05, 1.0)), color),
+            "terrain" => {}
+            mesh if gex_assets::model::is_model(mesh) => {}
+            _ => box_lines(o, m, color),
+        }
+    }
+}
+
 fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overlay {
     let mut o = Overlay { placeholders: true, ..Default::default() };
     let tree = st.view_tree();
@@ -121,17 +156,8 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
                 o.line3(p, p + m.transform_vector3(Vec3::NEG_Z).normalize_or_zero() * 0.8, c);
             }
         }
-        for id in tree.walk() {
-            let n = &tree.objects[id];
-            if matches!(n.kind, ObjectKind::Body3D | ObjectKind::Collider3D) {
-                let color = st.collider_color;
-                let size = if matches!(n.text("shape"), "sphere" | "ball") {
-                    Vec3::splat(n.num("radius", 0.5) as f32 * 2.0)
-                } else {
-                    Vec3::new(n.num("width", 1.0) as f32, n.num("height", 1.0) as f32, n.num("depth", 1.0) as f32)
-                };
-                box_lines(&mut o, tree.content_matrix(id) * Mat4::from_scale(size), color);
-            }
+        if st.show_colliders {
+            colliders_3d(&mut o, tree, st.collider_color);
         }
         if let Some(sel) = st.selected.filter(|s| tree.contains(*s)) {
             let m = tree.content_matrix(sel);
@@ -690,6 +716,9 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         let mut o = Overlay::default();
         for c in list.colliders.iter().filter(|_| st.show_colliders) {
             o.quad2(corners(c.model, c.size, Vec2::splat(0.5)), st.collider_color);
+        }
+        if st.show_colliders {
+            colliders_3d(&mut o, st.view_tree(), st.collider_color);
         }
         o
     } else {

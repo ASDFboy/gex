@@ -1901,3 +1901,89 @@ fn clickable_alone_decides_mouse_events() {
     assert_eq!(prop_of(&g, "Hidden", "clicked"), Some(Variant::Text("left".into())));
     assert_eq!(prop_of(&g, "Off", "clicked"), None);
 }
+
+/// A turned tile map's walls turn with it.
+#[test]
+fn turned_tile_maps_have_turned_walls() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "walls", kind: Some(TileMap2D), transform: Some((rotation: (0.0, 0.0, 90.0))), props: {"tiles": Text("0,0,0"), "tile_width": Num(16.0), "tile_height": Num(16.0)}),
+        (name: "slant", kind: Some(TileMap2D), transform: Some((position: (200.0, 0.0, 0.0), rotation: (0.0, 0.0, 45.0))), props: {"tiles": Text("0,0,0"), "tile_width": Num(16.0), "tile_height": Num(16.0)}),
+        (name: "a", kind: Some(Collider2D), transform: Some((position: (30.0, 8.0, 0.0))), scripts: ["res://p.jlb"], props: {"width": Num(4.0), "height": Num(4.0)}),
+        (name: "d", kind: Some(Collider2D), transform: Some((position: (225.0, 5.0, 0.0))), scripts: ["res://p.jlb"], props: {"width": Num(4.0), "height": Num(4.0)}),
+        (name: "b", kind: Some(Collider2D), transform: Some((position: (-8.0, 30.0, 0.0))), scripts: ["res://p.jlb"], props: {"width": Num(4.0), "height": Num(4.0)}),
+        (name: "c", kind: Some(Collider2D), transform: Some((position: (8.0, -30.0, 0.0))), scripts: ["res://p.jlb"], props: {"width": Num(4.0), "height": Num(4.0)}),
+    ]))"#;
+    let p = "def on_step(dt) {\n\tself.hits = len(colliding())\n}\n";
+    let pr = project("turned_tiles", &[("main.jblueprint", blueprint), ("p.jlb", p)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    let hits = |n: &str| match prop_of(&g, n, "hits") { Some(Variant::Num(v)) => v, other => panic!("{:?}", other) };
+    // Where the tiles would be unturned: nothing there now.
+    assert_eq!(hits("a"), 0.0);
+    // Where they are turned (one side or the other, whichever way +90 turns).
+    assert_eq!(hits("b") + hits("c"), 1.0);
+    // Inside the box around a slanted row, but not on the row itself (either way it turns).
+    assert_eq!(hits("d"), 0.0);
+}
+
+/// A heavy 2D scene, timed (run with --ignored --nocapture): big tile maps, many sprites with
+/// scripts, colliders. Not a pass/fail test: it prints where the time goes.
+#[test]
+#[ignore]
+fn heavy_scene_timing() {
+    let row = |n: usize| (0..n).map(|i| ((i * 7) % 5).to_string()).collect::<Vec<_>>().join(",");
+    let map = (0..200).map(|_| row(200)).collect::<Vec<_>>().join("\n");
+    let mut kids = String::new();
+    for m in 0..3 {
+        kids += &format!("(name: \"map{}\", kind: Some(TileMap2D), props: {{\"tiles\": Text({:?}), \"tile_width\": Num(16.0), \"tile_height\": Num(16.0), \"tileset\": Res(\"res://t.png\")}}),\n", m, map);
+    }
+    for i in 0..1500 {
+        kids += &format!("(name: \"s{}\", kind: Some(Sprite2D), transform: Some((position: ({}.0, {}.0, 0.0))), scripts: [\"res://s.jlb\"], children: [(name: \"Collider2D\", kind: Some(Collider2D), props: {{\"width\": Num(8.0), \"height\": Num(8.0)}})]),\n", i, (i % 60) * 50, (i / 60) * 50);
+    }
+    let blueprint = format!("(root: (name: \"Root\", kind: Some(Object2D), children: [{}]))", kids);
+    let s = if std::env::var_os("NO_COLLIDING").is_some() { "def on_step(dt) {\n\tx += 1 * dt\n}\n" } else { "def on_step(dt) {\n\tx += 1 * dt\n\tif len(colliding()) > 5 { y += 1 }\n}\n" };
+    let pr = project("heavy", &[("main.jblueprint", &blueprint), ("s.jlb", s)]);
+    gex_assets::image_load::save_png(&pr.dir.join("t.png"), 80, 16, &vec![200u8; 80 * 16 * 4]).unwrap();
+    let t0 = std::time::Instant::now();
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    eprintln!("load: {:?}", t0.elapsed());
+    let mut frames = Vec::new();
+    let mut lists = Vec::new();
+    for _ in 0..60 {
+        let t = std::time::Instant::now();
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+        frames.push(t.elapsed().as_secs_f64() * 1000.0);
+        let t = std::time::Instant::now();
+        let l = g.render_list();
+        lists.push(t.elapsed().as_secs_f64() * 1000.0);
+        std::hint::black_box(l);
+    }
+    let avg = |v: &[f64]| v[10..].iter().sum::<f64>() / (v.len() - 10) as f64;
+    eprintln!("frame (scripts, physics, collisions): {:.2} ms avg, render list: {:.2} ms avg", avg(&frames), avg(&lists));
+    eprintln!("errors: {:?}", g.take_logs().into_iter().filter(|l| l.kind == LogKind::Error).map(|l| l.text).take(3).collect::<Vec<_>>());
+}
+
+/// COLLIDING keeps areas through one event, but what scripts move in it counts straight away:
+/// "mover" steps onto "stay" in its on_step, and "stay" (running after it) sees it there; then
+/// "mover" steps away again and asks, and sees nothing.
+#[test]
+fn colliding_sees_moves_made_in_the_same_event() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "mover", kind: Some(Collider2D), transform: Some((position: (100.0, 0.0, 0.0))), scripts: ["res://m.jlb"], props: {"width": Num(8.0), "height": Num(8.0)}),
+        (name: "stay", kind: Some(Collider2D), scripts: ["res://s.jlb"], props: {"width": Num(8.0), "height": Num(8.0)}),
+        (name: "far", kind: Some(Collider2D), transform: Some((position: (5000.0, 0.0, 0.0))), scripts: ["res://s.jlb"], props: {"width": Num(8.0), "height": Num(8.0)}),
+    ]))"#;
+    let m = "def on_step(dt) {\n\tif self.n == 0 {\n\t\tx = 2\n\t} else {\n\t\tx = 300\n\t\tself.after = len(colliding())\n\t}\n\tself.n = 1\n}\n";
+    let s = "def on_step(dt) {\n\tLOCAL out = \"\"\n\tfor o in colliding() { out += name_of(o) + \" \" }\n\tprint(name + \" [\" + out + \"]\")\n}\n";
+    let pr = project("collide_same_event", &[("main.jblueprint", blueprint), ("m.jlb", m), ("s.jlb", s)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    assert!(logs.iter().any(|l| l == "stay [mover ]"), "{:?}", logs);
+    assert!(logs.iter().any(|l| l == "far []"), "{:?}", logs);
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    assert_eq!(prop_of(&g, "mover", "after"), Some(Variant::Num(0.0)));
+    let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    assert!(logs.iter().any(|l| l == "stay []"), "{:?}", logs);
+}

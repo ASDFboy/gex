@@ -335,3 +335,50 @@ fn old_blueprints_keep_their_places() {
     assert_eq!(t2.objects[t2.find_path(None, "R/Hero").unwrap()].transform.origin, Vec3::new(3.0, 30.0, 0.0));
 }
 
+
+
+/// Blueprint files of every format still load, and mean what they meant: the demo's blueprints
+/// as GEX 0.6 wrote them (format 1) and as they are now (format 2).
+#[test]
+fn every_blueprint_format_still_loads() {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/blueprints");
+    for dir in ["format1", "format2"] {
+        let d = base.join(dir);
+        let read = |p: &str| -> Result<String, String> {
+            let name = p.trim_start_matches("res://").rsplit('/').next().unwrap_or(p).to_string();
+            std::fs::read_to_string(d.join(&name)).map_err(|e| format!("{}: {}", p, e))
+        };
+        let mut names: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.path()).collect();
+        names.sort();
+        assert!(names.len() >= 7, "{}", dir);
+        for path in names {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let tree = blueprint::load(&text, &read).unwrap_or_else(|e| panic!("{}/{}: {}", dir, path.display(), e));
+            assert!(tree.root.is_some(), "{}", path.display());
+            // Saved again and read back, it's the same (nothing lost on the way).
+            let again = blueprint::save(&tree, &read).unwrap();
+            let tree2 = blueprint::load(&again, &read).unwrap();
+            assert_eq!(blueprint::save(&tree2, &read).unwrap(), again, "{}", path.display());
+            assert_eq!(tree.walk().len(), tree2.walk().len(), "{}", path.display());
+            if dir == "format1" {
+                // Before format 2 a sprite was centered on its position: it still is.
+                for id in tree.walk() {
+                    let n = &tree.objects[id];
+                    if n.kind != ObjectKind::Sprite2D || n.instance_of.is_some() || n.from_instance {
+                        continue;
+                    }
+                    let (w, h) = (n.num("width", 32.0) as f32, n.num("height", 32.0) as f32);
+                    let mid = tree.content_matrix(id).transform_point3(glam::Vec3::new(w / 2.0, h / 2.0, 0.0));
+                    let pos = tree.global_matrix(id).w_axis.truncate();
+                    assert!((mid.truncate() - pos.truncate()).length() < 0.01, "{} {}: middle {:?} position {:?}", path.display(), n.name, mid, pos);
+                }
+            }
+        }
+    }
+    // A file from a newer GEX is refused (not opened and saved over, losing what it added).
+    let newer = "(format: 999, root: (name: \"x\", kind: Some(Object2D)))";
+    match blueprint::load(newer, &|_: &str| Err("none".to_string())) {
+        Err(e) => assert!(e.0.contains("newer version of GEX"), "{}", e.0),
+        Ok(_) => panic!("a file from a newer GEX was opened"),
+    }
+}

@@ -174,6 +174,8 @@ pub struct WorldState {
     pub current: Option<ObjectId>,
     /// Collision owners overlapping right now.
     pub touching: HashSet<(ObjectId, ObjectId)>,
+    /// COLLIDING's areas, kept through one event's scripts (see AreaCache).
+    pub(crate) area_cache: RefCell<AreaCache>,
     pub(crate) queue: VecDeque<Pending>,
     pub(crate) timers: Vec<Timer>,
     pub physics: crate::physics::Physics,
@@ -365,6 +367,7 @@ impl Game {
             change_blueprint: None,
             current: None,
             touching: HashSet::new(),
+            area_cache: RefCell::new(AreaCache::default()),
             queue: VecDeque::new(),
             timers: Vec::new(),
             physics: crate::physics::Physics::new(project.config.physics.clone()),
@@ -902,6 +905,7 @@ impl Game {
             let e = rc.named.iter().as_slice();
             if e.len() == sync.len() + 2 && e[2..].iter().zip(sync.iter()).all(|(a, b)| Rc::ptr_eq(&a.0, &b.0)) {
                 let mut st = self.st.borrow_mut();
+                st.area_cache.get_mut().moved(id);
                 let Some(n) = st.tree.get_mut(id) else { return };
                 for (i, s) in sync.iter_mut().enumerate() {
                     let now = e[i + 2].1.borrow();
@@ -1053,9 +1057,15 @@ impl Game {
 
     pub fn broadcast(&mut self, handler: &str, args: Vec<Value>) {
         let ids = self.with_handler(handler);
+        if ids.is_empty() {
+            return;
+        }
+        // COLLIDING's areas are kept while this event runs on its objects (see AreaCache).
+        *self.st.borrow().area_cache.borrow_mut() = AreaCache { on: true, ..Default::default() };
         for id in ids.iter() {
             self.run(*id, handler, args.clone());
         }
+        *self.st.borrow().area_cache.borrow_mut() = AreaCache::default();
     }
 
     /// The objects with a script that has this event, in tree order (parents first). Kept
@@ -1497,10 +1507,13 @@ impl Game {
                     while c < row.len() && solid(row[c]) {
                         c += 1;
                     }
-                    let a = m.transform_point3(jle_vec(start as f32 * tw, r as f32 * th));
-                    let b = m.transform_point3(jle_vec(c as f32 * tw, (r + 1) as f32 * th));
-                    let (lo, hi) = (a.min(b).truncate(), a.max(b).truncate());
-                    boxes.push(crate::physics::StaticBox2 { owner: id, center: (lo + hi) / 2.0, half: (hi - lo) / 2.0, angle: 0.0, circle: false });
+                    // The run of tiles as a box turned and scaled with the map (a turned map's
+                    // walls turn with it).
+                    let mid = m.transform_point3(jle_vec((start + c) as f32 * tw / 2.0, (r as f32 + 0.5) * th)).truncate();
+                    let (sx, sy) = (m.x_axis.truncate().length(), m.y_axis.truncate().length());
+                    let half = glam::Vec2::new((c - start) as f32 * tw * sx / 2.0, th * sy / 2.0);
+                    let angle = m.x_axis.y.atan2(m.x_axis.x);
+                    boxes.push(crate::physics::StaticBox2 { owner: id, center: mid, half, angle, circle: false });
                 }
             }
             st.tile_boxes.insert(id, (key, boxes[first..].to_vec()));
@@ -2196,8 +2209,99 @@ impl Game {
 /// A collider's box in world space: [left, top, right, bottom].
 /// Something that reports touches without being a physics body (Collider2D / Collider3D), or a
 /// body seen as an area so colliders notice it.
-struct Area {
+/// COLLIDING's areas (every collider, body and solid thing), kept while one event runs on many
+/// objects (on_step on 1500 objects asking COLLIDING was 1500 times all the areas). Only scripts
+/// run meanwhile, and what they move is marked (`moved`: self.x and the like, SET, MOVE), so
+/// just those areas are worked out again; anything that adds, removes or re-parents objects
+/// changes the tree's rev, which starts over. Outside an event (`on` false) nothing is kept.
+#[derive(Default)]
+pub(crate) struct AreaCache {
+    on: bool,
+    rev: u64,
+    areas: Option<Vec<Area>>,
+    moved: Vec<ObjectId>,
+    /// Which area each object that can move has (solid things' come from physics).
+    moving: HashMap<ObjectId, usize>,
+    /// Areas by place, in squares of CELL; ones too big for that are in `big`.
+    grid: HashMap<(i32, i32), Vec<usize>>,
+    big: Vec<usize>,
+}
+
+const CELL: f32 = 256.0;
+
+impl AreaCache {
+    fn build(&mut self, areas: Vec<Area>, rev: u64) {
+        self.moving = areas.iter().enumerate().filter(|(_, a)| !a.solid).map(|(i, a)| (a.src, i)).collect();
+        self.areas = Some(areas);
+        self.rev = rev;
+        self.moved.clear();
+        self.grid.clear();
+        self.big.clear();
+        for i in 0..self.areas.as_ref().map_or(0, |a| a.len()) {
+            self.place(i);
+        }
+    }
+
+    fn cells(b: [f32; 4]) -> Option<(std::ops::RangeInclusive<i32>, std::ops::RangeInclusive<i32>)> {
+        let c = |v: f32| (v / CELL).floor().clamp(-1e6, 1e6) as i32;
+        let (x, y) = (c(b[0])..=c(b[2]), c(b[1])..=c(b[3]));
+        let n = (*x.end() - *x.start() + 1) as i64 * (*y.end() - *y.start() + 1) as i64;
+        (n <= 64 && b.iter().all(|v| v.is_finite())).then_some((x, y))
+    }
+
+    /// Files area `i` under the squares it covers now (a moved one may also stay under its old
+    /// squares; `near` only finds candidates, the shapes decide).
+    fn place(&mut self, i: usize) {
+        let Some(b) = self.areas.as_ref().map(|a| a[i].shape.bounds()) else { return };
+        match Self::cells(b) {
+            Some((xs, ys)) => {
+                for x in xs {
+                    for y in ys.clone() {
+                        let cell = self.grid.entry((x, y)).or_default();
+                        if !cell.contains(&i) {
+                            cell.push(i);
+                        }
+                    }
+                }
+            }
+            None if !self.big.contains(&i) => self.big.push(i),
+            None => {}
+        }
+    }
+
+    /// The areas that may overlap `b`.
+    fn near(&self, b: [f32; 4]) -> Vec<usize> {
+        let mut out = self.big.clone();
+        match Self::cells(b) {
+            Some((xs, ys)) => {
+                for x in xs {
+                    for y in ys.clone() {
+                        if let Some(cell) = self.grid.get(&(x, y)) {
+                            out.extend_from_slice(cell);
+                        }
+                    }
+                }
+            }
+            None => out.extend(0..self.areas.as_ref().map_or(0, |a| a.len())),
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// Something a script did moved or changed this object (and so what's under it).
+    pub(crate) fn moved(&mut self, id: ObjectId) {
+        if self.on && self.areas.is_some() {
+            self.moved.push(id);
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Area {
     owner: ObjectId,
+    /// The collider, body or solid thing it comes from.
+    src: ObjectId,
     body: bool,
     /// Something solid (a solid tile row, a solid sprite): it's touched, but doesn't touch
     /// other solid things.
@@ -2206,18 +2310,55 @@ struct Area {
     shape: AreaShape,
 }
 
+#[derive(Clone)]
 enum AreaShape {
     Rect([f32; 4]),
+    /// A turned 2D box: middle, half size, angle (radians).
+    Turned(glam::Vec2, glam::Vec2, f32),
     Box(glam::Vec3, glam::Vec3),
     Ball(glam::Vec3, f32),
 }
 
 impl AreaShape {
+    /// Its box on the ground (x, y from and to; 3D ones by their x and y).
+    fn bounds(&self) -> [f32; 4] {
+        match *self {
+            AreaShape::Rect(r) => r,
+            AreaShape::Turned(c, h, _) => {
+                let r = h.length();
+                [c.x - r, c.y - r, c.x + r, c.y + r]
+            }
+            AreaShape::Box(lo, hi) => [lo.x, lo.y, hi.x, hi.y],
+            AreaShape::Ball(c, r) => [c.x - r, c.y - r, c.x + r, c.y + r],
+        }
+    }
+
     fn overlaps(&self, o: &AreaShape) -> bool {
         use AreaShape::*;
         let box_ball = |lo: glam::Vec3, hi: glam::Vec3, c: glam::Vec3, r: f32| c.clamp(lo, hi).distance_squared(c) < r * r;
+        // A 2D box as (middle, half size, angle).
+        let as_turned = |s: &AreaShape| match s {
+            Rect(r) => Some((glam::Vec2::new(r[0] + r[2], r[1] + r[3]) / 2.0, glam::Vec2::new(r[2] - r[0], r[3] - r[1]) / 2.0, 0.0)),
+            Turned(c, h, a) => Some((*c, *h, *a)),
+            _ => None,
+        };
+        // Two turned boxes, by separating axes (their four edge directions).
+        let turned = |(ca, ha, aa): (glam::Vec2, glam::Vec2, f32), (cb, hb, ab): (glam::Vec2, glam::Vec2, f32)| {
+            let (xa, ya) = (glam::Vec2::from_angle(aa), glam::Vec2::from_angle(aa).perp());
+            let (xb, yb) = (glam::Vec2::from_angle(ab), glam::Vec2::from_angle(ab).perp());
+            let d = cb - ca;
+            [xa, ya, xb, yb].iter().all(|ax| {
+                let ra = ha.x * xa.dot(*ax).abs() + ha.y * ya.dot(*ax).abs();
+                let rb = hb.x * xb.dot(*ax).abs() + hb.y * yb.dot(*ax).abs();
+                d.dot(*ax).abs() < ra + rb
+            })
+        };
         match (self, o) {
             (Rect(a), Rect(b)) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3],
+            (Turned(..), Rect(_) | Turned(..)) | (Rect(_), Turned(..)) => match (as_turned(self), as_turned(o)) {
+                (Some(a), Some(b)) => turned(a, b),
+                _ => false,
+            },
             (Box(al, ah), Box(bl, bh)) => al.cmplt(*bh).all() && bl.cmplt(*ah).all(),
             (Ball(a, ra), Ball(b, rb)) => a.distance(*b) < ra + rb,
             (Box(l, h), Ball(c, r)) | (Ball(c, r), Box(l, h)) => box_ball(*l, *h, *c, *r),
@@ -2226,53 +2367,63 @@ impl AreaShape {
     }
 }
 
+/// A 2D collider's or body's box as it is in the world: turned and scaled with it.
+fn turned_area(tree: &BlueprintTree, id: ObjectId) -> AreaShape {
+    let n = &tree.objects[id];
+    let m = tree.shape_matrix(id);
+    let (sx, sy) = (m.x_axis.truncate().length(), m.y_axis.truncate().length());
+    let half = glam::Vec2::new(n.num("width", 32.0) as f32 * sx, n.num("height", 32.0) as f32 * sy) / 2.0;
+    AreaShape::Turned(m.w_axis.truncate().truncate(), half, m.x_axis.y.atan2(m.x_axis.x))
+}
+
 fn collect_areas(tree: &BlueprintTree, layers: &crate::physics::Layers, has_scripts: &impl Fn(ObjectId) -> bool) -> Vec<Area> {
-    let mut out = Vec::new();
-    for &id in tree.of_kinds(&[ObjectKind::Collider2D, ObjectKind::Collider3D, ObjectKind::Body2D, ObjectKind::Body3D]).iter() {
-        let n = &tree.objects[id];
-        // (Hidden or shown: being hidden doesn't stop anything colliding.)
-        if !matches!(n.kind, ObjectKind::Collider2D | ObjectKind::Collider3D | ObjectKind::Body2D | ObjectKind::Body3D) {
-            continue;
-        }
-        let body = matches!(n.kind, ObjectKind::Body2D | ObjectKind::Body3D);
-        // A collider speaks for its parent, unless it has scripts itself.
-        let owner = match n.parent {
-            Some(p) if !body && !has_scripts(id) => p,
-            _ => id,
-        };
-        let groups = layers.of(tree, id);
-        let shape = match n.kind {
-            ObjectKind::Collider2D => AreaShape::Rect(aabb(tree, id)),
-            ObjectKind::Body2D => {
-                let mut r = aabb(tree, id);
-                if matches!(n.text("shape"), "circle" | "ball") {
-                    let c = tree.shape_matrix(id).w_axis;
-                    let rad = n.num("radius", 16.0) as f32;
-                    r = [c.x - rad, c.y - rad, c.x + rad, c.y + rad];
-                }
-                AreaShape::Rect(r)
-            }
-            _ => {
-                let m = tree.global_matrix(id);
-                let (scale, _, pos) = m.to_scale_rotation_translation();
-                if matches!(n.text("shape"), "sphere" | "ball") {
-                    AreaShape::Ball(pos, n.num("radius", 0.5) as f32 * scale.abs().max_element())
-                } else {
-                    let half = glam::Vec3::new(n.num("width", 1.0) as f32, n.num("height", 1.0) as f32, n.num("depth", 1.0) as f32) / 2.0;
-                    let (mut lo, mut hi) = (glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN));
-                    for k in 0..8 {
-                        let c = glam::Vec3::new(if k & 1 == 0 { -half.x } else { half.x }, if k & 2 == 0 { -half.y } else { half.y }, if k & 4 == 0 { -half.z } else { half.z });
-                        let p = m.transform_point3(c);
-                        lo = lo.min(p);
-                        hi = hi.max(p);
-                    }
-                    AreaShape::Box(lo, hi)
-                }
-            }
-        };
-        out.push(Area { owner, body, solid: false, groups, shape });
+    tree.of_kinds(&[ObjectKind::Collider2D, ObjectKind::Collider3D, ObjectKind::Body2D, ObjectKind::Body3D]).iter().filter_map(|&id| area_of(tree, layers, has_scripts, id)).collect()
+}
+
+/// One collider's or body's area as it is now (None: not a collider or body).
+fn area_of(tree: &BlueprintTree, layers: &crate::physics::Layers, has_scripts: &impl Fn(ObjectId) -> bool, id: ObjectId) -> Option<Area> {
+    let n = tree.get(id)?;
+    // (Hidden or shown: being hidden doesn't stop anything colliding.)
+    if !matches!(n.kind, ObjectKind::Collider2D | ObjectKind::Collider3D | ObjectKind::Body2D | ObjectKind::Body3D) {
+        return None;
     }
-    out
+    let body = matches!(n.kind, ObjectKind::Body2D | ObjectKind::Body3D);
+    // A collider speaks for its parent, unless it has scripts itself.
+    let owner = match n.parent {
+        Some(p) if !body && !has_scripts(id) => p,
+        _ => id,
+    };
+    let groups = layers.of(tree, id);
+    let shape = match n.kind {
+        ObjectKind::Collider2D => turned_area(tree, id),
+        ObjectKind::Body2D => {
+            if matches!(n.text("shape"), "circle" | "ball") {
+                let c = tree.shape_matrix(id).w_axis;
+                let rad = n.num("radius", 16.0) as f32;
+                AreaShape::Rect([c.x - rad, c.y - rad, c.x + rad, c.y + rad])
+            } else {
+                turned_area(tree, id)
+            }
+        }
+        _ => {
+            let m = tree.global_matrix(id);
+            let (scale, _, pos) = m.to_scale_rotation_translation();
+            if matches!(n.text("shape"), "sphere" | "ball") {
+                AreaShape::Ball(pos, n.num("radius", 0.5) as f32 * scale.abs().max_element())
+            } else {
+                let half = glam::Vec3::new(n.num("width", 1.0) as f32, n.num("height", 1.0) as f32, n.num("depth", 1.0) as f32) / 2.0;
+                let (mut lo, mut hi) = (glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN));
+                for k in 0..8 {
+                    let c = glam::Vec3::new(if k & 1 == 0 { -half.x } else { half.x }, if k & 2 == 0 { -half.y } else { half.y }, if k & 4 == 0 { -half.z } else { half.z });
+                    let p = m.transform_point3(c);
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+                AreaShape::Box(lo, hi)
+            }
+        }
+    };
+    Some(Area { owner, src: id, body, solid: false, groups, shape })
 }
 
 /// Solid tiles and solid sprites as areas, so colliders and bodies notice touching them.
@@ -2282,14 +2433,14 @@ fn solid_areas(st: &WorldState) -> Vec<Area> {
         .iter()
         .filter(|b| st.tree.contains(b.owner))
         .map(|b| {
-            let half = if b.circle || b.angle == 0.0 {
-                b.half
+            // Turned walls as turned boxes (a circle by the box around it).
+            let shape = if b.circle || b.angle == 0.0 {
+                let (lo, hi) = (b.center - b.half, b.center + b.half);
+                AreaShape::Rect([lo.x, lo.y, hi.x, hi.y])
             } else {
-                let (s, c) = b.angle.sin_cos();
-                glam::Vec2::new((b.half.x * c).abs() + (b.half.y * s).abs(), (b.half.x * s).abs() + (b.half.y * c).abs())
+                AreaShape::Turned(b.center, b.half, b.angle)
             };
-            let (lo, hi) = (b.center - half, b.center + half);
-            Area { owner: b.owner, body: false, solid: true, groups: st.physics.layers.of(&st.tree, b.owner), shape: AreaShape::Rect([lo.x, lo.y, hi.x, hi.y]) }
+            Area { owner: b.owner, src: b.owner, body: false, solid: true, groups: st.physics.layers.of(&st.tree, b.owner), shape }
         })
         .collect()
 }
@@ -2322,6 +2473,58 @@ pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_script
     for (a, b) in st.physics.touching() {
         add(report_owner(tree, a, &has_scripts), report_owner(tree, b, &has_scripts));
     }
+    let meets = |a: &Area, b: &Area| {
+        if a.owner == b.owner || (a.body && b.body) || (a.solid && b.solid) {
+            return false;
+        }
+        // An object's own solid parts (a tile map drawing a player) don't count against it.
+        if (b.solid && tree.is_ancestor(a.owner, b.owner)) || (a.solid && tree.is_ancestor(b.owner, a.owner)) {
+            return false;
+        }
+        crate::physics::Layers::meet(a.groups, b.groups) && a.shape.overlaps(&b.shape)
+    };
+    // COLLIDING during an event: the kept areas (see AreaCache), looked up by place.
+    let mut cache = st.area_cache.borrow_mut();
+    if let (Some(o), true) = (only, cache.on) {
+        if cache.areas.is_none() || cache.rev != tree.rev {
+            let mut a = collect_areas(tree, &st.physics.layers, &has_scripts);
+            a.extend(solid_areas(st));
+            cache.build(a, tree.rev);
+        }
+        // What scripts moved since, worked out again.
+        for id in std::mem::take(&mut cache.moved) {
+            let mut under = Vec::new();
+            tree.walk_from(id, &mut under);
+            for d in under {
+                if let Some(i) = cache.moving.get(&d).copied() {
+                    if let Some(fresh) = area_of(tree, &st.physics.layers, &has_scripts, d) {
+                        cache.areas.as_mut().expect("built")[i] = fresh;
+                        cache.place(i);
+                    }
+                }
+            }
+        }
+        // The asking object's areas (and what's inside it) fresh, as it may have just moved.
+        let mut under = Vec::new();
+        tree.walk_from(o, &mut under);
+        let fresh: Vec<Area> = under.iter().filter_map(|d| area_of(tree, &st.physics.layers, &has_scripts, *d)).collect();
+        let replaced: Vec<usize> = under.iter().filter_map(|d| cache.moving.get(d).copied()).collect();
+        let areas = cache.areas.as_ref().expect("built");
+        for a in fresh.iter().filter(|a| a.owner == o) {
+            for i in cache.near(a.shape.bounds()) {
+                if !replaced.contains(&i) && meets(a, &areas[i]) {
+                    add(a.owner, areas[i].owner);
+                }
+            }
+            for b in fresh.iter() {
+                if !std::ptr::eq(a, b) && meets(a, b) {
+                    add(a.owner, b.owner);
+                }
+            }
+        }
+        return now;
+    }
+    drop(cache);
     let mut areas = collect_areas(tree, &st.physics.layers, &has_scripts);
     areas.extend(solid_areas(st));
     // Only the object's own areas need checking against the rest.
@@ -2334,16 +2537,8 @@ pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_script
             if (only.is_none() && j <= i) || i == j {
                 continue;
             }
-            let (a, b) = (&areas[i], &areas[j]);
-            if a.owner == b.owner || (a.body && b.body) || (a.solid && b.solid) {
-                continue;
-            }
-            // An object's own solid parts (a tile map drawing a player) don't count against it.
-            if (b.solid && tree.is_ancestor(a.owner, b.owner)) || (a.solid && tree.is_ancestor(b.owner, a.owner)) {
-                continue;
-            }
-            if crate::physics::Layers::meet(a.groups, b.groups) && a.shape.overlaps(&b.shape) {
-                add(a.owner, b.owner);
+            if meets(&areas[i], &areas[j]) {
+                add(areas[i].owner, areas[j].owner);
             }
         }
     }
@@ -2576,6 +2771,7 @@ pub(crate) fn self_table(rc: &Rc<RefCell<WorldState>>, id: ObjectId) -> (Value, 
 pub(crate) fn read_self_back(rc: &Rc<RefCell<WorldState>>, id: ObjectId, env: &Env, before: &SelfSnap) {
     let Some(Value::Table(t, _)) = Interp::env_get(env, "self") else { return };
     let mut st = rc.borrow_mut();
+    st.area_cache.get_mut().moved(id);
     let Some(n) = st.tree.get_mut(id) else { return };
     for (i, (k, slot)) in t.named.iter().enumerate() {
         let k: &str = k;

@@ -607,6 +607,7 @@ impl EditorState {
             if text == self.blueprint_saved && p.is_file() {
                 return Ok((text, false));
             }
+            crate::backups::keep(&self.project.dir, &res, &p, text.as_bytes());
             let wrote = gex_core::project::write_if_changed(&p, text.as_bytes()).map_err(|e| e.to_string())?;
             Ok((text, wrote))
         });
@@ -619,6 +620,53 @@ impl EditorState {
             }
             Err(e) => self.log(LogKind::Error, format!("couldn't save {}: {}", res, e)),
         }
+    }
+
+    /// Autosave: saves the changed blueprints and scripts (not pictures, and not a blueprint
+    /// that was never saved, which has no file yet). The versions written over are kept (see
+    /// backups.rs). Gives whether anything was saved.
+    pub fn autosave(&mut self) -> bool {
+        if self.playing.is_some() {
+            return false;
+        }
+        let mut any = false;
+        if self.blueprint_res.is_some() && self.blueprint_dirty() {
+            let status = self.status.clone();
+            self.save_blueprint();
+            self.status = status;
+            any = true;
+        }
+        let dirty: Vec<String> = self.scripts.values().filter(|s| s.dirty() && crate::backups::backed_up(&s.res)).map(|s| s.res.clone()).collect();
+        for r in dirty {
+            let status = self.status.clone();
+            self.save_script(&r);
+            self.status = status;
+            any = true;
+        }
+        let unsaved: Vec<(usize, String, String)> = {
+            let read = self.reader();
+            self.docs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, d)| Some((i, d.blueprint_res.clone()?, blueprint::save(&d.tree, &read).ok()?)))
+                .filter(|(i, _, t)| *t != self.docs[*i].blueprint_saved)
+                .collect()
+        };
+        for (i, res, text) in unsaved {
+            if let Some(p) = self.project.res_to_path(&res) {
+                let users = self.instance_users(&res, Some(i));
+                crate::backups::keep(&self.project.dir, &res, &p, text.as_bytes());
+                if gex_core::project::write_if_changed(&p, text.as_bytes()).is_ok() {
+                    self.docs[i].blueprint_saved = text;
+                    self.rebuild_users(users);
+                    any = true;
+                }
+            }
+        }
+        if any {
+            self.status = "autosaved".into();
+        }
+        any
     }
 
     /// Saves every changed script and every changed open blueprint (the other tabs' too).
@@ -641,6 +689,7 @@ impl EditorState {
         for (i, res, text) in unsaved {
             if let Some(p) = self.project.res_to_path(&res) {
                 let users = self.instance_users(&res, Some(i));
+                crate::backups::keep(&self.project.dir, &res, &p, text.as_bytes());
                 if gex_core::project::write_if_changed(&p, text.as_bytes()).is_ok() {
                     self.docs[i].blueprint_saved = text;
                     self.rebuild_users(users);

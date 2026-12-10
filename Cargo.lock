@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "gex-android"
-version = "0.8.14"
+version = "0.8.15"
 dependencies = [
  "android_logger",
  "eframe",
@@ -2225,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "gex-assets"
-version = "0.8.14"
+version = "0.8.15"
 dependencies = [
  "ab_glyph",
  "ah-asefile",
@@ -2248,7 +2248,7 @@ dependencies = [
 
 [[package]]
 name = "gex-core"
-version = "0.8.14"
+version = "0.8.15"
 dependencies = [
  "glam 0.33.12",
  "ron",
@@ -2259,10 +2259,11 @@ dependencies = [
 
 [[package]]
 name = "gex-editor"
-version = "0.8.14"
+version = "0.8.15"
 dependencies = [
  "ah-asefile",
  "chacha20poly1305",
+ "chrono",
  "editpe",
  "eframe",
  "egui-wgpu",
@@ -2292,7 +2293,7 @@ dependencies = [
 
 [[package]]
 name = "gex-export"
-version = "0.8.14"
+version = "0.8.15"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -2314,14 +2315,14 @@ dependencies = [
 
 [[package]]
 name = "gex-game"
-version = "0.8.14"
+version = "0.8.15"
 dependencies = [
  "gex-player",
 ]
 
 [[package]]
 name = "gex-ios"
-version = "0.8.14"
+version = "0.8.15"
 dependencies = [
  "eframe",
  "gex-core",
@@ -2331,7 +2332,7 @@ dependencies = [
 
 [[package]]
 name = "gex-player"
-version = "0.8.14"
+version = "0.8.15"
 dependencies = [
  "block2 0.6.2",
  "eframe",
@@ -2355,7 +2356,7 @@ dependencies = [
 
 [[package]]
 name = "gex-render"
-version = "0.8.14"
+version = "0.8.15"
 dependencies = [
  "bytemuck",
  "egui-wgpu",
@@ -2368,7 +2369,7 @@ dependencies = [
 
 [[package]]
 name = "gex-script"
-version = "0.8.14"
+version = "0.8.15"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -2401,7 +2402,7 @@ dependencies = [
 
 [[package]]
 name = "gex-web"
-version = "0.8.14"
+version = "0.8.15"
 dependencies = [
  "eframe",
  "getrandom 0.2.17",

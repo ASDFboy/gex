@@ -23,6 +23,10 @@ pub struct EditorApp {
     /// The layout (a tab per open blueprint) of the open project.
     ws: crate::workspace::Layout,
     ws_saved_at: std::time::Instant,
+    /// "GEX closed unexpectedly last time": shown at the top until it's looked at or dismissed.
+    crash_notice: Option<String>,
+    /// When changed files were last autosaved (or autosave last looked).
+    autosaved_at: std::time::Instant,
     /// Errors in the console that have been seen (by closing the console or clearing it);
     /// while there are more, the window shows the error icon.
     errors_seen: usize,
@@ -147,6 +151,8 @@ impl EditorApp {
             cursor_locked: false,
             ws: Default::default(),
             ws_saved_at: std::time::Instant::now(),
+            crash_notice: crate::logs::unseen_crash(),
+            autosaved_at: std::time::Instant::now(),
             errors_seen: 0,
             error_icon: false,
             updater: crate::update::Updater::start(),
@@ -336,6 +342,25 @@ impl EditorApp {
 
     /// Updates: a bar when there's a new version (to install, or installed), and the Updates
     /// page (GEX settings → Updates).
+    /// GEX crashed last time: a bar at the top saying so, with the report a click away.
+    fn crash_bar(&mut self, ui: &mut egui::Ui) {
+        let Some(text) = self.crash_notice.clone() else { return };
+        egui::Panel::top("crash bar").frame(egui::Frame::NONE.fill(theme::gray()).inner_margin(egui::Margin::symmetric(8, 4))).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(text).color(theme::text()));
+                if ui.button("Show the report").clicked() {
+                    self.gex_settings = Some(5);
+                    crate::docks::to_main(crate::docks::Pane::GexSettings);
+                    self.crash_notice = None;
+                }
+                if ui.button("Dismiss").clicked() {
+                    crate::logs::mark_seen();
+                    self.crash_notice = None;
+                }
+            });
+        });
+    }
+
     fn update_bar(&mut self, ui: &mut egui::Ui) {
         use crate::update::State;
         let progress = self.updater.poll();
@@ -404,7 +429,11 @@ impl EditorApp {
         };
         let mut open = true;
         crate::docks::show(ctx, crate::docks::Pane::GexSettings, &mut open, |ui| {
-            theme::tab_row(ui, &["GitHub", "Updates", "Editor", "Appearance", "Shortcuts"], &mut tab);
+            theme::tab_row(ui, &["GitHub", "Updates", "Editor", "Appearance", "Shortcuts", "Log"], &mut tab);
+            if tab == 5 {
+                crate::logs::page(ui);
+                return;
+            }
             if tab == 4 {
                 crate::shortcuts::page(ui);
                 return;
@@ -570,6 +599,10 @@ impl EditorApp {
                 }
                 if crate::icons::menu_item(ui, "wrench", "GEX settings…", "").tip("For every project on this computer: your GitHub sign-in, updates, and the editor").clicked() {
                     { self.gex_settings = Some(0); crate::docks::to_main(crate::docks::Pane::GexSettings); }
+                    ui.close();
+                }
+                if crate::icons::menu_item(ui, "page_white_text", "GEX log and crash reports…", "").tip("What GEX has written to its log, and the logs of times it crashed (to see what went wrong, or send in a bug report)").clicked() {
+                    { self.gex_settings = Some(5); crate::docks::to_main(crate::docks::Pane::GexSettings); }
                     ui.close();
                 }
                 ui.separator();
@@ -1185,6 +1218,16 @@ fn editor_settings_page(ui: &mut egui::Ui) {
             r
         })
         .inner;
+    theme::title(ui, "Autosave");
+    ui.horizontal(|ui| {
+        let label = |m: f32| if m <= 0.0 { "Off".to_string() } else if m < 1.0 { format!("Every {} seconds", (m * 60.0).round()) } else if m == 1.0 { "Every minute".to_string() } else { format!("Every {} minutes", m) };
+        egui::ComboBox::from_id_salt("autosave every").selected_text(label(p.autosave_minutes)).show_ui(ui, |ui| {
+            for m in [0.0, 0.5, 1.0, 2.0, 5.0, 10.0] {
+                ui.selectable_value(&mut p.autosave_minutes, m, label(m));
+            }
+        }).response.tip("Saves changed blueprints and scripts on its own (not while the game is playing). Each time GEX saves over a file, the version that was there is kept: right-click it in Assets → Earlier versions.");
+    });
+    ui.add_space(6.0);
     theme::title(ui, "Interface size");
     ui.horizontal(|ui| {
         // Taken up when the slider is let go (everything resizing under the mouse mid-drag
@@ -1603,6 +1646,7 @@ impl eframe::App for EditorApp {
             }
         }
         self.update_bar(ui);
+        self.crash_bar(ui);
         self.collab(&ctx);
         self.github(&ctx);
         if self.st.is_none() {
@@ -1672,6 +1716,21 @@ impl eframe::App for EditorApp {
         if self.ws_saved_at.elapsed().as_secs_f32() > 2.0 {
             self.ws.save(&st.project.dir);
             self.ws_saved_at = std::time::Instant::now();
+        }
+        // Autosave (GEX settings → Editor), not in the middle of a drag; the versions written
+        // over are kept. One wake-up at the time it's due, no redrawing meanwhile.
+        let every = crate::view_tools::prefs().autosave_minutes;
+        if every > 0.0 {
+            let due = std::time::Duration::from_secs_f32(every * 60.0);
+            let since = self.autosaved_at.elapsed();
+            if since >= due {
+                if !ctx.input(|i| i.pointer.any_down()) {
+                    st.autosave();
+                    self.autosaved_at = std::time::Instant::now();
+                }
+            } else {
+                ctx.request_repaint_after(due - since);
+            }
         }
     }
 

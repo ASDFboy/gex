@@ -73,6 +73,37 @@ pub fn message(title: &str, text: &str) {
     }
 }
 
+/// How a crash starts in the log.
+pub const CRASH_MARK: &str = "crashed: ";
+/// How many crash reports are kept.
+const KEEP_CRASHES: usize = 20;
+
+/// Where crash reports go: beside the log.
+pub fn crash_dir(log: &std::path::Path) -> PathBuf {
+    log.parent().map(|d| d.join("crash reports")).unwrap_or_else(|| PathBuf::from("crash reports"))
+}
+
+/// A log that says it crashed is kept in the crash reports folder (named by when it was last
+/// written, as seconds since 1970), the newest KEEP_CRASHES of them.
+fn keep_crash_report(log: &std::path::Path) {
+    let Ok(text) = std::fs::read_to_string(log) else { return };
+    if !text.contains(&format!("gex: {}", CRASH_MARK)) {
+        return;
+    }
+    let when = std::fs::metadata(log).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    let dir = crash_dir(log);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let stem = log.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "gex".into());
+    let _ = std::fs::write(dir.join(format!("{} {}.log", when, stem)), text);
+    let mut all: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    all.sort();
+    while all.len() > KEEP_CRASHES {
+        let _ = std::fs::remove_file(all.remove(0));
+    }
+}
+
 /// Starts the log (at `log`) and the crash report. `who`: what's running, for the messages
 /// ("GEX", or a game's name).
 pub fn init(who: &str, log: PathBuf) {
@@ -82,6 +113,10 @@ pub fn init(who: &str, log: PathBuf) {
     }
     // A retry appends to the log of the first attempt.
     let retry = std::env::var_os("GEX_BACKEND_TRY").is_some();
+    // The last run crashed: its log is kept as a crash report before this run's replaces it.
+    if !retry {
+        keep_crash_report(&log);
+    }
     let file = std::fs::OpenOptions::new().create(true).write(true).append(retry).truncate(!retry).open(&log).ok();
     if log::set_boxed_logger(Box::new(FileLog(Mutex::new(file)))).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
@@ -98,12 +133,14 @@ pub fn init(who: &str, log: PathBuf) {
     std::panic::set_hook(Box::new(move |info| {
         let at = info.location().map(|l| format!(" ({}:{})", l.file(), l.line())).unwrap_or_default();
         let what = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_else(|| "unknown error".into());
-        log::error!(target: "gex", "crashed: {}{}\n{}", what, at, std::backtrace::Backtrace::force_capture());
         // Closing: everything's already saved, so a graphics driver tripping over its own
-        // clean-up (seen with OpenGL on Windows) just ends the program quietly.
+        // clean-up (seen with OpenGL on Windows) just ends the program quietly (and isn't a
+        // crash report).
         if CLOSING.load(std::sync::atomic::Ordering::Relaxed) {
+            log::warn!(target: "gex", "clean-up after closing failed: {}{}", what, at);
             std::process::exit(0);
         }
+        log::error!(target: "gex", "{}{}{}\n{}", CRASH_MARK, what, at, std::backtrace::Backtrace::force_capture());
         default_hook(info);
         // Only the main thread's crash ends the program; game-thread crashes are reported in
         // the editor.

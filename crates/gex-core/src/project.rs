@@ -308,6 +308,10 @@ impl Project {
         let f = dir.join(PROJECT_FILE);
         let text = crate::fs::read_to_string(&f).map_err(|e| format!("couldn't open {}: {}", f.display(), e))?;
         let mut config: ProjectConfig = ron::from_str(&text).map_err(|e| format!("{}: {}", f.display(), e))?;
+        // Made by a newer GEX: opening (and saving) it here could lose what that version added.
+        if config.format > PROJECT_FORMAT {
+            return Err(format!("{} was made by a newer version of GEX (project format {}, this GEX reads up to {}): update GEX to open it", f.display(), config.format, PROJECT_FORMAT));
+        }
         config.migrate();
         Ok(config)
     }

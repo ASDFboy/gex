@@ -2,6 +2,15 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.15:
+- Autosave: open blueprints, scripts and other text files are saved by themselves every 2 minutes (GEX settings → Editor → Autosave: off, 30 seconds up to 10 minutes). Not while a game is playing.
+- Backups: before GEX writes over a blueprint or a script, the version on disk is kept (the last 30 of each, in GEX's own folder, never in the project). Right-click the file in Assets → Earlier versions to put one back.
+- GEX's log and crash reports inside GEX: File → GEX log and crash reports (or GEX settings → Log). If GEX closed unexpectedly last time, a bar at the top says so and shows the report.
+- COLLIDING is much quicker with many objects: a scene of 1500 scripted objects that each ask it every frame went from about 770 ms a frame to under 40.
+- Turned tile maps' solid tiles turn with them (they were checked as if the map weren't turned).
+- Collider outlines in 3D while playing, and solid Mesh3Ds and Sprite3Ds outlined too (the Colliders switch).
+- The blueprint format is fixed from here: every blueprint saved by any earlier GEX keeps opening, and one saved by a newer GEX says so instead of opening wrong.
+
 New in 0.8.14:
 - Clickable: every 2D object with an area (Sprite2D, Label2D, Canvas2D, TileMap2D, Collider2D, Body2D) and Button has a Clickable switch, and it alone decides whether mouse events reach it. Being hidden no longer stops them. Canvases and tile maps (on their tiles) now get mouse events too, and OBJECTS_AT / OBJECTS_IN / POINT_ON find hidden things and canvases.
 - One switch, one job, everywhere:

@@ -53,6 +53,9 @@ pub(crate) fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &g
                 set_dialog(ui.ctx(), AssetDialog::Rename(e.path.clone(), e.name.clone()));
                 ui.close();
             }
+            if !e.is_dir && crate::backups::backed_up(&e.path) {
+                earlier_versions_menu(ui, st, &e.path);
+            }
             if ui.button("Show in file manager").tip("Opens the folder it's in.").clicked() {
                 if let Some(p) = st.project.res_to_path(&e.path) {
                     crate::files::reveal(&p);
@@ -66,6 +69,40 @@ pub(crate) fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &g
             }
         });
     }
+}
+
+/// The versions GEX kept before writing over this file (see backups.rs); one picked is put back
+/// (what's there now is kept as a version too, so nothing is lost).
+fn earlier_versions_menu(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
+    let dir = st.project.dir.clone();
+    let versions = crate::backups::versions(&dir, res);
+    ui.add_enabled_ui(!versions.is_empty(), |ui| {
+        ui.menu_button("Earlier versions", |ui| {
+            ui.label(RichText::new("Kept each time it was saved over (the last 30). Click one to put it back.").small().color(theme::text_dim()));
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                for (path, when) in &versions {
+                    if ui.button(when).tip("Puts this version back (the file as it is now is kept as a version too)").clicked() {
+                        let Some(target) = st.project.res_to_path(res) else { continue };
+                        match std::fs::read(path) {
+                            Ok(bytes) => {
+                                crate::backups::keep(&dir, res, &target, &bytes);
+                                match gex_core::project::write_if_changed(&target, &bytes) {
+                                    // (An open copy without unsaved changes is read again by the
+                                    // check for changes made outside GEX.)
+                                    Ok(_) => st.status = format!("put back the version of {} from {}", res, when),
+                                    Err(e) => st.log(LogKind::Error, format!("couldn't put back {}: {}", res, e)),
+                                }
+                            }
+                            Err(e) => st.log(LogKind::Error, format!("couldn't read that version of {}: {}", res, e)),
+                        }
+                        ui.close();
+                    }
+                }
+            });
+        })
+        .response
+        .on_hover_text("Versions of this file GEX kept before saving over it");
+    });
 }
 
 /// "Copy path": puts the file's path (res://..., gex://...) on the clipboard, to use in scripts.

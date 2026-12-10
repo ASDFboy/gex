@@ -11,6 +11,8 @@ path = "src/main.rs"
 
 [dependencies]
 gex-core.workspace = true
+# Local time for naming backups (already in the build through other crates).
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 gex-script.workspace = true
 gex-assets.workspace = true
 gex-render.workspace = true

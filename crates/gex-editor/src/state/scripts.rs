@@ -59,6 +59,7 @@ impl EditorState {
             self.status = format!("{} has no changes to save", res);
             return;
         }
+        crate::backups::keep(&self.project.dir, res, &p, s.text.as_bytes());
         match gex_core::project::write_if_changed(&p, s.text.as_bytes()) {
             Ok(_) => {
                 s.saved = s.text.clone();

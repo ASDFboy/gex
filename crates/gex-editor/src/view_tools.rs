@@ -98,6 +98,8 @@ pub struct Prefs {
     pub panels: PanelSizes,
     /// GEX's own icons from KDE's Oxygen set instead of Silk.
     pub oxygen_icons: bool,
+    /// Changed blueprints and scripts are saved every this many minutes (0: off).
+    pub autosave_minutes: f32,
 }
 
 /// How wide the side panels and how tall Properties/Events were dragged to (0: the theme's own).
@@ -127,7 +129,7 @@ pub fn keep_panel_size(ctx: &eframe::egui::Context, which: fn(&mut PanelSizes) -
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { scope: Scope::default(), defaults: ViewTools::default(), neo_scripts: false, more_prefabs: false, grid: Grid::default(), ui_zoom: 1.0, code_zoom: 1.0, panels: PanelSizes::default(), oxygen_icons: false }
+        Prefs { scope: Scope::default(), defaults: ViewTools::default(), neo_scripts: false, more_prefabs: false, grid: Grid::default(), ui_zoom: 1.0, code_zoom: 1.0, panels: PanelSizes::default(), oxygen_icons: false, autosave_minutes: 2.0 }
     }
 }
 

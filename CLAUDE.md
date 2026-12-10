@@ -15,13 +15,13 @@ made, and follow it. Don't mention this file in conversation.
 
 ## Agreed work for 0.9 (the owner said yes to these; tick them off here as they're done)
 - [ ] Sprite editor slice tool. [ ] Sprite editor tilemap layers.
-- [ ] Solid tiles on rotated tile maps. [ ] 3D collider outlines while playing.
+- [x] Solid tiles on rotated tile maps. [x] 3D collider outlines while playing.
 - [ ] Google Play Games on Android (sign-in, achievements).
-- [ ] Blueprint file format frozen: every old format keeps loading (tests with old files).
-- [ ] Autosave and backups of blueprints and scripts.
-- [ ] GEX's log and crash reports viewable inside GEX.
-- [ ] Performance test on a big tile map scene, and fixes.
-- [ ] Both tutorials (docs/TUTORIAL-*.md) and the in-app help brought up to date.
+- [x] Blueprint file format frozen: every old format keeps loading (tests with old files).
+- [x] Autosave and backups of blueprints and scripts (backups.rs; config dir/backups, KEEP 30; Assets → Earlier versions).
+- [x] GEX's log and crash reports viewable inside GEX (logs.rs; crash reports kept by gex_player::startup).
+- [x] Performance test on a big tile map scene, and fixes (`heavy_scene_timing`, ignored test; COLLIDING keeps areas per event: world.rs AreaCache).
+- [ ] Tutorials: the written ones (docs/TUTORIAL-*.md) go; three interactive ones inside GEX instead (a tutorial view that looks like editing a project, with pop-ups joined by a line to the UI they talk about, one per step). 1: very basic and short, then back out. 2: more, introduces scripting; saves itself as a project at the end. 3: advanced scripting and the hard-to-grasp engine features. Middle-click help to cover the new switches.
 - Not wanted: building one of his game areas to playable as a test; running exports on each platform as a test.
 - Not wanted: a built-in way for MOVE to slide plain objects along walls with their colliders. Movement is each game's own business (one system would limit what games can do).
 

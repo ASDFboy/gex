@@ -12,6 +12,11 @@ use crate::variant::Variant;
 
 pub const BLUEPRINT_EXT: &str = "jblueprint";
 /// 2: Sprite2D's centered and pivot_x / pivot_y (and Canvas2D's pivot) became the origin.
+///
+/// The format is frozen: every file any GEX ever wrote keeps loading, and means the same.
+/// A change that would read an old file differently gets a new number and converts older
+/// files on load (as format 2 does); testdata/blueprints holds files of each format, and
+/// tests check they still load as they should.
 pub const FORMAT: u32 = 2;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -99,6 +104,10 @@ impl std::error::Error for BlueprintError {}
 
 pub fn parse(text: &str) -> Result<BlueprintFile, BlueprintError> {
     let mut file: BlueprintFile = ron::from_str(text).map_err(|e| BlueprintError(format!("blueprint file: {}", e)))?;
+    // Made by a newer GEX: opening it here (and saving it) could lose what that version added.
+    if file.format > FORMAT {
+        return Err(BlueprintError(format!("this blueprint was made by a newer version of GEX (blueprint format {}, this GEX reads up to {}): update GEX to open it", file.format, FORMAT)));
+    }
     if file.format < 2 {
         upgrade_origins(&mut file.root);
     }

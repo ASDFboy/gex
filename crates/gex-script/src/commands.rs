@@ -267,6 +267,7 @@ fn get_prop(st: &WorldState, id: ObjectId, k: &str) -> Value {
 }
 
 pub(crate) fn set_prop(st: &mut WorldState, id: ObjectId, k: &str, v: &Value) -> R<()> {
+    st.area_cache.get_mut().moved(id);
     let n = &mut st.tree.objects[id];
     let like = n.props.get(k).cloned();
     let Some(var) = to_variant(v, like.as_ref()) else {
@@ -818,6 +819,7 @@ impl Host for EngineHost {
             "MOVE" => {
                 let id = target(st, a.first())?;
                 let d = glam::Vec3::new(num_arg(&a, 1, 0.0) as f32, num_arg(&a, 2, 0.0) as f32, num_arg(&a, 3, 0.0) as f32);
+                st.area_cache.get_mut().moved(id);
                 let g = st.physics.move_object(&mut st.tree, id, d).map_err(jlb::value::fault)?;
                 Ok(Value::Bool(g))
             }
