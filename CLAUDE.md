@@ -13,6 +13,18 @@ made, and follow it. Don't mention this file in conversation.
 - Icons: the Silk icon set, used with discretion (only where an icon helps). Oxygen (KDE, LGPL) is the alternative pack: `icons.rs` TO_OXYGEN maps each Silk name GEX uses; add a mapping when using a new Silk icon.
 - Prefer making a real game in GEX and fixing what gets in the way over adding breadth.
 
+## Agreed work for 0.9 (the owner said yes to these; tick them off here as they're done)
+- [ ] Sprite editor slice tool. [ ] Sprite editor tilemap layers.
+- [ ] Solid tiles on rotated tile maps. [ ] 3D collider outlines while playing.
+- [ ] Google Play Games on Android (sign-in, achievements).
+- [ ] Blueprint file format frozen: every old format keeps loading (tests with old files).
+- [ ] Autosave and backups of blueprints and scripts.
+- [ ] GEX's log and crash reports viewable inside GEX.
+- [ ] Performance test on a big tile map scene, and fixes.
+- [ ] Both tutorials (docs/TUTORIAL-*.md) and the in-app help brought up to date.
+- Not wanted: building one of his game areas to playable as a test; running exports on each platform as a test.
+- Not wanted: a built-in way for MOVE to slide plain objects along walls with their colliders. Movement is each game's own business (one system would limit what games can do).
+
 ## Decided behavior
 
 ### Origin (2D and 3D)
