@@ -47,7 +47,6 @@ pub fn set_device(make: fn() -> Result<Box<dyn Device>, String>) {
 fn device() -> Result<&'static dyn Device, String> {
     let made = DEVICE.get_or_init(|| match DEVICE_MAKER.get() {
         Some(make) => make(),
-        None if cfg!(target_os = "android") => Err("the Android player doesn't have Google's Play Games library yet, so achievements stay on the phone".into()),
         None => Err("not on this platform".into()),
     });
     made.as_ref().map(|d| d.as_ref()).map_err(|e| e.clone())

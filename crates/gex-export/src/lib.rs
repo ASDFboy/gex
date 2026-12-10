@@ -29,7 +29,46 @@ pub struct Game {
     pub icon: Option<image::RgbaImage>,
     /// Wider than tall (phones turn sideways for it).
     pub landscape: bool,
+    /// Google Play Games on Android: the game's project id and the player's Java part for it
+    /// (None: not used, or the player doesn't have it).
+    pub play_games: Option<PlayGames>,
 }
+
+/// What an Android app needs for Google Play Games: the game's project id (Play Console), and
+/// the player's Java part (GexPlay with Google's library, built by CI: gex-android/java).
+#[derive(Clone)]
+pub struct PlayGames {
+    pub project_id: String,
+    pub dex: Vec<u8>,
+    /// The Play services version its library was made for, and the Play Games library's.
+    pub gms_version: i32,
+    pub games_version: String,
+}
+
+impl PlayGames {
+    /// The player's Java part (its `java` folder), for a game with this Play Games project id.
+    /// None when there's no id, or the player has no Java part (then achievements stay on the
+    /// phone).
+    pub fn from_player(player: &std::path::Path, project_id: &str) -> Option<PlayGames> {
+        let project_id = project_id.trim();
+        if project_id.is_empty() {
+            return None;
+        }
+        let java = player.join("java");
+        let dex = std::fs::read(java.join("classes.dex")).ok()?;
+        let gms_version = std::fs::read_to_string(java.join("gms_version.txt")).ok()?.trim().parse().ok()?;
+        let games_version = std::fs::read_to_string(java.join("games_version.txt")).ok()?.trim().to_string();
+        Some(PlayGames { project_id: project_id.to_string(), dex, gms_version, games_version })
+    }
+}
+
+/// Framework theme: @android:style/Theme.Translucent.NoTitleBar (what Play services' own
+/// activities use).
+pub const TRANSLUCENT_THEME: u32 = 0x0103_000f;
+/// The activities Play services and Play Games open (Export puts them in the manifest).
+pub const PLAY_ACTIVITIES: [&str; 2] = ["com.google.android.gms.common.api.GoogleApiActivity", "com.google.android.gms.games.internal.v2.resolution.GamesResolutionActivity"];
+/// The apps Play Games has to see (Android 11's package visibility).
+pub const PLAY_QUERIES: [&str; 2] = ["com.google.android.gms", "com.android.vending"];
 
 impl Game {
     /// An id for app stores and phones (`gex.game.<name>`): letters and digits only.

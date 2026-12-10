@@ -78,7 +78,7 @@ mod tests {
             std::fs::write(dir.join("player").join(f), "x").unwrap();
         }
         std::fs::write(dir.join("player/index.html"), "<head><title>GEX_GAME_NAME</title></head>").unwrap();
-        let game = crate::Game { name: "Dash & Co".into(), pack: b"pack".to_vec(), icon: None, landscape: true };
+        let game = crate::Game { name: "Dash & Co".into(), pack: b"pack".to_vec(), icon: None, landscape: true, play_games: None };
         super::export(&dir.join("page"), &dir.join("player"), &game, false).unwrap();
         assert!(!dir.join("page/sw.js").exists());
         super::export(&dir.join("app"), &dir.join("player"), &game, true).unwrap();

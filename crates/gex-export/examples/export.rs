@@ -1,7 +1,8 @@
 //! Exports a project with a player, like the editor does (used by CI to try the players).
 //! cargo run -p gex-export --example export -- <web|webapp|android|aab|ios> <project folder> <player> <out>
 //! The player: the web player's folder; the Android player's folder (lib/<abi>/libgex_android.so);
-//! the iOS player's GEX.app. Android apps are signed with a new key each time.
+//! the iOS player's GEX.app. Android apps are signed with a new key each time. GEX_PLAY_GAMES_ID
+//! (a Google Play Games project id) puts Play Games in an Android app, as if the project had it.
 
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
@@ -17,11 +18,16 @@ fn main() -> Result<(), String> {
     for n in notes {
         println!("note: {}", n);
     }
+    if let Ok(id) = std::env::var("GEX_PLAY_GAMES_ID") {
+        let mut staged = gex_core::project::Project::open(&stage)?;
+        staged.config.online.google_play_app = id;
+        staged.save()?;
+    }
     let text = std::fs::read_to_string(stage.join(gex_core::project::PROJECT_FILE)).map_err(|e| e.to_string())?;
     let pack = gex_player::pack::pack(&stage, &text)?;
     let _ = std::fs::remove_dir_all(&stage);
     let d = &p.config.display;
-    let game = gex_export::Game { name: p.config.name.clone(), pack, icon: image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../gex-editor/assets/game-icon.png")).ok().map(|i| i.to_rgba8()), landscape: d.width >= d.height };
+    let game = gex_export::Game { name: p.config.name.clone(), pack, icon: image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../gex-editor/assets/game-icon.png")).ok().map(|i| i.to_rgba8()), landscape: d.width >= d.height, play_games: gex_export::PlayGames::from_player(std::path::Path::new(player), &std::env::var("GEX_PLAY_GAMES_ID").unwrap_or_else(|_| p.config.online.google_play_app.clone())) };
     let player = std::path::Path::new(player);
     let out = std::path::Path::new(out);
     match kind.as_str() {
