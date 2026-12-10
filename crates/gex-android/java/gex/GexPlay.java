@@ -1,0 +1,101 @@
+package gex;
+
+import android.app.Activity;
+import android.util.Log;
+
+import com.google.android.gms.games.GamesSignInClient;
+import com.google.android.gms.games.PlayGames;
+import com.google.android.gms.games.PlayGamesSdk;
+
+/**
+ * Google Play Games for a GEX game on Android (called from the player's native code, see
+ * gex-android's play_games.rs). Every call returns at once: "" when it went off, or what's wrong.
+ * Signing in happens by itself as the game starts (Play Games does it), once the game is set up
+ * in the Play Console and the app has its project id.
+ */
+public final class GexPlay {
+    private static Activity activity;
+    private static volatile boolean signedIn;
+    private static volatile String name = "";
+    private static volatile String problem = "";
+
+    private GexPlay() {}
+
+    public static String start(final Activity a) {
+        activity = a;
+        try {
+            PlayGamesSdk.initialize(a.getApplicationContext());
+        } catch (Throwable t) {
+            return fail("starting", t);
+        }
+        a.runOnUiThread(new Runnable() {
+            public void run() {
+                check(false);
+            }
+        });
+        return "";
+    }
+
+    /** Whether the player is signed in (and their name); with `ask`, shows Play Games' sign-in. */
+    private static void check(boolean ask) {
+        try {
+            GamesSignInClient c = PlayGames.getGamesSignInClient(activity);
+            (ask ? c.signIn() : c.isAuthenticated()).addOnCompleteListener(task -> {
+                signedIn = task.isSuccessful() && task.getResult().isAuthenticated();
+                if (signedIn) {
+                    problem = "";
+                    PlayGames.getPlayersClient(activity).getCurrentPlayer().addOnSuccessListener(p -> name = p.getDisplayName());
+                } else {
+                    problem = task.isSuccessful() ? "not signed in to Google Play Games" : String.valueOf(task.getException());
+                    Log.i("gex", "Play Games: " + problem);
+                }
+            });
+        } catch (Throwable t) {
+            fail("signing in", t);
+        }
+    }
+
+    /** Play Games' own sign-in, for a game's "Sign in" button. */
+    public static String signIn() {
+        if (activity == null) {
+            return "Play Games isn't started";
+        }
+        activity.runOnUiThread(() -> check(true));
+        return "";
+    }
+
+    public static String unlock(String id) {
+        if (!signedIn) {
+            return problem.isEmpty() ? "not signed in to Google Play Games" : problem;
+        }
+        try {
+            PlayGames.getAchievementsClient(activity).unlock(id);
+            return "";
+        } catch (Throwable t) {
+            return fail("unlocking " + id, t);
+        }
+    }
+
+    public static String submit(String board, long score) {
+        if (!signedIn) {
+            return problem.isEmpty() ? "not signed in to Google Play Games" : problem;
+        }
+        try {
+            PlayGames.getLeaderboardsClient(activity).submitScore(board, score);
+            return "";
+        } catch (Throwable t) {
+            return fail("posting to " + board, t);
+        }
+    }
+
+    /** The signed-in player's name, or "". */
+    public static String player() {
+        return signedIn ? name : "";
+    }
+
+    private static String fail(String what, Throwable t) {
+        problem = what + ": " + t;
+        Log.w("gex", "Play Games, " + problem);
+        return problem;
+    }
+}

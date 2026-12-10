@@ -223,7 +223,7 @@ impl EditorState {
         let _ = std::fs::remove_dir_all(&stage);
         let r = (|| -> Result<(PathBuf, Vec<String>), String> {
             let version = format!("1.0.{}", gex_export::build_number());
-            let id = gex_export::Game { name: title.clone(), pack: Vec::new(), icon: None, landscape: true }.app_id();
+            let id = gex_export::Game { name: title.clone(), pack: Vec::new(), icon: None, landscape: true, play_games: None }.app_id();
             if platform.is_desktop() {
                 let mut warnings = self.desktop_folder(&stage, dest, platform, player, &file_name)?;
                 let out = match (platform, kind) {
@@ -232,7 +232,7 @@ impl EditorState {
                         let program = std::fs::read(stage.join(format!("{}.exe", file_name))).map_err(|e| e.to_string())?;
                         let info = gex_export::windows::SetupInfo { name: title.clone(), id, version, exe: format!("{}.exe", file_name), options: self.project.config.installer.clone() };
                         let icon = self.export_icon(&mut warnings);
-                        let icon = gex_export::Game { name: String::new(), pack: Vec::new(), icon: Some(icon), landscape: true }.icon_png(128, &[]);
+                        let icon = gex_export::Game { name: String::new(), pack: Vec::new(), icon: Some(icon), landscape: true, play_games: None }.icon_png(128, &[]);
                         gex_export::windows::setup(&program, &stage.join("game"), &info, &icon, &out)?;
                         out
                     }
@@ -273,7 +273,13 @@ impl EditorState {
             let pack = gex_player::pack::pack(&game_dir, &project_text)?;
             let icon = Some(self.export_icon(&mut warnings));
             let d = &self.project.config.display;
-            let game = gex_export::Game { name: title.clone(), pack, icon, landscape: d.width >= d.height };
+            // Google Play Games: the Android player's Java part, when the game is set up for it.
+            let play_id = self.project.config.online.google_play_app.clone();
+            let play_games = if platform == Platform::Android { gex_export::PlayGames::from_player(player, &play_id) } else { None };
+            if platform == Platform::Android && !play_id.trim().is_empty() && play_games.is_none() {
+                warnings.push("this GEX's Android player has no Google Play Games part: achievements and scores stay on the phone".into());
+            }
+            let game = gex_export::Game { name: title.clone(), pack, icon, landscape: d.width >= d.height, play_games };
             let out = match (platform, kind) {
                 (Platform::Web, _) => {
                     let app = kind == Kind::Installer;

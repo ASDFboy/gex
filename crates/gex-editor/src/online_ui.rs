@@ -69,7 +69,7 @@ pub fn page(ui: &mut egui::Ui, st: &mut EditorState) {
             ui.label(RichText::new("Game Center").strong()).tip("Apple's achievements and leaderboards, on iPhone, iPad and Mac. The player signs in as the game starts (iOS asks once). Make them in App Store Connect, turn on Game Center for the app, and sign the app with a paid Apple Developer account.");
             ui.checkbox(&mut o.game_center, "Use Game Center (iOS and macOS exports)");
             ui.end_row();
-            ui.label(RichText::new("Google Play Games").strong()).tip("Google's achievements and leaderboards, on Android. Make them in the Play Console (Grow → Play Games Services). Not sent yet: GEX's Android player doesn't carry Google's Play Games library yet, so for now they're kept on the phone; the ids you put here are ready for when it does.");
+            ui.label(RichText::new("Google Play Games").strong()).tip("Google's achievements and leaderboards, on Android. Make them in the Play Console (Grow → Play Games Services) and put the game's project id here: Export puts Play Games in the Android app, the player is signed in as the game starts, and ACHIEVE and POST_SCORE go to the ids below.");
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut o.google_play_app).hint_text("project id from the Play Console, like 123456789012").desired_width(260.0));
             });

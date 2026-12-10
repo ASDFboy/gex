@@ -115,8 +115,13 @@ jobs:
               cp "$SYS/$2-linux-android/libc++_shared.so" player/lib/$1/
             fi
           done
+          # Google Play Games: GexPlay and Google's library, as one classes.dex (see build.py).
+          PLATFORM=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)
+          curl -fsSL -o r8.jar https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.13.25/r8-8.13.25.jar
+          python3 crates/gex-android/java/build.py "$PLATFORM/android.jar" r8.jar player/java > java-build.txt 2>&1 || { cat java-build.txt; exit 1; }
+          tail -3 java-build.txt
           ls -lR player
-          (cd player && zip -9 -r ../gex-android.zip lib)
+          (cd player && zip -9 -r ../gex-android.zip lib java)
           ls -l gex-android.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -128,11 +133,14 @@ jobs:
           # The app under test keeps its symbols, so a hang or crash report names the code.
           cp -r player player-symbols
           cp target/x86_64-linux-android/release/libgex_android.so player-symbols/lib/x86_64/
-          cargo run --release -p gex-export --example export -- android .github/ci/check-game player-symbols check.apk
+          # (With Google Play Games, under a made-up project id: it has to start and fail quietly.)
+          GEX_PLAY_GAMES_ID=123456789012 cargo run --release -p gex-export --example export -- android .github/ci/check-game player-symbols check.apk
+          GEX_PLAY_GAMES_ID=123456789012 cargo run --release -p gex-export --example export -- aab .github/ci/check-game player check-play.aab
           cargo run --release -p gex-export --example export -- aab .github/ci/check-game player check.aab
           # Google's own tool reads the bundle back and makes the APKs a phone gets from Play.
           curl -fsSL -o bundletool.jar https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar
           java -jar bundletool.jar validate --bundle check.aab
+          java -jar bundletool.jar validate --bundle check-play.aab
           keytool -genkeypair -keystore play.jks -storepass android -alias play -keypass android -dname CN=play -keyalg RSA -keysize 2048 -validity 1000
           java -jar bundletool.jar build-apks --bundle check.aab --output check.apks --mode universal --ks play.jks --ks-pass pass:android --ks-key-alias play --key-pass pass:android
           unzip -o -q check.apks universal.apk
@@ -186,7 +194,7 @@ jobs:
             sleep 0.4
             adb exec-out screencap -p > android-early-2.png
             adb logcat -d > android-log.txt
-            grep -E " gex *:|panicked|RustPanic|ANR in" android-log.txt | tail -60 || true
+            grep -E " gex *:|panicked|RustPanic|ANR in|FATAL EXCEPTION|AndroidRuntime" android-log.txt | tail -60 || true
             adb root > /dev/null 2>&1 || true
             sleep 3
             adb shell 'cat /data/anr/* 2>/dev/null' > android-anr.txt || true
@@ -197,6 +205,7 @@ jobs:
             ! cmp -s android-back.png android-back-2.png || { echo "after coming back, the video isn't moving"; exit 1; }
             ! cmp -s android-early.png android-early-2.png || { echo "after leaving as it started, the video isn't moving"; exit 1; }
             ! grep -q "ANR in gex" android-log.txt || { echo "the app stopped responding"; exit 1; }
+            ! grep -q "FATAL EXCEPTION" android-log.txt || { grep -A30 "FATAL EXCEPTION" android-log.txt; echo "Java crashed"; exit 1; }
             adb uninstall gex.game.gexcheck
             adb install -r universal.apk
             sleep 8

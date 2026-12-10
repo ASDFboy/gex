@@ -30,6 +30,24 @@ pub fn export(dest: &Path, libs: &[(String, std::path::PathBuf)], game: &crate::
         // Full screen, no title bar or status bar (android:style/Theme.NoTitleBar.Fullscreen).
         activity.set_attr(attr::THEME, apk::res::ResourceRef::Id(apk::res::ResourceId(0x0103_0007)));
     }
+    // Google Play Games: the player's Java part, and what Play Games needs in the manifest.
+    if let Some(pg) = &game.play_games {
+        app.dex(pg.dex.clone());
+        let theme = apk::res::ResourceRef::Id(apk::res::ResourceId(crate::TRANSLUCENT_THEME));
+        let application = app.manifest_mut().application_mut();
+        application.set_attr(attr::HAS_CODE, true);
+        application.push_child(apk::manifest::meta_data("com.google.android.gms.games.APP_ID", pg.project_id.as_str()));
+        application.push_child(apk::manifest::meta_data("com.google.android.gms.version", pg.gms_version));
+        application.push_child(apk::manifest::meta_data("com.google.android.gms.games.version", pg.games_version.as_str()));
+        for name in crate::PLAY_ACTIVITIES {
+            application.push_child(apk::xml::Element::new("activity").with_attr(attr::NAME, name).with_attr(attr::EXPORTED, false).with_attr(attr::THEME, theme.clone()));
+        }
+        let mut queries = apk::xml::Element::new("queries");
+        for p in crate::PLAY_QUERIES {
+            queries.push_child(apk::xml::Element::new("package").with_attr(attr::NAME, p));
+        }
+        app.manifest_mut().root_mut().push_child(queries);
+    }
     for (d, px) in [(Density::MDPI, 48), (Density::HDPI, 72), (Density::XHDPI, 96), (Density::XXHDPI, 144), (Density::XXXHDPI, 192)] {
         app.icon(d, game.icon_png(px, &[])).map_err(text)?;
     }
@@ -151,7 +169,7 @@ mod tests {
         // A no-op library with the activity's entry point (see tests/README.md).
         let so = dir.join("libgex_android.so");
         std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/libstub-aarch64.so"), &so).unwrap();
-        let game = crate::Game { name: "Test Game".into(), pack: gex_player::pack::FILE.as_bytes().to_vec(), icon: Some(image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]))), landscape: true };
+        let game = crate::Game { name: "Test Game".into(), pack: gex_player::pack::FILE.as_bytes().to_vec(), icon: Some(image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]))), landscape: true, play_games: None };
         let apk = dir.join("t.apk");
         super::export(&apk, &[("arm64-v8a".into(), so)], &game, &pem).unwrap();
         let v = apk::sign::verify(&apk).unwrap();

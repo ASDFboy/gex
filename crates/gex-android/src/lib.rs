@@ -3,6 +3,9 @@
 //! into the app's own storage, where the game's files and its saves live.
 
 #[cfg(target_os = "android")]
+mod play_games;
+
+#[cfg(target_os = "android")]
 mod app {
     use std::io::Read;
     use winit::platform::android::activity::AndroidApp;
@@ -81,6 +84,7 @@ mod app {
     #[no_mangle]
     fn android_main(app: AndroidApp) {
         android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("gex"));
+        gex_script::online::set_device(crate::play_games::start);
         if let Err(e) = start(app) {
             log::error!("the game couldn't start: {}", e);
         }
