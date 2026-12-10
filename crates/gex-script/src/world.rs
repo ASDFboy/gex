@@ -520,6 +520,24 @@ impl Game {
         Ok(g)
     }
 
+    /// The game's GLOBAL variables now (not functions), by name, each as it would be written
+    /// (shortened past `max` characters), for the editor's Data page while playing.
+    pub fn globals(&self, max: usize) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = self
+            .it
+            .shared
+            .iter()
+            .filter(|(_, s)| !matches!(&*s.borrow(), jlb::Value::Func(_) | jlb::Value::Builtin(_) | jlb::Value::Task(_)))
+            .map(|(k, s)| {
+                let v = jlb::value::repr(&s.borrow());
+                let v = if v.chars().count() > max { format!("{}…", v.chars().take(max.saturating_sub(1)).collect::<String>()) } else { v };
+                (k.to_string(), v)
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
     pub fn tree(&self) -> std::cell::Ref<'_, BlueprintTree> {
         std::cell::Ref::map(self.st.borrow(), |s| &s.tree)
     }

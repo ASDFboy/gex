@@ -138,8 +138,9 @@ pub(crate) fn add_event_menu(ui: &mut egui::Ui, st: &EditorState) -> Option<Stri
             let mem = egui::Id::new(("other key", prefix));
             let mut key: String = ui.data_mut(|d| d.get_temp(mem).unwrap_or_default());
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut key).hint_text("other key or action").desired_width(120.0));
-                if ui.add_enabled(jlb::value::is_ident(&key), egui::Button::new("Add")).tip("A key (f, tab, pad_a...) or an input action from Project settings").clicked() {
+                let r = ui.add(egui::TextEdit::singleline(&mut key).hint_text("other key or action").desired_width(120.0));
+                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if (ui.add_enabled(jlb::value::is_ident(&key), egui::Button::new("Add")).tip("A key (f, tab, pad_a...) or an input action from Project settings").clicked() || enter) && jlb::value::is_ident(&key) {
                     *pick.borrow_mut() = Some(format!("{}{}()", prefix, key.to_lowercase()));
                     key.clear();
                 }
@@ -191,8 +192,9 @@ pub(crate) fn add_event_menu(ui: &mut egui::Ui, st: &EditorState) -> Option<Stri
         let mem = egui::Id::new("custom event");
         let mut custom: String = ui.data_mut(|d| d.get_temp(mem).unwrap_or_default());
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut custom).hint_text("new name").desired_width(120.0));
-            if ui.add_enabled(jlb::value::is_ident(&custom), egui::Button::new("Add")).clicked() {
+            let r = ui.add(egui::TextEdit::singleline(&mut custom).hint_text("new name").desired_width(120.0));
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (ui.add_enabled(jlb::value::is_ident(&custom), egui::Button::new("Add")).clicked() || enter) && jlb::value::is_ident(&custom) {
                 *pick.borrow_mut() = Some(format!("on_{}()", custom));
                 custom.clear();
             }

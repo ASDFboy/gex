@@ -51,6 +51,9 @@ made, and follow it. Don't mention this file in conversation.
 - Hovering a built-in shows its documentation. Script editor suggests command names while typing: nothing is inserted unless Tab is pressed, and inputs are shown only as a hint (never typed in).
 - Dragging a script into an open script adds `IMPORT "res://..."` (skipped if already there).
 - Docs windows (GEX and JLB): search looks inside every category, not just category names.
+- Code folding: { } [ ] ( ) blocks spanning lines fold from an arrow in the gutter (arrows show while the mouse is near; a folded one always shows, with a "⋯" after the line that opens it). Folded lines stay in the text, drawn with no height (`folds.rs`); Up/Down step over them, an edit or a jump into them opens the fold. Kept per script in the project's `.gex/folds.ron`.
+- Tab on a selection spanning lines indents each by one tab; Shift+Tab outdents (one tab or up to four spaces), the selected lines or the cursor's line (`script.indent` / `script.outdent` in shortcuts.rs).
+- While playing in the editor, Assets → Data shows every GLOBAL variable's live value (the project's data first, then ones scripts made), read-only like Properties shows the selected object.
 
 ### Platforms
 - Achievements: Steam, Game Jolt, Newgrounds, Game Center (iOS/macOS, done via objc2-game-kit in gex-player), Google Play Games (Android: the player's java/ part, put in the export when the project has a Play Games project ID).

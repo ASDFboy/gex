@@ -477,6 +477,61 @@ fn indent_after_enter(c: &[char], at: usize) -> Option<(String, usize)> {
     Some((out.into_iter().collect(), cursor))
 }
 
+/// Indents (one tab) or outdents (one tab, or up to four spaces) the lines from `anchor`'s to
+/// `head`'s (a selection ending at a line's very start leaves that line out; empty lines aren't
+/// indented). Gives back the text and the selection's new ends.
+fn shift_lines(text: &str, anchor: usize, head: usize, outdent: bool) -> (String, usize, usize) {
+    let c: Vec<char> = text.chars().collect();
+    let (lo, hi) = (anchor.min(head).min(c.len()), anchor.max(head).min(c.len()));
+    let first = c[..lo].iter().rposition(|x| *x == '\n').map(|p| p + 1).unwrap_or(0);
+    let mut starts = vec![first];
+    for (i, x) in c.iter().enumerate().take(hi).skip(first) {
+        if *x == '\n' && i + 1 < hi {
+            starts.push(i + 1);
+        }
+    }
+    // (start of line, characters added there: 1, or taken away: the count, negative)
+    let mut changes: Vec<(usize, i64)> = Vec::new();
+    for &st in &starts {
+        if outdent {
+            let n = match c.get(st) {
+                Some('\t') => 1,
+                Some(' ') => c[st..].iter().take(4).take_while(|x| **x == ' ').count(),
+                _ => 0,
+            };
+            if n > 0 {
+                changes.push((st, -(n as i64)));
+            }
+        } else if c.get(st).is_some_and(|x| *x != '\n') {
+            changes.push((st, 1));
+        }
+    }
+    let mut out = String::with_capacity(text.len() + starts.len());
+    let mut i = 0;
+    for &(st, d) in &changes {
+        out.extend(&c[i..st]);
+        if d > 0 {
+            out.push('\t');
+            i = st;
+        } else {
+            i = st + (-d) as usize;
+        }
+    }
+    out.extend(&c[i..]);
+    let moved = |p: usize| -> usize {
+        let mut q = p as i64;
+        for &(st, d) in &changes {
+            if d > 0 && st < p {
+                q += d;
+            } else if d < 0 && st < p {
+                q -= (-d).min((p - st) as i64);
+            }
+        }
+        q.max(0) as usize
+    };
+    (out, moved(anchor), moved(head))
+}
+
 /// Colored indent marks: each step of indenting (4 spaces or a tab) gets a thin line and a faint
 /// band in its own color. Blank lines inside a block keep its marks.
 fn indent_marks(ui: &egui::Ui, galley: &egui::Galley, origin: egui::Vec2, font: &FontId, out: &mut Vec<egui::Shape>) {
@@ -515,7 +570,8 @@ fn indent_marks(ui: &egui::Ui, galley: &egui::Galley, origin: egui::Vec2, font: 
     for (row, level) in rows.iter().zip(levels) {
         let y = row.pos.y + origin.y;
         let h = row.row.size.y;
-        if y > clip.bottom() || y + h < clip.top() {
+        // (Folded lines have no height.)
+        if h < 1.0 || y > clip.bottom() || y + h < clip.top() {
             continue;
         }
         for n in 0..level.unwrap_or(0) {
@@ -550,6 +606,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     });
     let bps: Vec<usize> = st.breakpoints.get(res).map(|b| b.iter().copied().collect()).unwrap_or_default();
     let conditional: Vec<usize> = st.bp_conditions.keys().filter(|(r, _)| r == res).map(|(_, l)| *l).collect();
+    let dir = st.project.dir.clone();
     let collab = st.collab.as_mut();
     let Some(s) = st.scripts.get_mut(res) else {
         ui.label("This script isn't open.");
@@ -753,6 +810,22 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 }
             }
         }
+        // Tab over lines (a selection that spans more than one) indents them all one step;
+        // Shift+Tab takes one step off each (or off this line, with nothing selected).
+        if !vim_on || s.vim.mode == Mode::Insert {
+            let range = state.as_ref().and_then(|st| st.cursor.char_range());
+            if let Some(r) = range {
+                let (anchor, head) = (r.secondary.index.0, r.primary.index.0);
+                let many = s.text.chars().skip(anchor.min(head)).take(anchor.abs_diff(head)).any(|c| c == '\n');
+                let indent = many && ui.input_mut(|i| crate::shortcuts::consume(i, "script.indent"));
+                let outdent = !indent && ui.input_mut(|i| crate::shortcuts::consume(i, "script.outdent"));
+                if indent || outdent {
+                    let (text, a, h) = shift_lines(&s.text, anchor, head, outdent);
+                    s.text = text;
+                    select = Some((a, h));
+                }
+            }
+        }
     }
 
     let look = crate::code_schemes::look();
@@ -777,9 +850,39 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     if paused_here.is_some() {
         ui.data_mut(|d| d.insert_temp(id.with("shown pause"), paused_here.unwrap()));
     }
+    // Folds: a line about to be shown (a jump, a find, a stop) comes out of any fold first.
+    let now_t = ui.input(|i| i.time);
+    let fm = st.folds.for_project(&dir);
+    let fold = fm.script(res, &s.text, now_t);
+    let mut fold_changed = false;
+    if let Some(l) = goto {
+        fold_changed |= fold.reveal(l.saturating_sub(1));
+    }
+    if let Some((a, _)) = select {
+        fold_changed |= fold.reveal(s.text.chars().take(a).filter(|c| *c == '\n').count());
+    }
+    let fold_view = fold.clone();
+    if fold_changed {
+        fm.changed(res, now_t);
+    }
+    let hidden = fold_view.hidden();
+    // Where each line is drawn (in rows from the top), None when folded away.
+    let mut rows_of: Vec<Option<usize>> = Vec::with_capacity(lines);
+    let mut shown_lines: Vec<usize> = Vec::with_capacity(lines);
+    for l in 0..lines {
+        if hidden.iter().any(|h| l >= h.0 && l <= h.1) {
+            rows_of.push(None);
+        } else {
+            rows_of.push(Some(shown_lines.len()));
+            shown_lines.push(l);
+        }
+    }
+    let row_of = |n: usize| rows_of.get(n.saturating_sub(1)).copied().flatten().unwrap_or(n.saturating_sub(1));
+    let mut fold_toggle: Option<usize> = None;
+    let mut fold_reveal: Option<usize> = None;
     let mut scroll = egui::ScrollArea::both().auto_shrink([false, false]).id_salt(("scroll", res));
     if let Some(l) = goto {
-        scroll = scroll.vertical_scroll_offset(((l as f32 - 6.0).max(0.0)) * row_h);
+        scroll = scroll.vertical_scroll_offset(((row_of(l) as f32 - 5.0).max(0.0)) * row_h);
     }
     let mut toggle_bp: Option<usize> = None;
     let mut edit_condition: Option<usize> = None;
@@ -797,8 +900,11 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         ui.visuals_mut().selection.bg_fill = k.selection.c();
         ui.horizontal_top(|ui| {
             // Gutter: line numbers; click one for a breakpoint.
-            let gutter_w = ui.fonts_mut(|f| f.glyph_width(&font, '0')) * 6.0;
-            let (g_rect, g_resp) = ui.allocate_exact_size(egui::vec2(gutter_w, row_h * lines.max(30) as f32), egui::Sense::click());
+            // (and, at its right, the arrows that fold blocks).
+            let arrow_w = row_h;
+            let gutter_w = ui.fonts_mut(|f| f.glyph_width(&font, '0')) * 6.0 + arrow_w;
+            let (g_rect, g_resp) = ui.allocate_exact_size(egui::vec2(gutter_w, row_h * shown_lines.len().max(30) as f32), egui::Sense::click());
+            let arrows_x = g_rect.right() - arrow_w;
             let painter = ui.painter_at(g_rect);
             if k.gutter.c().a() > 0 {
                 painter.rect_filled(g_rect, 0.0, k.gutter.c());
@@ -807,9 +913,30 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             // on it (there's nothing there).
             let at_end = ui.memory(|m| m.has_focus(id)) && egui::TextEdit::load_state(ui.ctx(), id).and_then(|t| t.cursor.char_range()).is_some_and(|r| r.primary.index.0 >= s.text.chars().count());
             let numbered = if s.text.ends_with('\n') && !at_end { lines.saturating_sub(1).max(1) } else { lines };
+            // The fold arrows show while the mouse is near; a folded block's always shows.
+            let near = ui.rect_contains_pointer(g_rect.expand2(egui::vec2(row_h * 2.0, 0.0)));
+            let pointer = ui.ctx().pointer_hover_pos();
             for n in 1..=numbered {
-                let y = g_rect.top() + (n - 1) as f32 * row_h;
-                let r = egui::Rect::from_min_size(egui::pos2(g_rect.left(), y), egui::vec2(gutter_w, row_h));
+                let Some(row) = rows_of.get(n - 1).copied().flatten() else { continue };
+                let y = g_rect.top() + row as f32 * row_h;
+                let r = egui::Rect::from_min_size(egui::pos2(g_rect.left(), y), egui::vec2(gutter_w - arrow_w, row_h));
+                let folded = fold_view.folded.contains(&(n - 1));
+                if (near || folded) && fold_view.region_at(n - 1).is_some() {
+                    let a = egui::Rect::from_min_size(egui::pos2(arrows_x, y), egui::vec2(arrow_w, row_h));
+                    let over = pointer.is_some_and(|p| a.contains(p));
+                    let col = if over { k.line_numbers.c().gamma_multiply(1.6) } else { k.line_numbers.c() };
+                    if over {
+                        painter.rect_filled(a.shrink(1.0), 3.0, theme::alpha(col, 40));
+                    }
+                    let c = a.center();
+                    let h = row_h * 0.22;
+                    let pts = if folded {
+                        vec![egui::pos2(c.x - h * 0.6, c.y - h), egui::pos2(c.x + h * 0.8, c.y), egui::pos2(c.x - h * 0.6, c.y + h)]
+                    } else {
+                        vec![egui::pos2(c.x - h, c.y - h * 0.6), egui::pos2(c.x + h, c.y - h * 0.6), egui::pos2(c.x, c.y + h * 0.8)]
+                    };
+                    painter.add(egui::Shape::convex_polygon(pts, col, egui::Stroke::NONE));
+                }
                 if paused_here == Some(n) {
                     painter.rect_filled(r, 0.0, theme::warn().gamma_multiply(0.35));
                 }
@@ -823,19 +950,36 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 let c = if bad_lines.contains(&n) { theme::bad() } else { k.line_numbers.c() };
                 painter.text(egui::pos2(r.right() - 6.0, r.center().y), egui::Align2::RIGHT_CENTER, n.to_string(), font.clone(), c);
             }
+            // The line (1 on) drawn at a point of the gutter.
+            let line_at = |p: egui::Pos2| shown_lines.get(((p.y - g_rect.top()) / row_h).floor().max(0.0) as usize).map(|l| l + 1).unwrap_or(usize::MAX);
             if let Some(p) = g_resp.interact_pointer_pos().filter(|_| g_resp.clicked()) {
-                toggle_bp = Some(((p.y - g_rect.top()) / row_h).floor() as usize + 1);
+                let l = line_at(p);
+                if p.x >= arrows_x {
+                    if l != usize::MAX && fold_view.region_at(l - 1).is_some() {
+                        fold_toggle = Some(l - 1);
+                    }
+                } else {
+                    toggle_bp = Some(l);
+                }
             }
             if let Some(p) = g_resp.interact_pointer_pos().filter(|_| g_resp.secondary_clicked()) {
-                let l = ((p.y - g_rect.top()) / row_h).floor() as usize + 1;
+                let l = line_at(p);
                 if l >= 1 && l <= lines {
                     edit_condition = Some(l);
                 }
             }
-            let g_resp = g_resp.tip("click a line number for a breakpoint (the game stops there); right-click for one that stops only when something is true");
+            let g_resp = g_resp.tip("click a line number for a breakpoint (the game stops there); right-click for one that stops only when something is true. The arrows fold a block away (GEX remembers which)");
             let _ = g_resp;
             let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
-                let job = highlight(text.as_str(), font.clone());
+                let mut job = highlight(text.as_str(), font.clone());
+                // (Typing this frame may have moved lines: the folds follow it.)
+                if fold_view.is_for(text.as_str()) {
+                    crate::folds::hide(&mut job, text.as_str(), &hidden);
+                } else {
+                    let mut f = fold_view.clone();
+                    f.follow(text.as_str());
+                    crate::folds::hide(&mut job, text.as_str(), &f.hidden());
+                }
                 ui.fonts_mut(|f| f.layout_job(job))
             };
             let under = ui.painter().add(egui::Shape::Noop);
@@ -869,7 +1013,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                     let space = ui.fonts_mut(|f| f.glyph_width(&font, ' ')) * 4.0;
                     for row in out.galley.rows.iter() {
                         let y = row.pos.y + origin.y;
-                        if y > clip.bottom() || y + row.row.size.y < clip.top() {
+                        if row.row.size.y < 1.0 || y > clip.bottom() || y + row.row.size.y < clip.top() {
                             continue;
                         }
                         let mut x = 0.0;
@@ -955,7 +1099,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 }
             }
             if let Some(l) = paused_here {
-                let r = egui::Rect::from_min_size(egui::pos2(out.response.rect.left(), out.response.rect.top() + (l - 1) as f32 * row_h), egui::vec2(out.response.rect.width(), row_h));
+                let r = egui::Rect::from_min_size(egui::pos2(out.response.rect.left(), out.response.rect.top() + row_of(l) as f32 * row_h), egui::vec2(out.response.rect.width(), row_h));
                 ui.painter().rect_filled(r, 0.0, theme::warn().gamma_multiply(0.12));
             }
             let target = set_cursor.map(|c| (c, c)).or(select).or(goto.map(|l| {
@@ -969,6 +1113,53 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(a), egui::text::CCursor::new(b))));
                 state.store(ui.ctx(), id);
                 out.response.request_focus();
+            }
+            // A folded block's first line ends in a "⋯" (click it to open the block).
+            for &(a, b) in fold_view.regions() {
+                if !fold_view.folded.contains(&a) || rows_of.get(a).copied().flatten().is_none() {
+                    continue;
+                }
+                let Some(row) = out.galley.rows.get(a) else { continue };
+                let rr = row.rect().translate(out.galley_pos.to_vec2());
+                let w = row_h * 1.6;
+                let badge = egui::Rect::from_min_size(egui::pos2(rr.right() + row_h * 0.4, rr.top() + row_h * 0.15), egui::vec2(w, row_h * 0.7));
+                let r = ui.interact(badge, id.with(("fold", a)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                let col = k.line_numbers.c();
+                ui.painter().rect(badge, row_h * 0.2, theme::alpha(col, if r.hovered() { 70 } else { 35 }), egui::Stroke::new(1.0, theme::alpha(col, 120)), egui::StrokeKind::Inside);
+                ui.painter().text(badge.center(), egui::Align2::CENTER_CENTER, "⋯", FontId::proportional(row_h * 0.7), col);
+                let r = r.tip(format!("{} lines folded: click to show them", b - a - 1));
+                if r.clicked() {
+                    fold_toggle = Some(a);
+                }
+            }
+            // The cursor never rests in folded lines: Up/Down step over them, anything else
+            // (a find, a jump) opens the fold.
+            if let (Some(r), None) = (out.cursor_range, target) {
+                let at = r.primary.index.0;
+                let chars: Vec<char> = s.text.chars().collect();
+                let line = chars[..at.min(chars.len())].iter().filter(|c| **c == '\n').count();
+                if let Some(h) = hidden.iter().find(|h| line >= h.0 && line <= h.1).filter(|_| !typed) {
+                    let starts: Vec<usize> = std::iter::once(0).chain(chars.iter().enumerate().filter(|c| *c.1 == '\n').map(|c| c.0 + 1)).collect();
+                    // Kept from where it came from.
+                    let from_line = starts.iter().rposition(|s| *s <= cursor.min(chars.len())).unwrap_or(0);
+                    let col = cursor.min(chars.len()) - starts[from_line];
+                    let place = |l: usize| {
+                        let len = starts.get(l + 1).map(|e| e - 1).unwrap_or(chars.len()) - starts[l];
+                        starts[l] + col.min(len)
+                    };
+                    let to = if at >= cursor { place((h.1 + 1).min(starts.len() - 1)) } else { place(h.0 - 1) };
+                    let mut state = out.state.clone();
+                    let mut range = r;
+                    range.primary = egui::text::CCursor::new(to);
+                    if !ui.input(|i| i.modifiers.shift) {
+                        range.secondary = range.primary;
+                    }
+                    state.cursor.set_char_range(Some(range));
+                    state.store(ui.ctx(), id);
+                    ui.ctx().request_repaint();
+                } else if hidden.iter().any(|h| line >= h.0 && line <= h.1) {
+                    fold_reveal = Some(line);
+                }
             }
             if let Some(r) = out.cursor_range {
                 let p = out.galley.pos_from_cursor(r.primary);
@@ -1059,6 +1250,22 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         None => d.remove::<(Vec<(String, &'static str)>, usize)>(completion_id),
     });
 
+    if fold_toggle.is_some() || fold_reveal.is_some() {
+        let text = st.scripts.get(res).map(|s| s.text.clone()).unwrap_or_default();
+        let fm = st.folds.for_project(&dir);
+        let f = fm.script(res, &text, now_t);
+        if let Some(l) = fold_toggle {
+            if !f.folded.remove(&l) {
+                f.folded.insert(l);
+            }
+        }
+        if let Some(l) = fold_reveal {
+            f.reveal(l);
+        }
+        fm.changed(res, now_t);
+        ui.ctx().request_repaint();
+    }
+    st.folds.tick(now_t);
     if let Some(l) = toggle_bp {
         if l >= 1 && l <= lines {
             st.toggle_breakpoint(res, l);
@@ -1147,6 +1354,19 @@ fn condition_window(ctx: &egui::Context, st: &mut EditorState) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tab_and_shift_tab_shift_selected_lines() {
+        let t = "a\n\tb\n\n    c\nd";
+        // From inside "a" to the start of "d": a, b, the empty line and c.
+        let (s, a, h) = super::shift_lines(t, 1, 12, false);
+        assert_eq!(s, "\ta\n\t\tb\n\n\t    c\nd");
+        assert_eq!((a, h), (2, 15));
+        let (s2, _, _) = super::shift_lines(&s, a, h, true);
+        assert_eq!(s2, t);
+        // Shift+Tab with nothing selected: this line only; four spaces count as one step.
+        assert_eq!(super::shift_lines(t, 10, 10, true).0, "a\n\tb\n\nc\nd");
+    }
+
     #[test]
     fn outside_names_set_in_functions_are_pointed_out() {
         let text = "hits = 0\nover = FALSE\nDEF on_hit(n) {\n    hits += 1\n    LOCAL over = TRUE\n    over = FALSE\n    n = 2\n}\nDEF on_enter() { over = TRUE }\nDEF fine() {\n    GLOBAL hits = 0\n    PRINT(\"hits = 3\")\n    IF hits == 0 { RETURN 1 }\n}\n";
