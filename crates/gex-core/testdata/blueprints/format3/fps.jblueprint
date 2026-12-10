@@ -1,0 +1,231 @@
+(
+  format: 3,
+  root: (
+    name: "Arena",
+    kind: Some(Object3D),
+    scripts: [
+      "res://scripts/back_to_menu.jlb",
+    ],
+    children: [
+      (
+        name: "Sky",
+        kind: Some(Environment),
+        props: {
+          "fog_end": Num(70.0),
+          "fog_start": Num(20.0),
+        },
+      ),
+      (
+        name: "Sun",
+        kind: Some(Light3D),
+        transform: Some((
+          position: (0.0, 0.0, 0.0),
+          rotation: (-55.0, 40.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+        )),
+      ),
+      (
+        name: "Floor",
+        kind: Some(Mesh3D),
+        transform: Some((
+          position: (0.0, 0.0, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (40.0, 1.0, 40.0),
+        )),
+        props: {
+          "collision": Bool(true),
+          "color": Color((0.3, 0.36, 0.4, 1.0)),
+          "mesh": Text("plane"),
+        },
+      ),
+      (
+        name: "WallN",
+        kind: Some(Mesh3D),
+        transform: Some((
+          position: (0.0, 1.5, -20.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (40.0, 3.0, 1.0),
+        )),
+        props: {
+          "collision": Bool(true),
+          "color": Color((0.45, 0.5, 0.55, 1.0)),
+        },
+      ),
+      (
+        name: "WallS",
+        kind: Some(Mesh3D),
+        transform: Some((
+          position: (0.0, 1.5, 20.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (40.0, 3.0, 1.0),
+        )),
+        props: {
+          "collision": Bool(true),
+          "color": Color((0.45, 0.5, 0.55, 1.0)),
+        },
+      ),
+      (
+        name: "WallE",
+        kind: Some(Mesh3D),
+        transform: Some((
+          position: (20.0, 1.5, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 3.0, 40.0),
+        )),
+        props: {
+          "collision": Bool(true),
+          "color": Color((0.45, 0.5, 0.55, 1.0)),
+        },
+      ),
+      (
+        name: "WallW",
+        kind: Some(Mesh3D),
+        transform: Some((
+          position: (-20.0, 1.5, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 3.0, 40.0),
+        )),
+        props: {
+          "collision": Bool(true),
+          "color": Color((0.45, 0.5, 0.55, 1.0)),
+        },
+      ),
+      (
+        name: "Ramp",
+        kind: Some(Mesh3D),
+        transform: Some((
+          position: (6.0, 0.9, -6.0),
+          rotation: (20.0, 0.0, 0.0),
+          scale: (3.0, 0.4, 7.0),
+        )),
+        props: {
+          "collision": Bool(true),
+          "color": Color((0.4, 0.75, 0.96, 1.0)),
+        },
+      ),
+      (
+        name: "Platform",
+        kind: Some(Mesh3D),
+        transform: Some((
+          position: (6.0, 1.1, -12.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (5.0, 2.2, 5.0),
+        )),
+        props: {
+          "collision": Bool(true),
+          "color": Color((0.4, 0.75, 0.96, 1.0)),
+        },
+      ),
+      (
+        name: "Step1",
+        kind: Some(Mesh3D),
+        transform: Some((
+          position: (-6.0, 0.25, -4.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (3.0, 0.5, 2.0),
+        )),
+        props: {
+          "collision": Bool(true),
+          "color": Color((0.9, 0.75, 0.2, 1.0)),
+        },
+      ),
+      (
+        name: "Step2",
+        kind: Some(Mesh3D),
+        transform: Some((
+          position: (-6.0, 0.75, -6.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (3.0, 1.5, 2.0),
+        )),
+        props: {
+          "collision": Bool(true),
+          "color": Color((0.9, 0.75, 0.2, 1.0)),
+        },
+      ),
+      (
+        name: "Crate1",
+        instance: Some("res://blueprints/crate3d.jblueprint"),
+        placed: (
+          position: Some((-2.0, 0.5, -3.0)),
+        ),
+      ),
+      (
+        name: "Crate2",
+        instance: Some("res://blueprints/crate3d.jblueprint"),
+        placed: (
+          position: Some((-1.0, 0.5, -3.5)),
+        ),
+      ),
+      (
+        name: "Crate3",
+        instance: Some("res://blueprints/crate3d.jblueprint"),
+        placed: (
+          position: Some((-1.5, 1.5, -3.2)),
+        ),
+      ),
+      (
+        name: "Player",
+        kind: Some(Body3D),
+        transform: Some((
+          position: (0.0, 1.0, 6.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+        )),
+        props: {
+          "body": Text("kinematic"),
+          "depth": Num(0.6),
+          "height": Num(1.8),
+          "radius": Num(0.3),
+          "shape": Text("capsule"),
+          "width": Num(0.6),
+        },
+        scripts: [
+          "res://scripts/fps.jlb",
+        ],
+        children: [
+          (
+            name: "Head",
+            kind: Some(Camera3D),
+            transform: Some((
+              position: (0.0, 0.7, 0.0),
+              rotation: (0.0, 0.0, 0.0),
+              scale: (1.0, 1.0, 1.0),
+            )),
+            props: {
+              "fov": Num(80.0),
+            },
+          ),
+        ],
+      ),
+      (
+        name: "Crosshair",
+        kind: Some(Label),
+        transform: Some((
+          position: (640.0, 358.0, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+        )),
+        props: {
+          "align": Text("center"),
+          "anchor": Text("center"),
+          "size": Num(24.0),
+          "text": Text("+"),
+          "width": Num(40.0),
+        },
+      ),
+      (
+        name: "Help",
+        kind: Some(Label),
+        transform: Some((
+          position: (20.0, 16.0, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+        )),
+        props: {
+          "size": Num(16.0),
+          "text": Text("WASD move - mouse look - Space jump - click: shove a crate - Esc: menu"),
+        },
+      ),
+    ],
+  ),
+)

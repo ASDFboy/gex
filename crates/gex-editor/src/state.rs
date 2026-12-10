@@ -16,6 +16,7 @@ use gex_script::{LogKind, LogLine};
 mod files;
 mod scripts;
 mod export;
+mod overrides;
 
 pub struct Script {
     pub res: String,
@@ -144,6 +145,11 @@ pub struct EditorState {
     /// A change being made by a drag (one undo step for all of it), and the redo steps from
     /// before it (put back if the drag changed nothing).
     open_change: Option<(String, Vec<BlueprintTree>)>,
+    /// A change was made since the last undo step: what changed on instances is marked as set
+    /// on them (see overrides.rs).
+    mark_pending: bool,
+    /// The instanced blueprints as their files are now, for Reset (see overrides.rs).
+    base_cache: std::cell::RefCell<HashMap<String, (Instant, BlueprintTree)>>,
     pub logs: Vec<LogLine>,
     pub scripts: HashMap<String, Script>,
     /// Scripts the dock should open as tabs.
@@ -263,6 +269,8 @@ impl EditorState {
             redo: Vec::new(),
             last_change: None,
             open_change: None,
+            mark_pending: false,
+            base_cache: Default::default(),
             logs: Vec::new(),
             scripts: HashMap::new(),
             open_requests: Vec::new(),
@@ -434,6 +442,8 @@ impl EditorState {
     }
 
     fn take_doc(&mut self) -> BlueprintDoc {
+        self.mark_overrides();
+        self.mark_pending = false;
         self.preview_particles.clear();
         self.preview_particles_3d.clear();
         BlueprintDoc {
@@ -590,6 +600,7 @@ impl EditorState {
     }
 
     pub fn save_blueprint(&mut self) {
+        self.mark_overrides();
         let res = match &self.blueprint_res {
             Some(r) => r.clone(),
             None => {
@@ -629,6 +640,7 @@ impl EditorState {
         if self.playing.is_some() {
             return false;
         }
+        self.mark_overrides();
         let mut any = false;
         if self.blueprint_res.is_some() && self.blueprint_dirty() {
             let status = self.status.clone();
@@ -672,6 +684,7 @@ impl EditorState {
     /// Saves every changed script and every changed open blueprint (the other tabs' too).
     /// Only files whose contents change are written; the rest of the project isn't touched.
     pub fn save_all(&mut self) {
+        self.mark_overrides();
         self.save_blueprint();
         let dirty: Vec<String> = self.scripts.values().filter(|s| s.dirty()).map(|s| s.res.clone()).collect();
         for r in dirty {
@@ -1005,6 +1018,8 @@ impl EditorState {
             Some(_) => self.end_change(false),
             None => {}
         }
+        self.mark_overrides();
+        self.mark_pending = true;
         let now = Instant::now();
         let merge = self.last_change.as_ref().is_some_and(|(w, t)| w == what && now.duration_since(*t).as_secs_f32() < 1.0);
         if !merge {
@@ -1023,6 +1038,8 @@ impl EditorState {
             return;
         }
         self.end_change(false);
+        self.mark_overrides();
+        self.mark_pending = true;
         let redo = std::mem::take(&mut self.redo);
         self.undo.push(self.tree.clone());
         if self.undo.len() > 200 {
@@ -1045,6 +1062,8 @@ impl EditorState {
 
     pub fn undo(&mut self) {
         self.end_change(false);
+        self.mark_overrides();
+        self.mark_pending = false;
         if let Some(t) = self.undo.pop() {
             self.redo.push(std::mem::replace(&mut self.tree, t));
             self.fix_selection();
@@ -1053,6 +1072,8 @@ impl EditorState {
     }
     pub fn redo(&mut self) {
         self.end_change(false);
+        self.mark_overrides();
+        self.mark_pending = false;
         if let Some(t) = self.redo.pop() {
             self.undo.push(std::mem::replace(&mut self.tree, t));
             self.fix_selection();

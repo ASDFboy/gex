@@ -1,0 +1,117 @@
+(
+  format: 3,
+  root: (
+    name: "Menu",
+    kind: Some(Object2D),
+    scripts: [
+      "res://scripts/menu.jlb",
+    ],
+    children: [
+      (
+        name: "Box",
+        kind: Some(Panel),
+        transform: Some((
+          position: (440.0, 140.0, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+        )),
+        props: {
+          "height": Num(450.0),
+          "width": Num(400.0),
+        },
+      ),
+      (
+        name: "Title",
+        kind: Some(Label),
+        transform: Some((
+          position: (440.0, 170.0, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+        )),
+        props: {
+          "align": Text("center"),
+          "color": Color((0.4, 0.75, 0.96, 1.0)),
+          "size": Num(40.0),
+          "text": Text("GEX DEMO"),
+          "width": Num(400.0),
+        },
+      ),
+      (
+        name: "Coins",
+        kind: Some(Button),
+        transform: Some((
+          position: (520.0, 260.0, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+        )),
+        props: {
+          "height": Num(44.0),
+          "size": Num(18.0),
+          "text": Text("Coin collector"),
+          "width": Num(240.0),
+        },
+      ),
+      (
+        name: "Platformer",
+        kind: Some(Button),
+        transform: Some((
+          position: (520.0, 320.0, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+        )),
+        props: {
+          "height": Num(44.0),
+          "size": Num(18.0),
+          "text": Text("Platformer"),
+          "width": Num(240.0),
+        },
+      ),
+      (
+        name: "World",
+        kind: Some(Button),
+        transform: Some((
+          position: (520.0, 380.0, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+        )),
+        props: {
+          "height": Num(44.0),
+          "size": Num(18.0),
+          "text": Text("3D world"),
+          "width": Num(240.0),
+        },
+      ),
+      (
+        name: "Fps",
+        kind: Some(Button),
+        transform: Some((
+          position: (520.0, 440.0, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+        )),
+        props: {
+          "height": Num(44.0),
+          "size": Num(18.0),
+          "text": Text("First person"),
+          "width": Num(240.0),
+        },
+      ),
+      (
+        name: "Best",
+        kind: Some(Label),
+        transform: Some((
+          position: (440.0, 510.0, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+        )),
+        props: {
+          "align": Text("center"),
+          "color": Color((0.56, 0.6, 0.63, 1.0)),
+          "size": Num(16.0),
+          "text": Text(""),
+          "width": Num(400.0),
+        },
+      ),
+    ],
+  ),
+)

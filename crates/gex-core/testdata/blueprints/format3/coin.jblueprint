@@ -1,0 +1,40 @@
+(
+  format: 3,
+  root: (
+    name: "Coin",
+    kind: Some(Sprite2D),
+    transform: Some((
+      position: (0.0, 0.0, 0.0),
+      rotation: (0.0, 0.0, 0.0),
+      scale: (1.0, 1.0, 1.0),
+      origin: (12.0, 12.0, 0.0),
+    )),
+    props: {
+      "color": Color((0.9, 0.75, 0.2, 1.0)),
+      "height": Num(24.0),
+      "width": Num(24.0),
+    },
+    scripts: [
+      "res://scripts/coin.jlb",
+    ],
+    groups: [
+      "coins",
+    ],
+    children: [
+      (
+        name: "Hitbox",
+        kind: Some(Collider2D),
+        transform: Some((
+          position: (0.0, 0.0, 0.0),
+          rotation: (0.0, 0.0, 0.0),
+          scale: (1.0, 1.0, 1.0),
+          origin: (12.0, 12.0, 0.0),
+        )),
+        props: {
+          "height": Num(24.0),
+          "width": Num(24.0),
+        },
+      ),
+    ],
+  ),
+)

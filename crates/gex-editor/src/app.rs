@@ -1711,6 +1711,10 @@ impl eframe::App for EditorApp {
                 st.status = format!("copied {}", hex);
             }
         }
+        if let Some(st) = &mut self.st {
+            // What the last frame changed on instances is theirs now (see state/overrides.rs).
+            st.mark_overrides();
+        }
         self.update_bar(ui);
         self.crash_bar(ui);
         self.collab(&ctx);

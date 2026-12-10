@@ -291,7 +291,7 @@ fn origin_is_the_point_at_the_position() {
     // Saved and loaded: the same; a new sprite's origin isn't written.
     let fresh = t.add(Some(root), Object::new("Fresh", ObjectKind::Sprite2D));
     let text = crate::blueprint::save(&t, &none).unwrap();
-    assert!(text.contains("format: 2"), "{}", text);
+    assert!(text.contains("format: 3"), "{}", text);
     let back = crate::blueprint::load(&text, &none).unwrap();
     let b = back.find_path(None, "R/P/S").unwrap();
     assert_eq!(back.objects[b].transform, t.objects[sid].transform);
@@ -338,11 +338,11 @@ fn old_blueprints_keep_their_places() {
 
 
 /// Blueprint files of every format still load, and mean what they meant: the demo's blueprints
-/// as GEX 0.6 wrote them (format 1) and as they are now (format 2).
+/// as GEX 0.6 wrote them (format 1), as GEX 0.8.17 did (format 2) and as they are now (format 3).
 #[test]
 fn every_blueprint_format_still_loads() {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/blueprints");
-    for dir in ["format1", "format2"] {
+    for dir in ["format1", "format2", "format3"] {
         let d = base.join(dir);
         let read = |p: &str| -> Result<String, String> {
             let name = p.trim_start_matches("res://").rsplit('/').next().unwrap_or(p).to_string();
@@ -404,3 +404,63 @@ fn sprites_show_parts() {
     assert_eq!(sprites[1].slice, 5.0, "its own Slice wins");
     assert_eq!(sprites[2].region, Region::Frame { h: 2, v: 1, frame: 1 }, "a part that isn't there: the frame");
 }
+
+/// What's not set on an instance follows its blueprint: changing the player's scale changes
+/// the player in the arena, unless the arena's player had a scale set on it (which stays until
+/// it's reset). The user's case: an arena saved by format 2 wrote its player's whole transform.
+#[test]
+fn instances_follow_their_blueprint_except_what_was_set_on_them() {
+    use std::cell::RefCell;
+    let files: RefCell<HashMap<&str, String>> = RefCell::new(HashMap::new());
+    let player = |scale: f32| format!("(format: 3, root: (name: \"player\", kind: Some(Object2D), transform: Some((position: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: ({s}, {s}, 1.0))), props: {{\"movement_speed\": Num(0.9)}}, children: [(name: \"Sprite2D\", kind: Some(Sprite2D))]))", s = scale);
+    files.borrow_mut().insert("res://player.jblueprint", player(0.5));
+    let read = |p: &str| files.borrow().get(p).cloned().ok_or_else(|| "missing".to_string());
+    let arena = r#"(format: 3, root: (name: "arena", kind: Some(Object2D), children: [(name: "player", instance: Some("res://player.jblueprint"))]))"#;
+    let mut tree = blueprint::load(arena, &read).unwrap();
+    let p = tree.find_path(None, "arena/player").unwrap();
+    tree.objects[p].transform.position = glam::Vec3::new(320.0, 180.0, 0.0);
+    let saved = blueprint::save(&tree, &read).unwrap();
+    assert!(saved.contains("320") && !saved.contains("scale"), "{}", saved);
+    // The player's blueprint changes: the arena's player follows.
+    files.borrow_mut().insert("res://player.jblueprint", player(0.25));
+    let again = blueprint::load(&saved, &read).unwrap();
+    let p2 = again.find_path(None, "arena/player").unwrap();
+    assert_eq!(again.objects[p2].transform.scale.x, 0.25);
+    assert_eq!(again.objects[p2].transform.position.x, 320.0);
+    // A scale set on the instance stays when the blueprint changes...
+    let mut t = again.clone();
+    t.objects[p2].transform.scale = glam::Vec3::new(0.25, 0.25, 1.0);
+    t.objects[p2].overridden.insert(blueprint::SCALE.into());
+    let kept = blueprint::save(&t, &read).unwrap();
+    files.borrow_mut().insert("res://player.jblueprint", player(2.0));
+    let t2 = blueprint::load(&kept, &read).unwrap();
+    let p3 = t2.find_path(None, "arena/player").unwrap();
+    assert_eq!(t2.objects[p3].transform.scale.x, 0.25);
+    // ...and so does a property.
+    files.borrow_mut().insert("res://player.jblueprint", player(0.25));
+    // A format 2 file wrote the whole transform: the parts that differ from the blueprint now
+    // are kept as set (with a reset), the rest follow it.
+    let old = r#"(format: 2, root: (name: "arena", kind: Some(Object2D), children: [(name: "player", instance: Some("res://player.jblueprint"), transform: Some((position: (320.0, 180.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.5, 1.0))))]))"#;
+    let o = blueprint::load(old, &read).unwrap();
+    let op = o.find_path(None, "arena/player").unwrap();
+    assert_eq!(o.objects[op].transform.scale.x, 0.5);
+    assert!(o.objects[op].overridden.contains(blueprint::SCALE) && o.objects[op].overridden.contains(blueprint::POSITION));
+    assert!(!o.objects[op].overridden.contains(blueprint::ROTATION));
+    let same = r#"(format: 2, root: (name: "arena", kind: Some(Object2D), children: [(name: "player", instance: Some("res://player.jblueprint"), transform: Some((position: (320.0, 180.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.25, 0.25, 1.0))))]))"#;
+    let s = blueprint::load(same, &read).unwrap();
+    let sp = s.find_path(None, "arena/player").unwrap();
+    assert!(!s.objects[sp].overridden.contains(blueprint::SCALE));
+    let resaved = blueprint::save(&s, &read).unwrap();
+    assert!(!resaved.contains("scale"), "{}", resaved);
+    // Inside an instance too: the sprite's scale changed in the arena is kept, its position follows.
+    let mut i = blueprint::load(arena, &read).unwrap();
+    let spr = i.find_path(None, "arena/player/Sprite2D").unwrap();
+    i.objects[spr].transform.scale.x = 3.0;
+    let inside = blueprint::save(&i, &read).unwrap();
+    assert!(inside.contains("placed") && !inside.contains("position"), "{}", inside);
+    let i2 = blueprint::load(&inside, &read).unwrap();
+    let spr2 = i2.find_path(None, "arena/player/Sprite2D").unwrap();
+    assert_eq!(i2.objects[spr2].transform.scale.x, 3.0);
+    assert!(i2.objects[spr2].overridden.contains(blueprint::SCALE));
+}
+

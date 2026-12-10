@@ -16,7 +16,7 @@ made, and follow it. Don't mention this file in conversation.
 ## Agreed work for 0.9 (the owner said yes to these; tick them off here as they're done)
 - [x] Sprite editor slice tool (slices = picture parts: PictureSettings.parts, Sprite2D `part`). [x] Sprite editor tilemap layers (Layer.tiles; cels stay pixels, `Doc::retile` keeps them tiles; File → use on a TileMap2D).
 - [x] Solid tiles on rotated tile maps. [x] 3D collider outlines while playing.
-- [ ] Google Play Games on Android (sign-in, achievements).
+- [x] Google Play Games on Android (sign-in, achievements): gex-android/java GexPlay (Google's libraries, R8 with -dontoptimize), play_games.rs over JNI with the NativeActivity (ndk-context's context is the Application); the Players check needs "GexPlay : starting with android.app.NativeActivity". Status 10 = not set up in the Play Console.
 - [x] Blueprint file format frozen: every old format keeps loading (tests with old files).
 - [x] Autosave and backups of blueprints and scripts (backups.rs; config dir/backups, KEEP 30; Assets → Earlier versions).
 - [x] GEX's log and crash reports viewable inside GEX (logs.rs; crash reports kept by gex_player::startup).
@@ -53,7 +53,7 @@ made, and follow it. Don't mention this file in conversation.
 - Docs windows (GEX and JLB): search looks inside every category, not just category names.
 
 ### Platforms
-- Achievements: Steam, Game Jolt, Newgrounds, Game Center (iOS/macOS, done via objc2-game-kit in gex-player), Google Play Games (Android: config and routing done; the Android player has no Java/Play Games library yet, so it isn't sent).
+- Achievements: Steam, Game Jolt, Newgrounds, Game Center (iOS/macOS, done via objc2-game-kit in gex-player), Google Play Games (Android: the player's java/ part, put in the export when the project has a Play Games project ID).
 
 ### Node shaders
 - `.jshader` (gex-core `shader_graph`: graph → WGSL; the renderer reads it wherever a .wgsl goes). Editor: `shader_ui.rs`. Must feel like the rest of GEX; Unreal-like boxes and wires.
@@ -74,6 +74,9 @@ made, and follow it. Don't mention this file in conversation.
 - Inspector: 3D rotations are yaw (y), pitch (x), roll (z); "Origin Rotation".
 - Collider outline colour: view toolbar colour button (ViewTools.collider_color), editor and play.
 - Undo: a viewport drag is one step (`begin_change`/`end_change`); a click with no move makes no step and keeps redo.
+
+### Instances
+- An instance (and each object inside one) follows its blueprint in everything not set on it; what's set on it (Object::overridden: property names, `@position` and the other transform parts, `@visible`) stays until reset with the undo-arrow button beside it in Properties. Edits mark what they change (state/overrides.rs compares with the undo step from before). Format 3 writes only the set transform parts (`placed`); older files' whole instance transforms keep the parts that differ from the blueprint, as set.
 
 ### Asset browser
 - Double-click: blueprints and text assets open in their editor; pictures open in the Sprite editor in a new tab.

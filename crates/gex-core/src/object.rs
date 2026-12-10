@@ -797,6 +797,10 @@ pub struct Object {
     /// True for objects that came from inside an instanced blueprint (saved by reference, not
     /// one by one).
     pub from_instance: bool,
+    /// For an instance (or an object inside one): what's been set on it, as property names and
+    /// the transform parts and visibility (`blueprint::POSITION` and the rest). The rest follow
+    /// the instanced blueprint; these stay as set until they're reset.
+    pub overridden: std::collections::BTreeSet<String>,
     /// A number naming this object for as long as it lives, the same in every copy of the
     /// blueprint (working on a project together matches objects by it). Not saved: loading
     /// derives it from the object's path, and new objects get a fresh one.
@@ -867,6 +871,7 @@ impl Object {
             children: Vec::new(),
             instance_of: None,
             from_instance: false,
+            overridden: Default::default(),
             uid: new_uid(),
         }
     }

@@ -7,17 +7,22 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::object::{Object, ObjectId, ObjectKind, Transform};
+use glam::Vec3;
 use crate::tree::BlueprintTree;
 use crate::variant::Variant;
 
 pub const BLUEPRINT_EXT: &str = "jblueprint";
 /// 2: Sprite2D's centered and pivot_x / pivot_y (and Canvas2D's pivot) became the origin.
 ///
+/// 3: an instance (and an object inside one) writes only the transform parts set on it
+/// (`placed`), so the rest follow the instanced blueprint. Before, its whole transform was
+/// written: read now as the parts that differ from the instanced blueprint.
+///
 /// The format is frozen: every file any GEX ever wrote keeps loading, and means the same.
 /// A change that would read an old file differently gets a new number and converts older
 /// files on load (as format 2 does); testdata/blueprints holds files of each format, and
 /// tests check they still load as they should.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -39,6 +44,9 @@ pub struct ObjectDesc {
     pub instance: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transform: Option<Transform>,
+    /// For an instance: the transform parts set on it (see Placed).
+    #[serde(skip_serializing_if = "Placed::is_empty")]
+    pub placed: Placed,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visible: Option<bool>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -67,8 +75,11 @@ pub struct ObjectDesc {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ObjectOverride {
+    /// (Files before format 3: the whole transform. See Placed.)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transform: Option<Transform>,
+    #[serde(skip_serializing_if = "Placed::is_empty")]
+    pub placed: Placed,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visible: Option<bool>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -86,8 +97,84 @@ pub struct ObjectOverride {
 
 impl ObjectOverride {
     fn is_empty(&self) -> bool {
-        self.transform.is_none() && self.visible.is_none() && self.props.is_empty() && self.scripts.is_empty() && self.groups.is_empty() && self.children.is_empty()
+        self.transform.is_none() && self.placed.is_empty() && self.visible.is_none() && self.props.is_empty() && self.scripts.is_empty() && self.groups.is_empty() && self.children.is_empty()
     }
+}
+
+/// An instance's transform parts that were set on it; the others follow the instanced
+/// blueprint, so changing its scale there changes every instance that didn't set one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Placed {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<Vec3>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<Vec3>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale: Option<Vec3>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Vec3>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin_rotation: Option<Vec3>,
+}
+
+/// The names Object::overridden gives the transform parts and visibility (properties go by
+/// their own names).
+pub const POSITION: &str = "@position";
+pub const ROTATION: &str = "@rotation";
+pub const SCALE: &str = "@scale";
+pub const ORIGIN: &str = "@origin";
+pub const ORIGIN_ROTATION: &str = "@origin_rotation";
+pub const VISIBLE: &str = "@visible";
+
+/// A transform's parts by their override names.
+fn parts(t: &mut Transform) -> [(&'static str, &mut Vec3); 5] {
+    [(POSITION, &mut t.position), (ROTATION, &mut t.rotation), (SCALE, &mut t.scale), (ORIGIN, &mut t.origin), (ORIGIN_ROTATION, &mut t.origin_rotation)]
+}
+
+impl Placed {
+    pub fn is_empty(&self) -> bool {
+        *self == Placed::default()
+    }
+    fn slots(&mut self) -> [&mut Option<Vec3>; 5] {
+        [&mut self.position, &mut self.rotation, &mut self.scale, &mut self.origin, &mut self.origin_rotation]
+    }
+    /// Sets these parts on an object, as set on it.
+    fn apply(mut self, n: &mut Object) {
+        let mut t = n.transform;
+        for ((key, part), slot) in parts(&mut t).into_iter().zip(self.slots()) {
+            if let Some(v) = *slot {
+                *part = v;
+                n.overridden.insert(key.to_string());
+            }
+        }
+        n.transform = t;
+    }
+    /// The parts of an object's transform to write: those set on it, and any that differ from
+    /// the instanced blueprint's.
+    fn of(n: &Object, base: &Transform) -> Placed {
+        let mut out = Placed::default();
+        let (mut now, mut was) = (n.transform, *base);
+        for (((key, v), (_, b)), slot) in parts(&mut now).into_iter().zip(parts(&mut was)).zip(out.slots()) {
+            if n.overridden.contains(key) || *v != *b {
+                *slot = Some(*v);
+            }
+        }
+        out
+    }
+}
+
+/// A whole transform from a file before format 3, on an instance: the parts that differ from
+/// the instanced blueprint are set on it (all were written then, set or not).
+fn adopt_transform(n: &mut Object, t: Transform, keep_origin: bool) {
+    let mut placed = Placed::default();
+    let (mut old, mut base) = (t, n.transform);
+    for (((key, v), (_, b)), slot) in parts(&mut old).into_iter().zip(parts(&mut base)).zip(placed.slots()) {
+        if *v != *b && !(keep_origin && key == ORIGIN) {
+            *slot = Some(*v);
+        }
+    }
+    placed.apply(n);
 }
 
 /// Reads blueprint files by `res://` path, for instancing.
@@ -270,17 +357,31 @@ fn build(tree: &mut BlueprintTree, parent: Option<ObjectId>, d: &ObjectDesc, rea
         }
     };
     let n = &mut tree.objects[id];
+    let inst = d.instance.is_some();
     if let Some(mut t) = d.transform {
-        if d.keep_origin {
-            t.origin = n.transform.origin;
+        if inst {
+            adopt_transform(n, t, d.keep_origin);
+        } else {
+            if d.keep_origin {
+                t.origin = n.transform.origin;
+            }
+            n.transform = t;
         }
-        n.transform = t;
+    }
+    if inst {
+        d.placed.apply(n);
     }
     if let Some(v) = d.visible {
         n.visible = v;
+        if inst {
+            n.overridden.insert(VISIBLE.into());
+        }
     }
     for (k, v) in &d.props {
         n.props.insert(k.clone(), v.clone());
+        if inst {
+            n.overridden.insert(k.clone());
+        }
     }
     for s in &d.scripts {
         if !n.scripts.contains(s) {
@@ -311,17 +412,17 @@ fn build(tree: &mut BlueprintTree, parent: Option<ObjectId>, d: &ObjectDesc, rea
         // An object the instanced blueprint no longer has: its changes are dropped.
         let Some(target) = tree.find_path(Some(id), path) else { continue };
         let n = &mut tree.objects[target];
-        if let Some(mut t) = ov.transform {
-            if ov.keep_origin {
-                t.origin = n.transform.origin;
-            }
-            n.transform = t;
+        if let Some(t) = ov.transform {
+            adopt_transform(n, t, ov.keep_origin);
         }
+        ov.placed.apply(n);
         if let Some(v) = ov.visible {
             n.visible = v;
+            n.overridden.insert(VISIBLE.into());
         }
         for (k, v) in &ov.props {
             n.props.insert(k.clone(), v.clone());
+            n.overridden.insert(k.clone());
         }
         for s in &ov.scripts {
             if !n.scripts.contains(s) {
@@ -358,9 +459,10 @@ fn rel_path(tree: &BlueprintTree, root: ObjectId, id: ObjectId) -> String {
 /// Differences between an object and the same object in the instanced blueprint.
 fn diff(n: &Object, base: &Object) -> ObjectOverride {
     ObjectOverride {
-        transform: (n.transform != base.transform).then_some(n.transform),
-        visible: (n.visible != base.visible).then_some(n.visible),
-        props: n.props.iter().filter(|(k, v)| base.props.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        transform: None,
+        placed: Placed::of(n, &base.transform),
+        visible: (n.visible != base.visible || n.overridden.contains(VISIBLE)).then_some(n.visible),
+        props: n.props.iter().filter(|(k, v)| base.props.get(*k) != Some(*v) || n.overridden.contains(*k)).map(|(k, v)| (k.clone(), v.clone())).collect(),
         scripts: n.scripts.iter().filter(|s| !base.scripts.contains(s)).cloned().collect(),
         groups: n.groups.iter().filter(|g| !base.groups.contains(g)).cloned().collect(),
         children: Vec::new(),
@@ -392,14 +494,17 @@ pub fn describe(tree: &BlueprintTree, id: ObjectId, read: BlueprintReader) -> Re
             Object::new(n.name.clone(), n.kind)
         }
     };
-    if n.transform != base.transform {
+    let inst = n.instance_of.is_some();
+    if inst {
+        d.placed = Placed::of(n, &base.transform);
+    } else if n.transform != base.transform {
         d.transform = Some(n.transform);
     }
-    if n.visible != base.visible {
+    if n.visible != base.visible || (inst && n.overridden.contains(VISIBLE)) {
         d.visible = Some(n.visible);
     }
     for (k, v) in &n.props {
-        if base.props.get(k) != Some(v) {
+        if base.props.get(k) != Some(v) || (inst && n.overridden.contains(k)) {
             d.props.insert(k.clone(), v.clone());
         }
     }

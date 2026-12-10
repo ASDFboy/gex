@@ -267,6 +267,104 @@ pub fn check(text: &str) -> Vec<(usize, String)> {
     out
 }
 
+/// A function giving a value to one of the script's outside names (`hits = 0` at the top,
+/// `hits = hits + 1` in on_hit) makes a new name of its own instead, and the outside one
+/// never changes: JLB wants GLOBAL there. Almost always a mistake, so it's pointed out (once
+/// the script has no real errors) as (line, message).
+pub fn outside_names_set(text: &str) -> Vec<(usize, String)> {
+    let word = |s: &str| -> String { s.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect() };
+    // Lines without comments and strings.
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| {
+            let mut out = String::new();
+            let mut q = None;
+            let cs: Vec<char> = l.chars().collect();
+            let mut i = 0;
+            while i < cs.len() {
+                let c = cs[i];
+                if let Some(o) = q {
+                    if c == '\\' {
+                        i += 1;
+                    } else if c == o {
+                        q = None;
+                    }
+                } else if c == '"' || c == '\'' {
+                    q = Some(c);
+                } else if c == '>' && cs.get(i + 1) == Some(&'>') {
+                    break;
+                } else {
+                    out.push(c);
+                }
+                i += 1;
+            }
+            out
+        })
+        .collect();
+    let mut outside = std::collections::HashSet::new();
+    let mut depth = 0i32;
+    for l in &lines {
+        if depth == 0 {
+            let w = word(l);
+            if !w.is_empty() && w.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && l[w.len()..].trim_start().starts_with('=') && !l[w.len()..].trim_start().starts_with("==") {
+                outside.insert(w);
+            }
+        }
+        depth += l.matches('{').count() as i32 - l.matches('}').count() as i32;
+    }
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut own: std::collections::HashSet<String> = Default::default();
+    for (n, l) in lines.iter().enumerate() {
+        let t = l.trim_start();
+        if depth == 0 && (t.starts_with("DEF ") || t.starts_with("def ")) {
+            own.clear();
+            if let (Some(a), Some(b)) = (t.find('('), t.find(')')) {
+                for p in t[a + 1..b.max(a + 1)].split(',') {
+                    own.insert(word(p.trim().trim_start_matches('@')));
+                }
+            }
+        }
+        // The function's own lines (and the rest of a one-line DEF after its `{`).
+        let body = if depth > 0 {
+            Some(t)
+        } else if t.starts_with("DEF ") || t.starts_with("def ") {
+            t.find('{').map(|i| &t[i + 1..])
+        } else {
+            None
+        };
+        if let Some(body) = body {
+            // Each statement on the line: after `{`, `;` or the line's start.
+            for part in body.split(['{', ';']) {
+                let p = part.trim_start();
+                let low = p.to_ascii_lowercase();
+                if let Some(rest) = low.strip_prefix("local ") {
+                    own.insert(word(rest.trim_start()));
+                    continue;
+                }
+                if low.starts_with("for ") {
+                    for w in p[4..].split(" IN ").next().unwrap_or("").split(" in ").next().unwrap_or("").split(',') {
+                        own.insert(word(w.trim()));
+                    }
+                    continue;
+                }
+                let w = word(p);
+                if w.is_empty() || own.contains(&w) || !outside.contains(&w) {
+                    continue;
+                }
+                let after = p[w.len()..].trim_start();
+                let sets = ["=", "+=", "-=", "*=", "/=", "%="].iter().any(|op| after.starts_with(op)) && !after.starts_with("==");
+                if sets {
+                    out.push((n + 1, format!("This gives {w} a value inside the function, which makes a new {w} just for the function: the script's own {w} doesn't change. Write GLOBAL {w} = ... to change it (or LOCAL {w} = ... if a new one is meant).")));
+                    own.insert(w);
+                }
+            }
+        }
+        depth += l.matches('{').count() as i32 - l.matches('}').count() as i32;
+    }
+    out
+}
+
 /// Words worth completing: engine commands, built-ins, keywords, events, and the file's own names.
 fn completions(text: &str, prefix: &str) -> Vec<(String, &'static str)> {
     let mut out: Vec<(String, &'static str)> = Vec::new();
@@ -460,7 +558,11 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     if s.checked_text != s.text {
         // (Read as JLB reads it in GEX: built-ins in small letters count.)
         s.problems = if res.ends_with(".jlb") || res.ends_with(gex_core::neo::EXT) {
-            check(&gex_script::casing::source(res, s.text.clone()))
+            let mut found = check(&gex_script::casing::source(res, s.text.clone()));
+            if found.is_empty() {
+                found = outside_names_set(&s.text);
+            }
+            found
         } else {
             Vec::new()
         };
@@ -1045,6 +1147,22 @@ fn condition_window(ctx: &egui::Context, st: &mut EditorState) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn outside_names_set_in_functions_are_pointed_out() {
+        let text = "hits = 0\nover = FALSE\nDEF on_hit(n) {\n    hits += 1\n    LOCAL over = TRUE\n    over = FALSE\n    n = 2\n}\nDEF on_enter() { over = TRUE }\nDEF fine() {\n    GLOBAL hits = 0\n    PRINT(\"hits = 3\")\n    IF hits == 0 { RETURN 1 }\n}\n";
+        let found = super::outside_names_set(text);
+        assert_eq!(found.iter().map(|(l, _)| *l).collect::<Vec<_>>(), vec![4, 9], "{:?}", found);
+        // GEX's own scripts are fine.
+        let demo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/demo/scripts");
+        for f in std::fs::read_dir(demo).unwrap() {
+            let f = f.unwrap().path();
+            assert_eq!(super::outside_names_set(&std::fs::read_to_string(&f).unwrap()), vec![], "{}", f.display());
+        }
+        for (_, text) in crate::tutorial::scripts_for_tests() {
+            assert_eq!(super::outside_names_set(text), vec![], "{}", text);
+        }
+    }
+
     use super::indent_after_enter;
 
     fn enter(text: &str) -> (String, usize) {

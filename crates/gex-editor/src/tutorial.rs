@@ -245,6 +245,16 @@ const COIN_3: &str = r#"(
 "#;
 
 const STEP_3: &str = ">> Player's script. `self` is the object.\n\nDEF on_step(dt) {\n\tx += AXIS(\"left\", \"right\") * 300 * dt\n\ty += AXIS(\"up\", \"down\") * 300 * dt\n}\n";
+/// The main blueprint's script tutorial 3 ends with (its test types it in).
+#[cfg(test)]
+const COIN_TAKEN_3: &str = "score = 0\n\nDEF on_coin_taken() {\n\tGLOBAL score += 1\n\tSET(\"Score\", \"text\", \"Score: \" + score)\n}\n\nDEF on_create() {\n\tTIMER(\"spawn\", 2, TRUE)\n}\n\nDEF on_timer_spawn() {\n\tSPAWN(\"res://blueprints/coin.jblueprint\", RANDOM(80, 1200), RANDOM(80, 640))\n}\n";
+
+/// The scripts the tutorials have you write (for tests).
+#[cfg(test)]
+pub fn scripts_for_tests() -> Vec<(&'static str, &'static str)> {
+    vec![("step", STEP_3), ("touch", TOUCH_3), ("coin taken", COIN_TAKEN_3)]
+}
+
 const TOUCH_3: &str = ">> Player's script. `self` is the object.\n\nDEF on_collide_start(other) {\n\tDESTROY(other)\n}\n";
 const BALL: &[u8] = include_bytes!("demo/assets/ball.png");
 
@@ -507,7 +517,7 @@ mod tests {
         let bp = dir.join("blueprints/main.jblueprint");
         let text = std::fs::read_to_string(&bp).unwrap().replacen(r#"kind: Some(Object2D),"#, r#"kind: Some(Object2D), scripts: ["res://blueprints/main_coin_taken.jlb"],"#, 1);
         std::fs::write(&bp, text).unwrap();
-        std::fs::write(dir.join("blueprints/main_coin_taken.jlb"), "score = 0\n\nDEF on_coin_taken() {\n\tGLOBAL score += 1\n\tSET(\"Score\", \"text\", \"Score: \" + score)\n}\n\nDEF on_create() {\n\tTIMER(\"spawn\", 2, TRUE)\n}\n\nDEF on_timer_spawn() {\n\tSPAWN(\"res://blueprints/coin.jblueprint\", RANDOM(80, 1200), RANDOM(80, 640))\n}\n").unwrap();
+        std::fs::write(dir.join("blueprints/main_coin_taken.jlb"), super::COIN_TAKEN_3).unwrap();
         let touch = dir.join("blueprints/player_collide_start.jlb");
         let t = std::fs::read_to_string(&touch).unwrap().replace("DESTROY(other)", "DESTROY(other)\n\tEMIT(\"coin_taken\")");
         std::fs::write(&touch, t).unwrap();

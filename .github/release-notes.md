@@ -2,6 +2,11 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.8.18:
+- Instances follow their blueprint: change the player blueprint's scale (or anything else) and every instance of it changes, except what was set on that instance itself. What's set on an instance has a reset button (an undo arrow) beside it in Properties that puts the blueprint's value back. Blueprints saved before kept each instance's whole transform, so the parts that differ from the blueprint stay as set, with the reset button.
+- Google Play Games on Android: with a Play Games project ID in the project's Online settings, an Android export signs the player in as the game starts, and ACHIEVE and POST_SCORE go to the achievements and leaderboards made in the Play Console. (Google's Play Games library comes with the Android player, under the Android SDK License.)
+- The script editor points out a function giving a value to one of the script's own variables without GLOBAL: that makes a new variable just for the function, and the script's own one never changes.
+
 New in 0.8.17:
 - Tutorials inside GEX, in place of the written ones: on the start screen (Learn GEX) and in the new Help menu. Each opens GEX on a project made for it, with a box for every step joined by a line to the part of GEX it's about; do what a box asks and it moves on by itself. 1, The basics (about 5 minutes, then back to the start screen); 2, Your first script (a ball that picks up coins; kept as a project of yours at the end); 3, Going further (blueprints placed many times, objects talking to each other, timers, the origin, solid vs colliders, data that lasts).
 - Add event stays open while you type a Custom event's name (clicking into the name box used to close it).

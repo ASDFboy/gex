@@ -38,10 +38,18 @@ pub fn prop_label(k: &str) -> String {
     s
 }
 
+/// Reset (an undo arrow) beside something set on this instance: back to its blueprint's value, which it
+/// follows again from then on. Gives whether it was pressed.
+pub(crate) fn reset_button(ui: &mut egui::Ui, st: &EditorState, id: ObjectId, key: &str) -> bool {
+    st.is_set_on_instance(id, key) && ui.add(egui::Button::image(crate::icons::image(ui.ctx(), "arrow_undo")).frame(false)).tip("Reset: set on this instance, so changing the blueprint doesn't change it here. Click to put the blueprint's value back; it follows the blueprint again.").clicked()
+}
+
 pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId) {
+    use gex_core::blueprint::{ORIGIN, ORIGIN_ROTATION, POSITION, ROTATION, SCALE};
     let kind = st.tree.objects[id].kind;
     let mut t = st.tree.objects[id].transform;
     let before = t;
+    let mut reset: Option<&str> = None;
     let drag = |ui: &mut egui::Ui, v: &mut f32, speed: f64, label: &str| {
         let d = egui::DragValue::new(v).speed(speed).max_decimals(3).custom_formatter(fmt);
         // Degrees: "45°"; the rest: "x 12".
@@ -56,12 +64,18 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
             ui.horizontal(|ui| {
                 drag(ui, &mut t.position.x, 1.0, "x ");
                 drag(ui, &mut t.position.y, 1.0, "y ");
+                if reset_button(ui, st, id, POSITION) {
+                    reset = Some(POSITION);
+                }
             });
             ui.end_row();
             ui.label("Origin").tip(origin_tip);
             ui.horizontal(|ui| {
                 drag(ui, &mut t.origin.x, 1.0, "x ");
                 drag(ui, &mut t.origin.y, 1.0, "y ");
+                if reset_button(ui, st, id, ORIGIN) {
+                    reset = Some(ORIGIN);
+                }
             });
             ui.end_row();
             return;
@@ -73,6 +87,9 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
             drag(ui, &mut t.position.y, speed, "y ");
             // In 2D, z is the drawing order: higher draws on top.
             drag(ui, &mut t.position.z, speed, "z ");
+            if reset_button(ui, st, id, POSITION) {
+                reset = Some(POSITION);
+            }
         });
         ui.end_row();
         ui.label("Rotation");
@@ -85,6 +102,9 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
                 drag(ui, &mut t.rotation.x, 1.0, "pitch ");
                 drag(ui, &mut t.rotation.z, 1.0, "roll ");
             }
+            if reset_button(ui, st, id, ROTATION) {
+                reset = Some(ROTATION);
+            }
         });
         ui.end_row();
         ui.label("Scale");
@@ -93,6 +113,9 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
             drag(ui, &mut t.scale.y, 0.01, "y ");
             if !flat {
                 drag(ui, &mut t.scale.z, 0.01, "z ");
+            }
+            if reset_button(ui, st, id, SCALE) {
+                reset = Some(SCALE);
             }
         });
         ui.end_row();
@@ -107,6 +130,9 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
                     t.origin.y = o.y;
                 }
             }
+            if reset_button(ui, st, id, ORIGIN) {
+                reset = Some(ORIGIN);
+            }
         });
         ui.end_row();
         ui.label("Origin Rotation").tip("The origin's own rotation: its children are placed turned by it, while what this object draws stays as it is. (Turn it in the view with the Origin switch and Rotate.) Scripts: self.origin_rotation.");
@@ -118,10 +144,15 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
                 drag(ui, &mut t.origin_rotation.x, 1.0, "pitch ");
                 drag(ui, &mut t.origin_rotation.z, 1.0, "roll ");
             }
+            if reset_button(ui, st, id, ORIGIN_ROTATION) {
+                reset = Some(ORIGIN_ROTATION);
+            }
         });
         ui.end_row();
     });
-    if t != before {
+    if let Some(key) = reset {
+        st.reset_to_blueprint(id, key);
+    } else if t != before {
         st.will_change(&format!("xform {:?}", id));
         st.tree.objects[id].transform = t;
     }
@@ -452,6 +483,9 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
             st.will_change("visible");
             st.tree.objects[id].visible = vis;
         }
+        if reset_button(ui, st, id, gex_core::blueprint::VISIBLE) {
+            st.reset_to_blueprint(id, gex_core::blueprint::VISIBLE);
+        }
     });
     ui.horizontal(|ui| {
         ui.label(RichText::new(kind.name()).color(theme::text_dim()));
@@ -520,6 +554,8 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
     let custom = egui::CollapsingHeader::new("Custom properties").id_salt(("insp", &okey, "Custom properties")).default_open(st.inspector_mem.is_open(&okey, "Custom properties")).show(ui, |ui| {
         let keys: Vec<String> = st.tree.objects[id].props.keys().filter(|k| !defaults.contains(&k.as_str()) && k.as_str() != crate::icons::PROP && k.as_str() != crate::panels::OBJECT_TYPE_PROP && k.as_str() != COLOR_PROP && !vars.contains(k)).cloned().collect();
         let mut remove = None;
+        let mut reset: Option<String> = None;
+        let from_blueprint: Vec<String> = st.instance_base(id).map(|b| b.props.keys().cloned().collect()).unwrap_or_default();
         // (No grid at all when there are none: an empty one leaves a gap.)
         if !keys.is_empty() {
         egui::Grid::new("custom props").num_columns(3).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
@@ -530,7 +566,12 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
                     st.will_change(&format!("prop {:?} {}", id, k));
                     st.tree.objects[id].props.insert(k.clone(), v);
                 }
-                if ui.small_button("✖").tip("remove this property").clicked() {
+                // On an instance, a property its blueprint has can be reset, not removed.
+                if from_blueprint.contains(&k) {
+                    if reset_button(ui, st, id, &k) {
+                        reset = Some(k.clone());
+                    }
+                } else if ui.small_button("✖").tip("remove this property").clicked() {
                     remove = Some(k.clone());
                 }
                 ui.end_row();
@@ -540,6 +581,9 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
         if let Some(k) = remove {
             st.will_change("remove prop");
             st.tree.objects[id].props.remove(&k);
+        }
+        if let Some(k) = reset {
+            st.reset_to_blueprint(id, &k);
         }
         // Custom properties: what scripts see as self.<name>.
         let mem_id = egui::Id::new("new prop name");
@@ -595,6 +639,9 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
                         }
                         st.tree.objects[id].props.insert(k.clone(), v);
                     }
+                    if reset_button(ui, st, id, k) {
+                        st.reset_to_blueprint(id, k);
+                    }
                     crate::docs::mark(ui, row.union(ui.min_rect().intersect(egui::Rect::everything_below(row.top())).intersect(egui::Rect::everything_above(row.bottom() + 4.0))), format!("prop:{}.{}", kind.name(), k));
                     ui.end_row();
                 }
@@ -626,6 +673,9 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
                     if changed {
                         st.will_change(&format!("prop {:?} {}", id, k));
                         st.tree.objects[id].props.insert(k.clone(), v);
+                    }
+                    if reset_button(ui, st, id, k) {
+                        st.reset_to_blueprint(id, k);
                     }
                     ui.end_row();
                 }
