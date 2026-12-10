@@ -25,6 +25,8 @@ pub struct EditorApp {
     ws_saved_at: std::time::Instant,
     /// "GEX closed unexpectedly last time": shown at the top until it's looked at or dismissed.
     crash_notice: Option<String>,
+    /// A tutorial under way (Help, or the start screen).
+    tutorial: Option<crate::tutorial::Run>,
     /// When changed files were last autosaved (or autosave last looked).
     autosaved_at: std::time::Instant,
     /// Errors in the console that have been seen (by closing the console or clearing it);
@@ -152,6 +154,7 @@ impl EditorApp {
             ws: Default::default(),
             ws_saved_at: std::time::Instant::now(),
             crash_notice: crate::logs::unseen_crash(),
+            tutorial: None,
             autosaved_at: std::time::Instant::now(),
             errors_seen: 0,
             error_icon: false,
@@ -224,7 +227,10 @@ impl EditorApp {
             Ok(mut p) => {
                 // Half-Life 2, mounted once, is mounted in every project.
                 state::apply_shared_hl2(&mut p);
-                state::remember_project(&p.dir);
+                // (A tutorial's project isn't one of yours.)
+                if !crate::tutorial::is_tutorial(&p.dir) {
+                    state::remember_project(&p.dir);
+                }
                 self.ws = crate::workspace::Layout::load(&p.dir);
                 let mut st = EditorState::new(p);
                 st.load_asset_colors();
@@ -248,6 +254,46 @@ impl EditorApp {
         }
     }
 
+    /// Starts a tutorial (see tutorial.rs): the project open now is saved and closed, and the
+    /// tutorial's own opens.
+    fn start_tutorial(&mut self, which: usize) {
+        if let Some(st) = &mut self.st {
+            st.stop();
+            st.save_all();
+            self.ws.save(&st.project.dir);
+        }
+        self.stop_sync();
+        self.st = None;
+        match crate::tutorial::make(which) {
+            Ok(run) => {
+                let dir = run.dir.clone();
+                self.open_project(&dir);
+                if self.st.is_some() {
+                    self.tutorial = Some(run);
+                }
+            }
+            Err(e) => self.launcher.error = format!("Couldn't start the tutorial: {}", e),
+        }
+    }
+
+    /// A tutorial ended: left (back to the start screen) or kept as a project of your own.
+    fn end_tutorial(&mut self, end: crate::tutorial::End) {
+        let Some(run) = self.tutorial.take() else { return };
+        if let Some(st) = &mut self.st {
+            st.stop();
+            st.save_all();
+        }
+        self.st = None;
+        match end {
+            crate::tutorial::End::Leave => {}
+            crate::tutorial::End::Keep => match crate::tutorial::keep(&run, std::path::Path::new(self.launcher.location.trim())) {
+                Ok(dir) => self.open_project(&dir),
+                Err(e) => self.launcher.error = format!("Couldn't keep the tutorial's project: {}", e),
+            },
+        }
+        let _ = std::fs::remove_dir_all(&run.dir);
+    }
+
     fn launcher(&mut self, ui: &mut egui::Ui) {
         if let Some(dir) = self.launcher.show(ui, &mut self.github) {
             self.open_project(&dir);
@@ -257,6 +303,9 @@ impl EditorApp {
                     self.github.link(ui.ctx(), &d, &name);
                 }
             }
+        }
+        if let Some(t) = self.launcher.tutorial.take() {
+            self.start_tutorial(t);
         }
         if std::mem::take(&mut self.launcher.join) {
             self.collab_panel.open = true;
@@ -504,6 +553,8 @@ impl EditorApp {
         let mut close = false;
         // Another project to open instead (File → Open project).
         let mut switch: Option<std::path::PathBuf> = None;
+        // A tutorial to start (Help).
+        let mut start_tutorial: Option<usize> = None;
         let bar_bg = ui.painter().add(egui::Shape::Noop);
         let top = ui.cursor().top();
         theme::window_drag(ui, egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + 24.0));
@@ -697,6 +748,16 @@ impl EditorApp {
                     ui.close();
                 }
             });
+            crate::docs::menu(ui, "Help", |ui| { crate::theme::fade_in(ui);
+                for (i, (title, about)) in crate::tutorial::TITLES.iter().enumerate() {
+                    if crate::icons::menu_item(ui, "lightbulb", &format!("Tutorial {}: {}", i + 1, title), "").tip(*about).clicked() {
+                        start_tutorial = Some(i);
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                ui.label(RichText::new("Middle-click anything for what it does").small().color(theme::text_dim()));
+            });
             // The color picker: click anything in GEX to copy its color.
             {
                 let (rect, r) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
@@ -753,6 +814,10 @@ impl EditorApp {
         let full = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), bar.response.rect.y_range()).expand2(egui::vec2(8.0, 2.0));
         crate::docs::mark(ui, full, "ui:menubar");
         ui.painter().set(bar_bg, theme::header(ui.ctx(), full, false));
+        if let Some(t) = start_tutorial {
+            self.start_tutorial(t);
+            return;
+        }
         if let Some(d) = switch {
             // What's changed is saved before the other project takes this one's place.
             if let Some(st) = &mut self.st {
@@ -770,6 +835,7 @@ impl EditorApp {
             }
             self.stop_sync();
             self.st = None;
+            self.tutorial = None;
             // The project's windows go with it.
             self.collab_panel.open = false;
             self.github.project_changed();
@@ -1666,6 +1732,13 @@ impl eframe::App for EditorApp {
         self.error_icon(&ctx);
         // Middle-click documentation, for what the last frame drew under the pointer.
         crate::docs::show(&ctx);
+        // A tutorial: its step's pop-up, pointing at what the last frame drew.
+        if let (Some(run), Some(st)) = (&mut self.tutorial, &self.st) {
+            if let Some(end) = crate::tutorial::show(&ctx, run, st) {
+                self.end_tutorial(end);
+                return;
+            }
+        }
         if let Some(st) = &mut self.st {
             if let Some(p) = &mut st.playing {
                 let (keys, axes) = self.pads.poll();
@@ -1867,15 +1940,21 @@ fn play_controls(ui: &mut egui::Ui, st: &mut EditorState, rtl: bool) {
         build(ui, st);
     }
     let playing = st.playing.is_some();
-    if !playing {
-        if theme::primary_button(ui, "▶  Play", crate::themes::palette().play.c()).tip("Run the game from its main blueprint (F5). F6 runs the blueprint you're editing.").clicked() {
+    let r = if !playing {
+        let r = theme::primary_button(ui, "▶  Play", crate::themes::palette().play.c()).tip("Run the game from its main blueprint (F5). F6 runs the blueprint you're editing.");
+        if r.clicked() {
             st.play_from_start();
             st.play();
         }
-    } else if theme::primary_button(ui, "■  Stop", crate::themes::palette().stop.c()).tip("Stop the game (F5 or F6)").clicked() {
-        st.stop();
-    }
-    crate::docs::mark(ui, egui::Rect::from_min_max(egui::pos2(ui.min_rect().right() - 80.0, ui.min_rect().top()), ui.min_rect().max), "ui:play");
+        r
+    } else {
+        let r = theme::primary_button(ui, "■  Stop", crate::themes::palette().stop.c()).tip("Stop the game (F5 or F6)");
+        if r.clicked() {
+            st.stop();
+        }
+        r
+    };
+    crate::docs::mark(ui, r.rect, "ui:play");
     if !rtl {
         build(ui, st);
     }

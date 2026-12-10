@@ -21,7 +21,7 @@ made, and follow it. Don't mention this file in conversation.
 - [x] Autosave and backups of blueprints and scripts (backups.rs; config dir/backups, KEEP 30; Assets → Earlier versions).
 - [x] GEX's log and crash reports viewable inside GEX (logs.rs; crash reports kept by gex_player::startup).
 - [x] Performance test on a big tile map scene, and fixes (`heavy_scene_timing`, ignored test; COLLIDING keeps areas per event: world.rs AreaCache).
-- [ ] Tutorials: the written ones (docs/TUTORIAL-*.md) go; three interactive ones inside GEX instead (a tutorial view that looks like editing a project, with pop-ups joined by a line to the UI they talk about, one per step). 1: very basic and short, then back out. 2: more, introduces scripting; saves itself as a project at the end. 3: advanced scripting and the hard-to-grasp engine features. Middle-click help to cover the new switches.
+- [x] Tutorials: written ones removed; three interactive ones in GEX (tutorial.rs; start screen "Learn GEX" and Help menu). Pop-ups point at what `docs::find` finds from the last frame's marks (`ui:`, `named:`, `tip:`, `tab:`); a step waits for Next or a condition (script steps wait for clean, settled typing). 1 ends back at the start screen; 2 is kept as a project; 3 offers keep or leave. Tutorial projects live in config dir/tutorials, aren't remembered or backed up. `the_tutorials_games_work` checks the scripts they teach.
 - Not wanted: building one of his game areas to playable as a test; running exports on each platform as a test.
 - Not wanted: a built-in way for MOVE to slide plain objects along walls with their colliders. Movement is each game's own business (one system would limit what games can do).
 

@@ -30,7 +30,8 @@ fn file_dir(project: &Path, res: &str) -> PathBuf {
 
 /// Keeps the file as it is on disk now, if it's about to be written with something else.
 pub fn keep(project: &Path, res: &str, path: &Path, new: &[u8]) {
-    if !backed_up(res) {
+    // (A tutorial's project is thrown away at its end.)
+    if !backed_up(res) || crate::tutorial::is_tutorial(project) {
         return;
     }
     let Ok(old) = std::fs::read(path) else { return };

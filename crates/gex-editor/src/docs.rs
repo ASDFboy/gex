@@ -28,6 +28,26 @@ fn marks_id() -> egui::Id {
     egui::Id::new("gex doc marks")
 }
 
+fn last_id() -> egui::Id {
+    egui::Id::new("gex doc marks last")
+}
+
+/// Where the last frame drew something: `ui:<topic>` (an area), `named:<title>` (a control
+/// with that name, like a menu), or `tip:<words>` (a control whose hover text has the words).
+pub fn find(ctx: &egui::Context, pattern: &str) -> Option<Rect> {
+    let marks = ctx.data(|d| d.get_temp::<Marks>(last_id())).unwrap_or_default().0;
+    let fits = |m: &&Mark| {
+        if let Some(t) = pattern.strip_prefix("named:") {
+            m.topic.strip_prefix("tip:").is_some_and(|r| r.starts_with(&format!("{}\u{1}", t)))
+        } else if let Some(w) = pattern.strip_prefix("tip:") {
+            m.topic.starts_with("tip:") && m.topic.contains(w)
+        } else {
+            m.topic == pattern
+        }
+    };
+    marks.iter().rev().filter(fits).map(|m| m.rect).find(|r| r.is_positive())
+}
+
 /// Says "this area is about `topic`" for this frame.
 pub fn mark(ui: &egui::Ui, rect: Rect, topic: impl Into<String>) {
     let m = Mark { rect: rect.intersect(ui.clip_rect()), layer: ui.layer_id(), topic: topic.into() };
@@ -65,6 +85,7 @@ impl Tip for egui::Response {
 /// What the menus are for, by label.
 const MENUS: &[(&str, &str)] = &[
     ("File", "Saving, opening and making blueprints, project settings, exporting the game, closing the project."),
+    ("Help", "The tutorials: GEX itself, with a box for each step pointing at the part it's about."),
     ("Edit", "Undo and redo, and duplicating or deleting the selected objects."),
     ("Object", "Adds an object to the blueprint being edited."),
     ("View", "Which panels show, tool windows (Timeline, Profiler), find in files, and the layout."),
@@ -138,6 +159,8 @@ pub fn open(ctx: &egui::Context, topic: impl Into<String>) {
 /// Call once a frame after everything is drawn.
 pub fn show(ctx: &egui::Context) {
     let marks = ctx.data_mut(|d| std::mem::take(d.get_temp_mut_or_default::<Marks>(marks_id()))).0;
+    // (Kept for the tutorials' pop-ups, which point at what the last frame drew.)
+    ctx.data_mut(|d| d.insert_temp(last_id(), Marks(marks.clone())));
     let open_id = egui::Id::new("gex doc open");
     let direct_id = egui::Id::new("gex doc direct frame");
     if clicked(ctx) {

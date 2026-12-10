@@ -146,11 +146,10 @@ and start it again.
 
 ## Learn it
 
-1. [Tutorial 1: the basics](docs/TUTORIAL-1-BASICS.md): objects, scripts, collisions, reusable
-   blueprints, a score, a menu, export.
-2. [Tutorial 2: going further](docs/TUTORIAL-2-ADVANCED.md): physics, tilemaps and pathfinding,
-   animation, cameras, tweens and particles, UI, input actions, saving, 3D, first person,
-   Half-Life 2 assets, debugging.
+1. The tutorials, inside GEX (on the start screen, and in Help): GEX itself with a box for each
+   step pointing at what it's about. The basics; your first script; going further (blueprints
+   and instances, objects talking, timers, the origin, solids and colliders, data that lasts).
+2. Middle-click anything in GEX for what it does.
 3. Reference: [every object](docs/OBJECTS.md), [every script event and command](docs/SCRIPTING.md),
    [graphics and physics settings](docs/SETTINGS.md) (all changeable from scripts while playing),
    [the built-in placeholder art](docs/PLACEHOLDERS.md) (`gex://`: 700 shapes, patterns, icons

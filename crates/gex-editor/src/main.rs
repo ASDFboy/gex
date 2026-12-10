@@ -13,6 +13,7 @@
 mod app;
 mod backups;
 mod logs;
+mod tutorial;
 pub use gex_player::{gamepad, hitch, text, ui_layer};
 mod code;
 mod code_schemes;
