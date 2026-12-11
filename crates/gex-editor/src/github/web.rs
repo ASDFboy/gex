@@ -52,9 +52,24 @@ pub fn api_raw(token: &str, method: &str, path: &str, body: Option<&Value>) -> R
     Ok((code, serde_json::from_slice(&out).unwrap_or(Value::Null)))
 }
 
+/// `api_raw` without holding up the page (syncing and getting projects: many calls).
+async fn api(token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
+    let auth = format!("Bearer {}", token);
+    let mut h = vec![("Accept", "application/vnd.github+json"), ("X-GitHub-Api-Version", "2022-11-28"), ("Authorization", auth.as_str())];
+    let text = body.map(|b| b.to_string());
+    if text.is_some() {
+        h.push(("Content-Type", "application/json"));
+    }
+    let (code, out) = crate::web::fetch(method, &format!("{}{}", api_base(), path), &h, text.as_deref().map(str::as_bytes)).await.map_err(|e| format!("{}{}", OFFLINE, e))?;
+    Ok((code, serde_json::from_slice(&out).unwrap_or(Value::Null)))
+}
+
+/// Files fetched or sent at once.
+const AT_ONCE: usize = 8;
+
 /// A call that must work (2xx).
-fn call(t: &str, method: &str, path: &str, body: Option<&Value>, what: &str) -> Result<Value, String> {
-    let (code, v) = api_raw(t, method, path, body)?;
+async fn call(t: &str, method: &str, path: &str, body: Option<&Value>, what: &str) -> Result<Value, String> {
+    let (code, v) = api(t, method, path, body).await?;
     match code {
         200..=299 => Ok(v),
         401 => Err(format!("{}GitHub didn't accept the token", SIGN_IN)),
@@ -155,8 +170,8 @@ fn here(dir: &Path) -> (BTreeMap<String, String>, Vec<String>) {
 }
 
 /// What GitHub has: (commit, its tree, its time in seconds, path → blob id). None: empty repository.
-fn there(t: &str, l: &Link, base: &Base) -> Result<Option<(String, String, i64, BTreeMap<String, String>)>, String> {
-    let (code, r) = api_raw(t, "GET", &format!("/repos/{}/{}/git/ref/heads/{}", l.owner, l.repo, BRANCH), None)?;
+async fn there(t: &str, l: &Link, base: &Base) -> Result<Option<(String, String, i64, BTreeMap<String, String>)>, String> {
+    let (code, r) = api(t, "GET", &format!("/repos/{}/{}/git/ref/heads/{}", l.owner, l.repo, BRANCH), None).await?;
     if code == 404 || code == 409 {
         return Ok(None);
     }
@@ -167,13 +182,13 @@ fn there(t: &str, l: &Link, base: &Base) -> Result<Option<(String, String, i64, 
         return Err(api_error("couldn't read the repository", code, &r));
     }
     let commit = r.pointer("/object/sha").and_then(Value::as_str).ok_or("GitHub sent no commit")?.to_string();
-    let c = call(t, "GET", &format!("/repos/{}/{}/git/commits/{}", l.owner, l.repo, commit), None, "couldn't read the repository")?;
+    let c = call(t, "GET", &format!("/repos/{}/{}/git/commits/{}", l.owner, l.repo, commit), None, "couldn't read the repository").await?;
     let tree = c.pointer("/tree/sha").and_then(Value::as_str).unwrap_or("").to_string();
     let when = c.pointer("/committer/date").and_then(Value::as_str).and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok()).map(|d| d.timestamp()).unwrap_or(0);
     if commit == base.commit {
         return Ok(Some((commit, tree, when, base.files.clone())));
     }
-    let tr = call(t, "GET", &format!("/repos/{}/{}/git/trees/{}?recursive=1", l.owner, l.repo, tree), None, "couldn't read the repository")?;
+    let tr = call(t, "GET", &format!("/repos/{}/{}/git/trees/{}?recursive=1", l.owner, l.repo, tree), None, "couldn't read the repository").await?;
     if tr.get("truncated").and_then(Value::as_bool) == Some(true) {
         return Err("the project has too many files for GitHub to list at once".into());
     }
@@ -190,8 +205,8 @@ fn there(t: &str, l: &Link, base: &Base) -> Result<Option<(String, String, i64, 
     Ok(Some((commit, tree, when, files)))
 }
 
-fn fetch_blob(t: &str, l: &Link, sha: &str) -> Result<Vec<u8>, String> {
-    let v = call(t, "GET", &format!("/repos/{}/{}/git/blobs/{}", l.owner, l.repo, sha), None, "couldn't get a file")?;
+async fn fetch_blob(t: &str, l: &Link, sha: &str) -> Result<Vec<u8>, String> {
+    let v = call(t, "GET", &format!("/repos/{}/{}/git/blobs/{}", l.owner, l.repo, sha), None, "couldn't get a file").await?;
     let text: String = v.get("content").and_then(Value::as_str).unwrap_or("").split_whitespace().collect();
     base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| e.to_string())
 }
@@ -205,18 +220,18 @@ fn write_file(dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// The first commit of an empty repository (GitHub's API needs one before the rest).
-fn start_repo(t: &str, dir: &Path, l: &Link) -> Result<(), String> {
+async fn start_repo(t: &str, dir: &Path, l: &Link) -> Result<(), String> {
     let b = gex_core::disk::read(dir.join(".gitignore")).unwrap_or_default();
     let body = json!({"message": format!("Linked on {}", computer()), "content": base64::engine::general_purpose::STANDARD.encode(&b), "committer": {"name": l.owner, "email": l.email}});
-    call(t, "PUT", &format!("/repos/{}/{}/contents/.gitignore", l.owner, l.repo), Some(&body), "couldn't start the repository").map(|_| ())
+    call(t, "PUT", &format!("/repos/{}/{}/contents/.gitignore", l.owner, l.repo), Some(&body), "couldn't start the repository").await.map(|_| ())
 }
 
 /// One sync, as `super::sync_with` does with Git.
-pub fn sync_with(dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Synced, String> {
+pub async fn sync_with(dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Synced, String> {
     let t = token(false)?;
     ignore_file(dir);
     for attempt in 0..3 {
-        match once(&t, dir, l, merge, push_too)? {
+        match once(&t, dir, l, merge, push_too).await? {
             Some(out) => return Ok(out),
             // GitHub moved on meanwhile (another computer sent something): again.
             None if attempt < 2 => continue,
@@ -228,15 +243,15 @@ pub fn sync_with(dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Sy
 }
 
 /// None: GitHub changed while this sync was sending.
-fn once(t: &str, dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Option<Synced>, String> {
+async fn once(t: &str, dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Option<Synced>, String> {
     let base = load_base(dir);
     let (mine, too_big) = here(dir);
     let mut out = Synced { too_big, ..Default::default() };
-    let theirs = match there(t, l, &base)? {
+    let theirs = match there(t, l, &base).await? {
         Some(x) => x,
         None if push_too => {
-            start_repo(t, dir, l)?;
-            match there(t, l, &base)? {
+            start_repo(t, dir, l).await?;
+            match there(t, l, &base).await? {
                 Some(x) => x,
                 None => return Err("GitHub didn't start the repository".into()),
             }
@@ -274,7 +289,7 @@ fn once(t: &str, dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Op
             let (aside, other) = if mine_newer { ("other computer", r) } else { ("this computer", m) };
             let bytes = match (mine_newer, other) {
                 (_, None) => None,
-                (true, Some(sha)) => Some(fetch_blob(t, l, sha)?),
+                (true, Some(sha)) => Some(fetch_blob(t, l, sha).await?),
                 (false, Some(_)) => gex_core::disk::read(dir.join(p)).ok(),
             };
             if let Some(bytes) = bytes {
@@ -296,13 +311,12 @@ fn once(t: &str, dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Op
             out.conflicts.push(p.clone());
         }
     }
-    // Bring in.
+    // Bring in (a few files at a time).
+    let wanted: Vec<(String, String)> = take.iter().filter_map(|(p, sha)| Some((p.clone(), sha.clone()?))).collect();
+    fetch_all(t, l, dir, &wanted, &|_, _| {}).await?;
     for (p, sha) in &take {
-        match sha {
-            Some(sha) => write_file(dir, p, &fetch_blob(t, l, sha)?)?,
-            None => {
-                let _ = gex_core::disk::remove_file(dir.join(p));
-            }
+        if sha.is_none() {
+            let _ = gex_core::disk::remove_file(dir.join(p));
         }
         out.pulled.push(p.clone());
     }
@@ -317,25 +331,30 @@ fn once(t: &str, dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Op
     let mut new_base = Base { commit: if held.is_empty() { commit.clone() } else { base.commit.clone() }, files: agreed };
     // Send: only when nothing from there is waiting (as Git refuses to push then).
     if push_too && held.is_empty() && !send.is_empty() {
-        let mut entries = Vec::new();
-        for (p, sha) in &send {
-            match sha {
-                Some(_) => {
-                    let bytes = gex_core::disk::read(dir.join(p)).map_err(|e| format!("couldn't read {}: {}", p, e))?;
-                    let v = call(t, "POST", &format!("/repos/{}/{}/git/blobs", l.owner, l.repo), Some(&json!({"content": base64::engine::general_purpose::STANDARD.encode(&bytes), "encoding": "base64"})), "couldn't send a file")?;
-                    let sha = v.get("sha").and_then(Value::as_str).unwrap_or("").to_string();
-                    entries.push(json!({"path": p, "mode": "100644", "type": "blob", "sha": sha}));
-                }
-                None => entries.push(json!({"path": p, "mode": "100644", "type": "blob", "sha": Value::Null})),
-            }
-        }
-        let tr = call(t, "POST", &format!("/repos/{}/{}/git/trees", l.owner, l.repo), Some(&json!({"base_tree": tree, "tree": entries})), "couldn't send the project")?;
+        // Each file sent (a few at a time).
+        use futures_util::stream::{self, StreamExt, TryStreamExt};
+        let entries: Vec<Value> = stream::iter(send.iter())
+            .map(|(p, sha)| async move {
+                Ok::<Value, String>(match sha {
+                    Some(_) => {
+                        let bytes = gex_core::disk::read(dir.join(p)).map_err(|e| format!("couldn't read {}: {}", p, e))?;
+                        let v = call(t, "POST", &format!("/repos/{}/{}/git/blobs", l.owner, l.repo), Some(&json!({"content": base64::engine::general_purpose::STANDARD.encode(&bytes), "encoding": "base64"})), "couldn't send a file").await?;
+                        let sha = v.get("sha").and_then(Value::as_str).unwrap_or("").to_string();
+                        json!({"path": p, "mode": "100644", "type": "blob", "sha": sha})
+                    }
+                    None => json!({"path": p, "mode": "100644", "type": "blob", "sha": Value::Null}),
+                })
+            })
+            .buffered(AT_ONCE)
+            .try_collect()
+            .await?;
+        let tr = call(t, "POST", &format!("/repos/{}/{}/git/trees", l.owner, l.repo), Some(&json!({"base_tree": tree, "tree": entries})), "couldn't send the project").await?;
         let new_tree = tr.get("sha").and_then(Value::as_str).unwrap_or("").to_string();
         let now = chrono::Utc::now().to_rfc3339();
         let who = json!({"name": l.owner, "email": l.email, "date": now});
-        let c = call(t, "POST", &format!("/repos/{}/{}/git/commits", l.owner, l.repo), Some(&json!({"message": format!("Saved on {}", computer()), "tree": new_tree, "parents": [commit], "author": who, "committer": who})), "couldn't send the project")?;
+        let c = call(t, "POST", &format!("/repos/{}/{}/git/commits", l.owner, l.repo), Some(&json!({"message": format!("Saved on {}", computer()), "tree": new_tree, "parents": [commit], "author": who, "committer": who})), "couldn't send the project").await?;
         let new_commit = c.get("sha").and_then(Value::as_str).unwrap_or("").to_string();
-        let (code, v) = api_raw(t, "PATCH", &format!("/repos/{}/{}/git/refs/heads/{}", l.owner, l.repo, BRANCH), Some(&json!({"sha": new_commit, "force": false})))?;
+        let (code, v) = api(t, "PATCH", &format!("/repos/{}/{}/git/refs/heads/{}", l.owner, l.repo, BRANCH), Some(&json!({"sha": new_commit, "force": false}))).await?;
         match code {
             200 => {}
             // Not a fast-forward: someone else sent first.
@@ -357,24 +376,38 @@ fn once(t: &str, dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Op
     Ok(Some(out))
 }
 
-/// Gets a linked project into `dir` (everything GitHub has).
-pub fn get_into(r: &Repo, email: &str, dir: &Path) -> Result<(), String> {
+/// Fetches `files` (path, blob id) into `dir`, a few at a time; `got(done, of)` after each.
+async fn fetch_all(t: &str, l: &Link, dir: &Path, files: &[(String, String)], got: &dyn Fn(usize, usize)) -> Result<(), String> {
+    use futures_util::stream::{self, StreamExt};
+    let mut done = 0;
+    let mut s = stream::iter(files.iter()).map(|(p, sha)| async move { fetch_blob(t, l, sha).await.map(|b| (p, b)) }).buffer_unordered(AT_ONCE);
+    while let Some(r) = s.next().await {
+        let (p, bytes) = r?;
+        write_file(dir, p, &bytes)?;
+        done += 1;
+        got(done, files.len());
+    }
+    Ok(())
+}
+
+/// Gets a linked project into `dir` (everything GitHub has), saying how far it's got.
+pub async fn get_into(r: &Repo, email: &str, dir: &Path, say: &dyn Fn(&str)) -> Result<(), String> {
     let t = token(false)?;
     let l = Link { owner: r.owner.clone(), repo: r.name.clone(), email: email.to_string() };
-    let Some((commit, _, _, files)) = there(&t, &l, &Base::default())? else {
+    let Some((commit, _, _, files)) = there(&t, &l, &Base::default()).await? else {
         return Err(format!("{} is empty", r.name));
     };
-    for (p, sha) in &files {
-        write_file(dir, p, &fetch_blob(&t, &l, sha)?)?;
-    }
+    let list: Vec<(String, String)> = files.iter().map(|(p, s)| (p.clone(), s.clone())).collect();
+    say(&format!("Getting the project: 0 of {} files…", list.len()));
+    fetch_all(&t, &l, dir, &list, &|n, of| say(&format!("Getting the project: {} of {} files…", n, of))).await?;
     save_base(dir, &Base { commit, files });
     save_link(dir, &l)
 }
 
 /// Linking a project (the repository is made): what's here goes up, what's there comes in.
-pub fn first_sync(dir: &Path, l: &Link) -> Result<(), String> {
+pub async fn first_sync(dir: &Path, l: &Link) -> Result<(), String> {
     save_link(dir, l)?;
-    let r = sync_with(dir, l, true, true);
+    let r = sync_with(dir, l, true, true).await;
     if r.is_err() {
         let _ = gex_core::disk::remove_file(super::link_path(dir));
     }

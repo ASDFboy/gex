@@ -55,6 +55,12 @@ jobs:
           cd .github/ci && npm init -y >/dev/null && npm install playwright@1.49.1 >/dev/null
           npx playwright install --with-deps chromium >/dev/null
           node web-editor-check.js http://localhost:8650/editor/ ../../check-game.zip ../../web-editor
+      - name: Get a project from GitHub in Chromium
+        run: |
+          # A fake GitHub, answering each request after 50 ms like the real one over the internet.
+          (python3 .github/ci/fake-github.py 8770 0.05 >/dev/null 2>&1 &)
+          sleep 1
+          cd .github/ci && node web-github-check.js http://localhost:8650/editor/ http://127.0.0.1:8770 check-game ../../web-editor-github
       - uses: actions/upload-artifact@v4
         if: always()
         with:

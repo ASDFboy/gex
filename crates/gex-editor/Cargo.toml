@@ -58,8 +58,10 @@ base64 = "0.22"
 sha1 = "0.11"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
+# Getting many files from GitHub at once (a few at a time).
+futures-util = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "Element", "Storage", "console", "Location", "Navigator", "XmlHttpRequest", "WebSocket", "BinaryType", "MessageEvent", "CloseEvent", "Event"] }
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "Element", "Storage", "console", "Location", "Navigator", "XmlHttpRequest", "Request", "RequestInit", "Response", "Headers", "WebSocket", "BinaryType", "MessageEvent", "CloseEvent", "Event"] }
 wgpu = { version = "30", features = ["webgl"] }
 getrandom = { version = "0.4", features = ["wasm_js"] }
 getrandom_03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }

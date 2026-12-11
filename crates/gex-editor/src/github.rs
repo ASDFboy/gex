@@ -384,17 +384,16 @@ pub struct Synced {
 }
 
 /// One sync: commit what's saved here, bring in what's new there (when `merge`), send it all.
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub fn sync(dir: &Path, l: &Link, merge: bool) -> Result<Synced, String> {
     sync_with(dir, l, merge, true)
 }
 
 /// A sync that sends (`push`) or only brings in. When the project here is file for file what
 /// GitHub has, nothing is committed or sent.
+/// (In a browser: `web::sync_with`, which doesn't hold up the page.)
+#[cfg(not(target_arch = "wasm32"))]
 pub fn sync_with(dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Synced, String> {
-    #[cfg(target_arch = "wasm32")]
-    return web::sync_with(dir, l, merge, push_too);
-    #[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
     // A merge cut short (GEX closed in the middle): finished first.
     if dir.join(".git").join("MERGE_HEAD").fs_exists() {
         let _ = git(dir, &["add", "-A"]);
@@ -547,11 +546,9 @@ fn link(dir: &Path, name: &str, say: &dyn Fn(&str)) -> Result<Link, String> {
     drop(t);
     let l = Link { owner: login, repo: name.to_string(), email };
     say("Sending the project…");
+    // (In a browser the caller sends it: `web::first_sync`, without holding up the page.)
     #[cfg(target_arch = "wasm32")]
-    {
-        web::first_sync(dir, &l)?;
-        return Ok(l);
-    }
+    return Ok(l);
     #[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
     if !dir.join(".git").fs_is_dir() {
         git(dir, &["init", "-q", "-b", BRANCH])?;
@@ -615,13 +612,13 @@ fn list_repos(ask: bool) -> Result<(Vec<Repo>, String), String> {
     Ok((out, email))
 }
 
-/// Gets a linked project onto this computer, in `base`/<name> (or "<name> (2)"... if taken).
-fn get(r: &Repo, email: &str, base: &Path, say: &dyn Fn(&str)) -> Result<PathBuf, String> {
+/// Where a project from GitHub goes: Ok(existing copy) or Err(new empty folder to fill).
+fn get_dir(r: &Repo, base: &Path) -> Result<Result<PathBuf, PathBuf>, String> {
     let name = repo_name(&r.name);
     let same = |d: &Path| link_of(d).is_some_and(|l| l.owner.eq_ignore_ascii_case(&r.owner) && l.repo.eq_ignore_ascii_case(&r.name));
     // Already on this computer (got before): that copy, brought up to date when it opens.
     if let Some(d) = crate::state::recent_projects().into_iter().find(|d| same(d)).or_else(|| Some(base.join(&name)).filter(|d| same(d))) {
-        return Ok(d);
+        return Ok(Ok(d));
     }
     let mut dir = base.join(&name);
     let mut n = 2;
@@ -630,20 +627,36 @@ fn get(r: &Repo, email: &str, base: &Path, say: &dyn Fn(&str)) -> Result<PathBuf
         n += 1;
     }
     gex_core::disk::create_dir_all(base).map_err(|e| format!("couldn't make {}: {}", base.display(), e))?;
+    Ok(Err(dir))
+}
+
+/// In a browser: a project from GitHub, fetched without holding up the page.
+#[cfg(target_arch = "wasm32")]
+async fn get_web(r: &Repo, email: &str, base: &Path, say: &dyn Fn(&str)) -> Result<PathBuf, String> {
+    let dir = match get_dir(r, base)? {
+        Ok(d) => return Ok(d),
+        Err(d) => d,
+    };
     say("Getting the project…");
-    #[cfg(target_arch = "wasm32")]
-    {
-        gex_core::disk::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        if let Err(e) = web::get_into(r, email, &dir) {
-            let _ = gex_core::disk::remove_dir_all(&dir);
-            return Err(format!("couldn't get it: {}", e));
-        }
-        if !dir.join(gex_core::project::PROJECT_FILE).fs_is_file() {
-            return Err(format!("{} doesn't have a GEX project in it", r.name));
-        }
-        return Ok(dir);
+    gex_core::disk::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    if let Err(e) = web::get_into(r, email, &dir, say).await {
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        return Err(format!("couldn't get it: {}", e));
     }
-    #[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
+    if !dir.join(gex_core::project::PROJECT_FILE).fs_is_file() {
+        return Err(format!("{} doesn't have a GEX project in it", r.name));
+    }
+    Ok(dir)
+}
+
+/// Gets a linked project onto this computer, in `base`/<name> (or "<name> (2)"... if taken).
+#[cfg(not(target_arch = "wasm32"))]
+fn get(r: &Repo, email: &str, base: &Path, say: &dyn Fn(&str)) -> Result<PathBuf, String> {
+    let dir = match get_dir(r, base)? {
+        Ok(d) => return Ok(d),
+        Err(d) => d,
+    };
+    say("Getting the project…");
     let url = format!("https://github.com/{}/{}.git", r.owner, r.name);
     let cloned = git_signin_cmd(base)
         .and_then(|mut c| c.args(["clone", "-q", "-o", REMOTE, &url]).arg(&dir).stdin(Stdio::null()).output().map_err(|e| e.to_string()))
@@ -696,8 +709,8 @@ impl Syncer {
         {
             let Job::Sync { merge, all: _, push } = job;
             let (d, l, done, ctx) = (self.dir.clone(), self.link.clone(), self.done.clone(), self.ctx.clone());
-            crate::bg::spawn(move || {
-                let _ = done.send(sync_with(&d, &l, merge, push).map(Some));
+            wasm_bindgen_futures::spawn_local(async move {
+                let _ = done.send(web::sync_with(&d, &l, merge, push).await.map(Some));
                 ctx.request_repaint();
             });
             true
@@ -799,7 +812,10 @@ impl Syncer {
         {
             let _ = wait;
             if !self.busy {
-                let _ = sync_with(&self.dir, &self.link, true, true);
+                let (d, l) = (self.dir.clone(), self.link.clone());
+                wasm_bindgen_futures::spawn_local(async move {
+                    let _ = web::sync_with(&d, &l, true, true).await;
+                });
             }
             return;
         }
@@ -981,6 +997,24 @@ fn run(ctx: &egui::Context, f: impl FnOnce(&dyn Fn(&str)) -> Msg + Send + 'stati
     rx
 }
 
+/// `run` for work that waits on the network in a browser: the page keeps drawing meanwhile.
+#[cfg(target_arch = "wasm32")]
+fn run_async<F: std::future::Future<Output = Msg> + 'static>(ctx: &egui::Context, f: impl FnOnce(std::rc::Rc<dyn Fn(&str)>) -> F + 'static) -> Receiver<Msg> {
+    let (tx, rx) = channel();
+    let ctx = ctx.clone();
+    let (tx2, ctx2) = (tx.clone(), ctx.clone());
+    let say: std::rc::Rc<dyn Fn(&str)> = std::rc::Rc::new(move |s: &str| {
+        let _ = tx2.send(Msg::Say(s.to_string()));
+        ctx2.request_repaint();
+    });
+    wasm_bindgen_futures::spawn_local(async move {
+        let m = f(say).await;
+        let _ = tx.send(m);
+        ctx.request_repaint();
+    });
+    rx
+}
+
 impl Panel {
     /// Another project opened (or none): what was typed and shown for the last one goes.
     pub fn project_changed(&mut self) {
@@ -1114,7 +1148,14 @@ impl Panel {
         let email = self.account.as_ref().map(|a| a.email.clone()).unwrap_or_default();
         self.getting = Some(format!("{}/{}", r.owner, r.name));
         let base = base.to_path_buf();
-        self.job = Some(run(ctx, move |say| Msg::Got(get(&r, &email, &base, say))));
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.job = Some(run_async(ctx, move |say| async move { Msg::Got(get_web(&r, &email, &base, &*say).await) }));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.job = Some(run(ctx, move |say| Msg::Got(get(&r, &email, &base, say))));
+        }
     }
 
     /// Links a project (just made, or open) to a new private repository, in the background.
@@ -1124,7 +1165,20 @@ impl Panel {
         }
         self.error.clear();
         let (dir, name) = (dir.to_path_buf(), repo_name(name));
-        self.job = Some(run(ctx, move |say| Msg::Linked(dir.clone(), link(&dir, &name, say))));
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.job = Some(run_async(ctx, move |say| async move {
+                let r = match link(&dir, &name, &*say) {
+                    Ok(l) => web::first_sync(&dir, &l).await.map(|_| l),
+                    Err(e) => Err(e),
+                };
+                Msg::Linked(dir, r)
+            }));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.job = Some(run(ctx, move |say| Msg::Linked(dir.clone(), link(&dir, &name, say))));
+        }
     }
 
     pub fn start_sign_in(&mut self, ctx: &egui::Context) {

@@ -393,6 +393,29 @@ pub fn http(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8
     Ok((x.status().unwrap_or(0), text.encode_utf16().map(|c| c as u8).collect()))
 }
 
+/// The same as `http`, without holding up the page: the editor keeps drawing while it's on its
+/// way (for big or many downloads, like getting a project from GitHub).
+pub async fn fetch(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8]>) -> Result<(u16, Vec<u8>), String> {
+    use wasm_bindgen::JsCast;
+    let host = url.split('/').nth(2).unwrap_or(url).to_string();
+    let unreachable = move || format!("couldn't reach {} (offline, or the site doesn't let web pages download from it)", host);
+    let init = web_sys::RequestInit::new();
+    init.set_method(method);
+    let h = web_sys::Headers::new().map_err(|e| format!("{:?}", e))?;
+    for (k, v) in headers {
+        let _ = h.set(k, v);
+    }
+    init.set_headers(&h);
+    if let Some(b) = body {
+        init.set_body(&js_sys::Uint8Array::from(b).into());
+    }
+    let req = web_sys::Request::new_with_str_and_init(url, &init).map_err(|e| format!("{:?}", e))?;
+    let window = web_sys::window().ok_or("no window")?;
+    let resp: web_sys::Response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&req)).await.map_err(|_| unreachable())?.dyn_into().map_err(|_| unreachable())?;
+    let buf = wasm_bindgen_futures::JsFuture::from(resp.array_buffer().map_err(|_| unreachable())?).await.map_err(|_| unreachable())?;
+    Ok((resp.status(), js_sys::Uint8Array::new(&buf).to_vec()))
+}
+
 /// `http` GET that must succeed (2xx): the body.
 pub fn get(url: &str) -> Result<Vec<u8>, String> {
     let (code, body) = http("GET", url, &[], None)?;

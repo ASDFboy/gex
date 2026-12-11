@@ -246,6 +246,8 @@ impl Launcher {
                             let hot = ui.ctx().animate_bool_with_time(row.id, row.hovered(), 0.08);
                             ui.painter().rect(rect, 0.0, theme::mix(theme::glass_fill(), crate::themes::palette().tab.c(), hot), theme::glass_edge(), egui::StrokeKind::Inside);
                             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(10.0, 10.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+                            // (Its text isn't for selecting: a click anywhere on the row is the row's.)
+                            inner.style_mut().interaction.selectable_labels = false;
                             tile(&mut inner, &name, 36.0);
                             inner.add_space(6.0);
                             inner.vertical(|ui| {
@@ -304,6 +306,8 @@ impl Launcher {
                             let hot = ui.ctx().animate_bool_with_time(row.id, row.hovered(), 0.08);
                             ui.painter().rect(rect, 0.0, theme::mix(theme::glass_fill(), crate::themes::palette().tab.c(), hot), egui::Stroke::new(1.0, theme::alpha(theme::accent_dim(), 120)), egui::StrokeKind::Inside);
                             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(10.0, 10.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+                            // (Its text isn't for selecting: a click anywhere on the row is the row's.)
+                            inner.style_mut().interaction.selectable_labels = false;
                             tile(&mut inner, &r.name, 36.0);
                             inner.add_space(6.0);
                             inner.vertical(|ui| {
