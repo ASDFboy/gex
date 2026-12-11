@@ -266,6 +266,106 @@ fn pick(st: &EditorState, list: &RenderList, cams: &Cameras, screen: Vec2) -> Op
     })
 }
 
+/// Moves the editor camera to show the selected objects and what's under them.
+fn frame_selected(st: &mut EditorState, list: &RenderList, px: [u32; 2]) {
+    let sel: Vec<ObjectId> = st.selection.iter().copied().chain(st.selected).filter(|i| st.tree.contains(*i) && Some(*i) != st.tree.root).collect();
+    if sel.is_empty() {
+        return;
+    }
+    let under = |o: ObjectId| sel.iter().any(|s| *s == o || st.tree.is_ancestor(*s, o));
+    let mut pts: Vec<Vec3> = sel.iter().map(|i| st.tree.pivot(*i)).collect();
+    if st.mode_3d {
+        for m in list.meshes.iter().filter(|m| under(m.object)) {
+            for i in 0..8 {
+                let c = Vec3::new(if i & 1 == 0 { -0.5 } else { 0.5 }, if i & 2 == 0 { -0.5 } else { 0.5 }, if i & 4 == 0 { -0.5 } else { 0.5 });
+                pts.push(m.model.transform_point3(c));
+            }
+        }
+        let (mn, mx) = pts.iter().fold((pts[0], pts[0]), |(a, b), p| (a.min(*p), b.max(*p)));
+        let r = ((mx - mn).length() / 2.0).max(0.5);
+        st.cam3.target = (mn + mx) / 2.0;
+        st.cam3.distance = (r / (st.cam3.fov_deg.to_radians() / 2.0).sin() * 1.1).clamp(0.5, 5000.0);
+    } else {
+        let [dw, dh] = list.display.size();
+        for u in list.ui.iter().filter(|u| under(u.object)) {
+            let tl = u.top_left(Vec2::new(dw as f32, dh as f32));
+            pts.extend([tl.extend(0.0), (tl + u.size).extend(0.0)]);
+        }
+        for sp in list.sprites.iter().filter(|s| under(s.object)) {
+            let off = -sp.pivot * sp.size;
+            for c in [Vec2::ZERO, Vec2::new(sp.size.x, 0.0), sp.size, Vec2::new(0.0, sp.size.y)] {
+                pts.push(sp.model.transform_point3((c + off).extend(0.0)));
+            }
+        }
+        let (mn, mx) = pts.iter().fold((pts[0], pts[0]), |(a, b), p| (a.min(*p), b.max(*p)));
+        let size = (mx - mn).truncate().max(Vec2::splat(64.0));
+        st.cam2.center = ((mn + mx) / 2.0).truncate();
+        st.cam2.zoom = (px[0] as f32 / (size.x * 1.4)).min(px[1] as f32 / (size.y * 1.4)).clamp(0.05, 40.0);
+    }
+}
+
+/// Every object whose drawing overlaps a rectangle of the view (box select), in view pixels.
+fn pick_box(st: &EditorState, list: &RenderList, cams: &Cameras, a: Vec2, b: Vec2) -> Vec<ObjectId> {
+    let (lo, hi) = (a.min(b), a.max(b));
+    let mut out: Vec<ObjectId> = Vec::new();
+    let mut take = |id: ObjectId, pts: &[Vec2]| {
+        if pts.is_empty() || out.contains(&id) {
+            return;
+        }
+        let (mut mn, mut mx) = (pts[0], pts[0]);
+        for p in pts {
+            mn = mn.min(*p);
+            mx = mx.max(*p);
+        }
+        if mn.x <= hi.x && mx.x >= lo.x && mn.y <= hi.y && mx.y >= lo.y {
+            out.push(id);
+        }
+    };
+    if st.mode_3d {
+        for m in &list.meshes {
+            let pts: Vec<Vec2> = (0..8)
+                .filter_map(|i| {
+                    let c = Vec3::new(if i & 1 == 0 { -0.5 } else { 0.5 }, if i & 2 == 0 { -0.5 } else { 0.5 }, if i & 4 == 0 { -0.5 } else { 0.5 });
+                    cams.world_3d_to_screen(m.model.transform_point3(c))
+                })
+                .collect();
+            take(m.object, &pts);
+        }
+    } else {
+        let s2 = |p: Vec2| cams.world_2d_to_screen(p);
+        let [dw, dh] = list.display.size();
+        for u in &list.ui {
+            let tl = u.top_left(Vec2::new(dw as f32, dh as f32));
+            take(u.object, &[s2(tl), s2(tl + u.size)]);
+        }
+        for sp in &list.sprites {
+            let off = -sp.pivot * sp.size;
+            let pts: Vec<Vec2> = [Vec2::ZERO, Vec2::new(sp.size.x, 0.0), sp.size, Vec2::new(0.0, sp.size.y)].iter().map(|c| s2(sp.model.transform_point3((*c + off).extend(0.0)).truncate())).collect();
+            take(sp.object, &pts);
+        }
+        for l in list.labels.iter().filter(|l| !l.text.is_empty()) {
+            let size = Vec2::from(st.text_size(&l.text, l.size, &l.font, l.wrap));
+            let off = -l.anchor * size;
+            let pts: Vec<Vec2> = [Vec2::ZERO, Vec2::new(size.x, 0.0), size, Vec2::new(0.0, size.y)].iter().map(|c| s2(l.model.transform_point3((*c + off).extend(0.0)).truncate())).collect();
+            take(l.object, &pts);
+        }
+        for c in &list.colliders {
+            let h = c.size / 2.0;
+            let pts: Vec<Vec2> = [-h, Vec2::new(h.x, -h.y), h, Vec2::new(-h.x, h.y)].iter().map(|p| s2(c.model.transform_point3(p.extend(0.0)).truncate())).collect();
+            take(c.object, &pts);
+        }
+        let tree = &st.tree;
+        for id in tree.walk() {
+            if matches!(tree.objects[id].kind, ObjectKind::Object2D | ObjectKind::Camera2D) && Some(id) != tree.root {
+                take(id, &[s2(tree.pivot(id).truncate())]);
+            }
+        }
+    }
+    // Not the blueprint's root, and objects of the other mode stay out.
+    out.retain(|i| Some(*i) != st.tree.root && st.tree.get(*i).is_some_and(|n| n.kind.is_3d() == st.mode_3d || n.kind.is_ui()));
+    out
+}
+
 #[derive(Clone)]
 struct Drag {
     /// The dragged objects and their world transforms when the drag began.
@@ -492,6 +592,12 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         }
     }
 
+    // F: the view moves to show the selected objects (what they draw, or where they are).
+    if std::mem::take(&mut st.frame_selected) && !game_cam {
+        frame_selected(st, &list, px);
+        ui.ctx().request_repaint();
+    }
+
     // Painting tiles into the selected TileMap2D.
     let painting = !playing && !st.mode_3d && st.tile_brush.is_some() && st.selected.is_some_and(|s| st.tree.get(s).is_some_and(|n| n.kind == ObjectKind::TileMap2D));
     if painting {
@@ -515,6 +621,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     }
     // Select, drag objects (move / rotate / scale), box select, drop assets (editing only).
     let mut gizmo_draw: Option<(Gizmo, Option<Handle>)> = None;
+    let mut box_draw: Option<(Vec2, Vec2)> = None;
     if !playing && !painting {
         let drag_id = egui::Id::new("viewport drag");
         let ctrl = ui.input(|i| i.modifiers.command);
@@ -542,6 +649,10 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                     let starts = objects.iter().map(|(i, _)| (*i, st.tree.objects[*i].transform)).collect();
                     st.begin_change(if st.origin_mode { "drag origin" } else { "drag" });
                     ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot: g.pivot, screen_start: to_px(pp), handle, giz: g, starts }));
+                }
+                if grabbed.is_none() && hit.is_none() {
+                    // Empty space: a box selects what it touches (Ctrl adds to the selection).
+                    ui.data_mut(|d| d.insert_temp(drag_id.with("box"), to_px(pp)));
                 }
                 if let Some(h) = hit {
                     if !st.is_selected(h) {
@@ -684,6 +795,28 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                         st.tree.objects[*id].transform.set_from_matrix(parent_inv * world);
                     }
                 }
+            }
+        }
+        if let Some(a) = ui.data(|m| m.get_temp::<Vec2>(drag_id.with("box"))) {
+            let b = ui.input(|i| i.pointer.latest_pos()).or(pointer).map(to_px).unwrap_or(a);
+            if resp.drag_stopped() || !resp.dragged_by(egui::PointerButton::Primary) {
+                ui.data_mut(|m| m.remove::<Vec2>(drag_id.with("box")));
+                if a.distance(b) > 3.0 * ppp {
+                    let found = pick_box(st, &list, &cams, a, b);
+                    if !ctrl {
+                        st.select(None);
+                    }
+                    for id in found {
+                        if !st.is_selected(id) {
+                            st.toggle_select(id);
+                        }
+                    }
+                    if st.selected.is_none() && st.selection.is_empty() {
+                        st.select(st.tree.root);
+                    }
+                }
+            } else {
+                box_draw = Some((a, b));
             }
         }
         if resp.drag_stopped() {
@@ -829,6 +962,11 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     }
     if let Some((g, lit)) = gizmo_draw {
         g.paint(&ui.painter_at(rect), &cams, rect.min, ppp, lit);
+    }
+    if let Some((a, b)) = box_draw {
+        let r = Rect::from_two_pos(rect.min + egui::vec2(a.x, a.y) / ppp, rect.min + egui::vec2(b.x, b.y) / ppp);
+        let c = theme::accent();
+        ui.painter_at(rect).rect(r, 0.0, c.gamma_multiply(0.12), egui::Stroke::new(1.0, c), egui::StrokeKind::Inside);
     }
     if resp.has_focus() && playing {
         ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::good()), egui::StrokeKind::Inside);
