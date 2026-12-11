@@ -312,6 +312,10 @@ fn paint_tiles(ui: &egui::Ui, st: &mut EditorState, resp: &egui::Response, at: O
     use crate::state::TileTool;
     let Some(id) = st.selected else { return };
     let start_id = egui::Id::new("tile box start");
+    let pen_id = egui::Id::new("tile pen last cell");
+    if !ui.input(|i| i.pointer.primary_down()) {
+        ui.data_mut(|d| d.remove::<(i32, i32)>(pen_id));
+    }
     let (down, pressed, shift, alt) = ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed(), i.modifiers.shift, i.modifiers.alt));
     let n = &st.tree.objects[id];
     let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
@@ -328,10 +332,11 @@ fn paint_tiles(ui: &egui::Ui, st: &mut EditorState, resp: &egui::Response, at: O
     let mut changed = false;
     match (tool, cell) {
         (TileTool::Pen, Some((c, r))) if down && over => {
-            if grid.get(c, r) != brush {
-                grid.set(c, r, brush);
-                changed = true;
-            }
+            // From where the pointer was last frame: a quick move paints every cell it crossed.
+            let from = if pressed { None } else { ui.data(|d| d.get_temp::<(i32, i32)>(pen_id)) };
+            let (c0, r0) = from.unwrap_or((c, r));
+            changed = grid.line(c0, r0, c, r, brush);
+            ui.data_mut(|d| d.insert_temp(pen_id, (c, r)));
         }
         (TileTool::Pick, Some((c, r))) if pressed && over => {
             st.tile_brush = Some(grid.get(c, r).max(-1));

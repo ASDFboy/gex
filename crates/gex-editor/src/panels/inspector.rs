@@ -355,16 +355,7 @@ pub fn variant_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str) -> bool {
             ui.add(egui::TextEdit::multiline(s).code_editor().desired_rows(3).desired_width(f32::INFINITY)).changed()
         }
         Variant::Text(s) => ui.add(egui::TextEdit::singleline(s).desired_width(f32::INFINITY)).changed(),
-        Variant::Res(s) => {
-            let keep: fn(&str) -> bool = match key {
-                "shader" => |r: &str| r.ends_with(".wgsl") || r.ends_with(".jshader"),
-                "font" => |r: &str| [".ttf", ".otf", ".fnt"].iter().any(|x| r.to_lowercase().ends_with(x)),
-                "stream" => |r: &str| gex_assets::formats::is_audio(r) || gex_assets::formats::is_tracker(r),
-                k if k.contains("texture") || k.ends_with("_map") || k.starts_with("face_") || k == "heightmap" => gex_assets::formats::is_image,
-                _ => any_asset,
-            };
-            asset_field(ui, s, "drop an asset here", f32::INFINITY, keep)
-        }
+        Variant::Res(s) => asset_field(ui, s, "drop an asset here", f32::INFINITY, res_filter(key)),
         Variant::Color(c) => {
             let mut c32 = Color32::from_rgba_unmultiplied((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, (c[3] * 255.0) as u8);
             let r = ui.horizontal(|ui| {
@@ -468,6 +459,19 @@ fn project_assets(keep: fn(&str) -> bool) -> Vec<String> {
 }
 
 /// Any file that isn't GEX's own working data.
+/// Which files a property's "…" list offers: pictures for a texture or a tileset, sounds for a
+/// stream...
+pub fn res_filter(key: &str) -> fn(&str) -> bool {
+    match key {
+        "shader" => |r: &str| r.ends_with(".wgsl") || r.ends_with(".jshader"),
+        "font" => |r: &str| [".ttf", ".otf", ".fnt"].iter().any(|x| r.to_lowercase().ends_with(x)),
+        "stream" => |r: &str| gex_assets::formats::is_audio(r) || gex_assets::formats::is_tracker(r),
+        "clips" => |r: &str| r.ends_with(".anim") || r.ends_with(".janim"),
+        k if k.contains("texture") || k.ends_with("_map") || k.starts_with("face_") || k == "heightmap" || k == "tileset" => gex_assets::formats::is_image,
+        _ => any_asset,
+    }
+}
+
 pub fn any_asset(res: &str) -> bool {
     !res.ends_with(".sprite") && !res.ends_with(".jproj")
 }
@@ -925,5 +929,18 @@ mod picker_tests {
         assert_eq!(super::project_assets(gex_assets::formats::is_image), vec!["res://art/hero.png".to_string()]);
         assert_eq!(super::project_assets(super::any_asset), vec!["res://art/hero.png".to_string(), "res://main.jblueprint".to_string()]);
         let _ = gex_core::disk::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A TileMap2D's Tileset "…" list offers pictures (it once listed scripts and blueprints).
+    #[test]
+    fn asset_lists_offer_the_right_files() {
+        let tileset = super::res_filter("tileset");
+        assert!(tileset("res://tiles.png") && !tileset("res://main.jblueprint") && !tileset("res://mover.jlb"));
+        let clips = super::res_filter("clips");
+        assert!(clips("res://animations/main.anim") && !clips("res://tiles.png"));
+        assert!(super::res_filter("texture")("res://a.png") && !super::res_filter("stream")("res://a.png"));
     }
 }

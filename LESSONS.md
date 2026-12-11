@@ -15,11 +15,13 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - Dialogs go through `theme::dialog`; settings pages take Ctrl+Z through `undo_steps::asked` (no Undo buttons of their own).
 - GEX writes editor.ron (and other settings) back when it closes: stop it and wait before editing them for a test run.
 - Headless tests: keys need `xdotool windowfocus` + `--window`; a viewport click starts (then drops) an undo step.
+- egui's ScrollArea is at least 64 px tall even with less room, and then draws over what's below it: `.min_scrolled_height(0.0)` in panels that can get squeezed (the Blueprint list did).
 - Key names in tips and labels come from `shortcuts::tip`/`label` (never typed in text: people rebind keys). Counts use `theme::count` ("1 error", not "1 error(s)").
 
 ## Browser editor (wasm32)
 - `wasm-opt` on the editor saved nothing and broke the page ("WebAssembly.Table.set(): Argument 1 is invalid"): not used.
 - In a browser `std::env::temp_dir`, `Instant::now`, `SystemTime::now` and `thread::spawn` panic; `Path::exists`/`is_file`/`is_dir` quietly say no; `std::fs` fails. Use gex_core::disk, PathExt, gex_core::time, bg::spawn.
+- Playwright's Ctrl+V pastes nothing in headless Chrome (even in a plain textarea): to test pasting, dispatch `new ClipboardEvent('paste', {clipboardData})` with `setData('text', ...)` on `document.activeElement`.
 - A cross-origin frame (ogb2.net showing the editor) can't open folder pickers, and its browser storage is separate from the editor's own page.
 
 - rapier 2D `ColliderBuilder::triangle` is one-sided in practice: bodies fell through or were pushed out the wrong side. Ramp tiles use `convex_hull` instead.

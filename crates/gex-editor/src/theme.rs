@@ -276,8 +276,10 @@ pub fn apply_visuals(ctx: &egui::Context) {
 /// The window's own minimize, maximize and close buttons (the system title bar is off to save
 /// height). Call inside a right-to-left layout.
 pub fn window_buttons(ui: &mut egui::Ui) {
-    // (A browser tab has its own: none here.)
+    // (A browser tab has its own: none here, just a margin so what's beside them, the
+    // project's name, doesn't touch the page's edge.)
     if cfg!(target_arch = "wasm32") {
+        ui.add_space(8.0);
         return;
     }
     let ctx = ui.ctx().clone();

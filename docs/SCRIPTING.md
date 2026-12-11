@@ -502,8 +502,9 @@ Click the gutter next to a line in the script editor to set a breakpoint. When t
 stack, the function's locals and the script's outside variables; F8 continues, F10 runs one
 line. Right-click the gutter for a conditional breakpoint (it stops only when an expression like
 `hp < 10` is TRUE), and add watch expressions under the debugger: they're worked out, in the
-stopped function, each time the game stops. A script error shows in the Console with its file and line (click to jump there); that
-script stops until the game restarts while the rest keeps running. Saving a script while the
+stopped function, each time the game stops. A script error shows in the Console with its file and line (click to jump there); the rest of
+the event it happened in is skipped, and the script carries on with its next event (the same
+error shows once). Saving a script while the
 game runs reloads it in place, keeping its outside variables.
 
 ## Everything else

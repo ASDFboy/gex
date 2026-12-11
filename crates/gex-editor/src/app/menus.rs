@@ -365,10 +365,7 @@ impl EditorApp {
         let age = now - since;
         if !st.status.is_empty() && age < 4.0 {
             let fade = ((4.0 - age) / 0.6).clamp(0.0, 1.0) as f32;
-            let mut msg = st.status.clone();
-            if let Some(c) = msg.chars().next() {
-                msg.replace_range(..c.len_utf8(), &c.to_uppercase().to_string());
-            }
+            let msg = sentence_case(&st.status);
             // As wide as the column on the left (the blueprint's objects and properties) when
             // there is one, else a comfortable width; long messages wrap within it.
             let column: Option<(u64, egui::Rect)> = ctx.data(|d| d.get_temp(egui::Id::new(STATUS_COLUMN)));
@@ -389,4 +386,30 @@ impl EditorApp {
         }
     }
 
+}
+
+/// A message with a capital first letter, unless it starts with a file or path
+/// ("res://mover.jlb changed…", "main.jblueprint…"), which stays as written.
+pub(crate) fn sentence_case(msg: &str) -> String {
+    let first = msg.split_whitespace().next().unwrap_or("");
+    let is_name = first.contains("://") || first.contains('/') || first.contains('\\') || first.trim_end_matches([',', ':', '.']).contains('.');
+    let mut out = msg.to_string();
+    if let (false, Some(c)) = (is_name, msg.chars().next()) {
+        out.replace_range(..c.len_utf8(), &c.to_uppercase().to_string());
+    }
+    out
+}
+
+#[cfg(test)]
+mod sentence_tests {
+    /// Messages start with a capital, but a file name they start with is left as it is (they
+    /// once showed "Res://mover.jlb" and "Main.jblueprint").
+    #[test]
+    fn messages_keep_file_names_as_written() {
+        assert_eq!(super::sentence_case("saved"), "Saved");
+        assert_eq!(super::sentence_case("res://mover.jlb changed outside GEX"), "res://mover.jlb changed outside GEX");
+        assert_eq!(super::sentence_case("main.jblueprint changed outside GEX"), "main.jblueprint changed outside GEX");
+        assert_eq!(super::sentence_case("opened. Then"), "Opened. Then");
+        assert_eq!(super::sentence_case(""), "");
+    }
 }

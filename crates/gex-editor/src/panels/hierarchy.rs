@@ -40,7 +40,9 @@ pub fn hierarchy(ui: &mut egui::Ui, st: &mut EditorState) {
     }
     let shown = (!filter.trim().is_empty()).then(|| filtered(st.view_tree(), &filter.trim().to_lowercase()));
     let mut action: Option<Action> = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    // (No least height: when the Properties below take most of the column, the list gets only
+    // what's left instead of drawing over them.)
+    egui::ScrollArea::vertical().auto_shrink([false, false]).min_scrolled_height(0.0).show(ui, |ui| {
         // (The tree is read where it is: no copy of it every frame.)
         let st: &EditorState = st;
         let rows = Rows { playing, shown: shown.as_ref() };
@@ -453,6 +455,30 @@ mod tests {
         assert!(!st.view_flag(coins, LOCKED_PROP));
         st.tree.objects[root].props.insert(LOCKED_PROP.into(), Variant::Bool(true));
         assert!(st.view_flag(coins, LOCKED_PROP) && !st.view_flag(coins, HIDDEN_PROP));
+        let _ = gex_core::disk::remove_dir_all(&dir);
+    }
+
+    /// With little room left (the console open, Properties tall), the list stays in its own
+    /// space and doesn't draw over the Properties/Events tabs below it.
+    #[test]
+    fn a_short_list_stays_in_its_room() {
+        let dir = std::env::temp_dir().join(format!("gex-shortlist-{}", std::process::id()));
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        crate::templates::create_demo(&dir).unwrap();
+        let mut st = EditorState::new(gex_core::project::Project::open(&dir).unwrap());
+        st.open_blueprint("res://blueprints/menu.jblueprint");
+        let ctx = egui::Context::default();
+        let mut used = egui::Rect::NOTHING;
+        let room = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(280.0, 90.0));
+        for _ in 0..2 {
+            let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))), ..Default::default() }, |ui| {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+                    hierarchy(ui, &mut st);
+                    used = ui.min_rect();
+                });
+            });
+        }
+        assert!(used.bottom() <= room.bottom() + 0.5, "the list reaches {} in a room ending at {}", used.bottom(), room.bottom());
         let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

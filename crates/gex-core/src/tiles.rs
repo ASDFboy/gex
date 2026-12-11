@@ -87,6 +87,33 @@ impl Grid {
         }
     }
 
+    /// Sets every cell on the straight line from (c0, r0) to (c1, r1), both ends included (a
+    /// pen stroke between two pointer positions, so a fast move leaves no gaps). Whether any
+    /// cell changed.
+    pub fn line(&mut self, c0: i32, r0: i32, c1: i32, r1: i32, id: i32) -> bool {
+        let (dc, dr) = ((c1 - c0).abs(), -(r1 - r0).abs());
+        let (sc, sr) = (if c0 < c1 { 1 } else { -1 }, if r0 < r1 { 1 } else { -1 });
+        let (mut c, mut r, mut err, mut changed) = (c0, r0, dc + dr, false);
+        loop {
+            if self.get(c, r) != id {
+                self.set(c, r, id);
+                changed = true;
+            }
+            if c == c1 && r == r1 {
+                return changed;
+            }
+            let e2 = 2 * err;
+            if e2 >= dr {
+                err += dr;
+                c += sc;
+            }
+            if e2 <= dc {
+                err += dc;
+                r += sr;
+            }
+        }
+    }
+
     /// Bucket fill: the cells joined (side by side) to (col, row) that hold the same tile become
     /// `id`. Empty cells spread only within the grid's own bounds (an empty map fills one
     /// cell), and at most `limit` cells change. How many changed.
@@ -239,6 +266,11 @@ mod tests {
         cells.sort();
         assert_eq!(cells, vec![(-2, -1, 5), (0, 0, 1), (0, 1, 3), (1, 0, 2)]);
         assert_eq!(g.bounds(), (-2, -1, 2, 2));
+        // A pen stroke between two far-apart pointer positions leaves no gaps.
+        let mut l = Grid::default();
+        assert!(l.line(0, 0, 5, 2, 1));
+        assert_eq!(l.to_text(), "1,1\n-1,-1,1,1\n-1,-1,-1,-1,1,1");
+        assert!(!l.line(0, 0, 0, 0, 1), "nothing new");
         // A box of tiles, and a bucket fill of what's joined.
         let mut f = parse("1,1,2\n1,2,2");
         f.flood(0, 0, 5, 100);
