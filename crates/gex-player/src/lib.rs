@@ -10,12 +10,34 @@ pub mod play;
 pub mod text;
 pub mod ui_layer;
 
+// (Shared by the desktop programs, the editor and its exports, also in a browser.)
+/// A game's window when its project has no icon of its own.
+pub const GAME_ICON: &[u8] = include_bytes!("../../gex-editor/assets/game-icon.png");
+
+/// A .png as a window icon.
+pub fn png_icon(png: &[u8]) -> Option<eframe::egui::IconData> {
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.to_rgba8();
+    Some(eframe::egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() })
+}
+
+/// A game's name as a file name (its program, its folder).
+pub fn program_name(name: &str) -> String {
+    let n: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' }).collect();
+    let n = n.trim().to_string();
+    if n.is_empty() {
+        "game".into()
+    } else {
+        n
+    }
+}
+
 // A game's own program on desktops: startup, the window, Windows installers.
 #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 pub mod desktop;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 pub mod install;
-#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+// (also in the browser editor, which makes Windows installers)
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod setup;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 pub mod startup;

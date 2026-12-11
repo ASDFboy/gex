@@ -1,5 +1,6 @@
 //! Opening and closing projects, the tutorials, GitHub sync, working together, the editor's windows, and the crash and update bars.
 
+use gex_core::disk::PathExt as _;
 use super::*;
 
 impl EditorApp {
@@ -7,7 +8,7 @@ impl EditorApp {
     pub(super) fn stop_sync(&mut self) {
         // (In the background: the editor goes on while it's sent.)
         if let Some(s) = self.syncer.take() {
-            std::thread::spawn(move || s.finish(std::time::Duration::from_secs(120)));
+            crate::bg::spawn(move || s.finish(std::time::Duration::from_secs(120)));
         }
         self.sync_looked = None;
     }
@@ -67,7 +68,7 @@ impl EditorApp {
                 // The blueprint opened at start doesn't take over the tab that was showing.
                 // The tabs (and the one showing) are as they were left; a project opened for
                 // the first time shows its first blueprint.
-                self.ws.tabs.retain(|t| crate::docks::is_pane_tab(t) || st.project.res_to_path(crate::workspace::script_of_tab(t).unwrap_or(t)).is_some_and(|p| p.is_file()));
+                self.ws.tabs.retain(|t| crate::docks::is_pane_tab(t) || st.project.res_to_path(crate::workspace::script_of_tab(t).unwrap_or(t)).is_some_and(|p| p.fs_is_file()));
                 self.ws.active = self.ws.active.min(self.ws.tabs.len().saturating_sub(1));
                 // The blueprint to edit: the tab showing, or (on the Commands tab) another one.
                 let showing = self.ws.tabs.get(self.ws.active).filter(|t| !crate::workspace::is_special_tab(t)).or_else(|| self.ws.tabs.iter().find(|t| !crate::workspace::is_special_tab(t))).cloned();
@@ -121,7 +122,7 @@ impl EditorApp {
                 Err(e) => self.launcher.error = format!("Couldn't keep the tutorial's project: {}", e),
             },
         }
-        let _ = std::fs::remove_dir_all(&run.dir);
+        let _ = gex_core::disk::remove_dir_all(&run.dir);
     }
 
     pub(super) fn launcher(&mut self, ui: &mut egui::Ui) {

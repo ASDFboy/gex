@@ -1,0 +1,4 @@
+/target
+/tools/*/target
+/tools/*/Cargo.lock
+.oracles.env

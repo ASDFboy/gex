@@ -7,6 +7,7 @@
 //! Also from the command line (for scripts and GEX's own checks):
 //! `"Name Setup.exe" --install-quiet [folder]` and `Name.exe --uninstall-quiet`.
 
+use gex_core::disk::PathExt as _;
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
@@ -38,8 +39,8 @@ struct Installed {
 /// a folder named after the game inside it, so the game's files never mix with others (and
 /// uninstalling can't take anything else with it).
 pub fn install_dir(dir: &Path, info: &SetupInfo) -> PathBuf {
-    let ours = dir.join(INSTALLED).is_file();
-    let empty = std::fs::read_dir(dir).map(|mut r| r.next().is_none()).unwrap_or(true);
+    let ours = dir.join(INSTALLED).fs_is_file();
+    let empty = gex_core::disk::read_dir(dir).map(|mut r| r.next().is_none()).unwrap_or(true);
     if ours || empty {
         dir.to_path_buf()
     } else {
@@ -52,14 +53,14 @@ pub fn install(setup: &Path, dir: &Path, desktop: bool, progress: &mut dyn FnMut
     let (program_len, _, _) = crate::setup::find_setup(setup).ok_or("this isn't an installer")?;
     let (info, mut zip) = crate::setup::open_setup(setup)?;
     let dir = &install_dir(dir, &info);
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
+    gex_core::disk::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
     // An update: the old game goes first (files it no longer has would linger).
-    let _ = std::fs::remove_dir_all(dir.join("game"));
+    let _ = gex_core::disk::remove_dir_all(dir.join("game"));
     let exe = dir.join(&info.exe);
     {
         use std::io::Read;
-        let f = std::fs::File::open(setup).map_err(|e| e.to_string())?;
-        let mut out = std::fs::File::create(&exe).map_err(|e| format!("{}: {} (is the game running?)", exe.display(), e))?;
+        let f = gex_core::disk::File::open(setup).map_err(|e| e.to_string())?;
+        let mut out = gex_core::disk::File::create(&exe).map_err(|e| format!("{}: {} (is the game running?)", exe.display(), e))?;
         std::io::copy(&mut f.take(program_len), &mut out).map_err(|e| e.to_string())?;
     }
     crate::setup::unpack_game(&mut zip, dir, progress)?;
@@ -77,7 +78,7 @@ pub fn install(setup: &Path, dir: &Path, desktop: bool, progress: &mut dyn FnMut
     }
     let size_kb = dir_size(dir) / 1024;
     let record = Installed { info: info.clone(), shortcuts };
-    std::fs::write(dir.join(INSTALLED), serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    gex_core::disk::write(dir.join(INSTALLED), serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     register(&info, dir, &exe, size_kb)?;
     Ok(exe)
 }
@@ -85,9 +86,9 @@ pub fn install(setup: &Path, dir: &Path, desktop: bool, progress: &mut dyn FnMut
 /// Takes the game in `dir` away (its shortcuts and Settings → Apps entry too). The folder goes
 /// once this program has closed (it's in it).
 pub fn uninstall(dir: &Path) -> Result<(), String> {
-    let rec: Installed = serde_json::from_slice(&std::fs::read(dir.join(INSTALLED)).map_err(|e| format!("this game wasn't installed by its installer: {}", e))?).map_err(|e| e.to_string())?;
+    let rec: Installed = serde_json::from_slice(&gex_core::disk::read(dir.join(INSTALLED)).map_err(|e| format!("this game wasn't installed by its installer: {}", e))?).map_err(|e| e.to_string())?;
     for s in &rec.shortcuts {
-        let _ = std::fs::remove_file(s);
+        let _ = gex_core::disk::remove_file(s);
     }
     unregister(&rec.info);
     // Only what the installer put there (the program, the game and this record), then the
@@ -98,7 +99,7 @@ pub fn uninstall(dir: &Path) -> Result<(), String> {
 }
 
 fn dir_size(d: &Path) -> u64 {
-    std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| if e.path().is_dir() { dir_size(&e.path()) } else { e.metadata().map(|m| m.len()).unwrap_or(0) }).sum()
+    gex_core::disk::read_dir(d).into_iter().flatten().flatten().map(|e| if e.path().fs_is_dir() { dir_size(&e.path()) } else { e.metadata().map(|m| m.len()).unwrap_or(0) }).sum()
 }
 
 fn start_menu() -> Option<PathBuf> {
@@ -112,7 +113,7 @@ fn desktop_dir() -> Option<PathBuf> {
 #[cfg(windows)]
 fn shortcut(exe: &Path, dir: &Path, at: &Path) -> Result<(), String> {
     if let Some(p) = at.parent() {
-        let _ = std::fs::create_dir_all(p);
+        let _ = gex_core::disk::create_dir_all(p);
     }
     let mut l = mslnk::ShellLink::new(exe).map_err(|e| format!("shortcut: {:?}", e))?;
     l.set_working_dir(Some(dir.to_string_lossy().into_owned()));
@@ -187,7 +188,7 @@ fn remove_later(dir: &Path, files: &[PathBuf]) {
     use std::os::windows::process::CommandExt;
     let mut cmd = String::from("ping 127.0.0.1 -n 3 > nul");
     for f in files {
-        if f.is_dir() {
+        if f.fs_is_dir() {
             cmd.push_str(&format!(" & rmdir /s /q \"{}\"", f.display()));
         } else {
             cmd.push_str(&format!(" & del /f /q \"{}\"", f.display()));
@@ -201,15 +202,15 @@ fn remove_later(dir: &Path, files: &[PathBuf]) {
 #[cfg(not(windows))]
 fn remove_later(dir: &Path, files: &[PathBuf]) {
     for f in files {
-        let _ = if f.is_dir() { std::fs::remove_dir_all(f) } else { std::fs::remove_file(f) };
+        let _ = if f.fs_is_dir() { gex_core::disk::remove_dir_all(f) } else { gex_core::disk::remove_file(f) };
     }
-    let _ = std::fs::remove_dir(dir);
+    let _ = gex_core::disk::remove_dir(dir);
 }
 
 /// The installed program's folder, when this program was installed by an installer.
 pub fn installed_here() -> Option<PathBuf> {
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    dir.join(INSTALLED).is_file().then_some(dir)
+    dir.join(INSTALLED).fs_is_file().then_some(dir)
 }
 
 // ---------------------------------------------------------------- the window
@@ -362,7 +363,7 @@ pub struct UninstallApp {
 
 impl UninstallApp {
     pub fn new(dir: PathBuf) -> UninstallApp {
-        let name = std::fs::read(dir.join(INSTALLED)).ok().and_then(|b| serde_json::from_slice::<Installed>(&b).ok()).map(|r| r.info.name).unwrap_or_else(|| "the game".into());
+        let name = gex_core::disk::read(dir.join(INSTALLED)).ok().and_then(|b| serde_json::from_slice::<Installed>(&b).ok()).map(|r| r.info.name).unwrap_or_else(|| "the game".into());
         UninstallApp { dir, name, result: None }
     }
 }

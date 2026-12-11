@@ -178,9 +178,9 @@ impl EditorState {
         };
         let path = self.project.res_to_path(&res)?;
         if let Some(d) = path.parent() {
-            let _ = std::fs::create_dir_all(d);
+            let _ = gex_core::disk::create_dir_all(d);
         }
-        if let Err(e) = std::fs::write(&path, text) {
+        if let Err(e) = gex_core::disk::write(&path, text) {
             self.log(LogKind::Error, format!("{}: {}", path.display(), e));
             return None;
         }

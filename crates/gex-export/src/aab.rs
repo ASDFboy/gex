@@ -181,7 +181,7 @@ pub fn bundle(dest: &Path, libs: &[(String, PathBuf)], game: &crate::Game, uploa
     let id = game.app_id();
     let tmp = dest.with_extension("aab.part");
     let r = (|| -> Result<(), String> {
-        let mut z = zip::ZipWriter::new(std::io::BufWriter::new(std::fs::File::create(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?));
+        let mut z = zip::ZipWriter::new(std::io::BufWriter::new(gex_core::disk::File::create(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?));
         let deflate = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         let mut put = |name: &str, data: &[u8], opts| -> Result<(), String> {
@@ -198,28 +198,28 @@ pub fn bundle(dest: &Path, libs: &[(String, PathBuf)], game: &crate::Game, uploa
         put(&format!("base/assets/{}", gex_player::pack::FILE), &game.pack, stored)?;
         for (abi, so) in libs {
             let name = so.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            put(&format!("base/lib/{}/{}", abi, name), &std::fs::read(so).map_err(|e| format!("{}: {}", so.display(), e))?, deflate)?;
+            put(&format!("base/lib/{}/{}", abi, name), &gex_core::disk::read(so).map_err(|e| format!("{}: {}", so.display(), e))?, deflate)?;
         }
         z.finish().map_err(|e| e.to_string())?.flush().map_err(|e| e.to_string())?;
         let identity = apk::sign::SigningIdentity::from_pem(upload_key_pem).map_err(|e| format!("the upload key: {}", e))?;
         let signer = apk::sign::Signer::new(identity).schemes(apk::sign::Schemes::V1).min_sdk(apk::prelude::ApiLevel::try_new(26).map_err(|e| e.to_string())?);
         signer.sign(&tmp, dest).map_err(|e| e.to_string())
     })();
-    let _ = std::fs::remove_file(&tmp);
+    let _ = gex_core::disk::remove_file(&tmp);
     r
 }
 
 /// This computer's upload key for Google Play (RSA, as Play wants): read from `file`, or made
 /// and kept there.
 pub fn upload_key(file: &Path) -> Result<String, String> {
-    if let Ok(k) = std::fs::read_to_string(file) {
+    if let Ok(k) = gex_core::disk::read_to_string(file) {
         return Ok(k);
     }
     let pem = new_rsa_key("GEX game upload key")?;
     if let Some(d) = file.parent() {
-        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        gex_core::disk::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    std::fs::write(file, &pem).map_err(|e| format!("keeping the upload key: {}", e))?;
+    gex_core::disk::write(file, &pem).map_err(|e| format!("keeping the upload key: {}", e))?;
     Ok(pem)
 }
 
@@ -252,18 +252,18 @@ mod tests {
         let id = apk::sign::SigningIdentity::from_pem(&pem).unwrap();
         assert!(matches!(id.key().kind(), apk::sign::KeyKind::Rsa { bits: 2048 }));
         let dir = std::env::temp_dir().join(format!("gex-aab-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        gex_core::disk::create_dir_all(&dir).unwrap();
         let so = dir.join("libgex_android.so");
-        std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/libstub-aarch64.so"), &so).unwrap();
+        gex_core::disk::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/libstub-aarch64.so"), &so).unwrap();
         let game = crate::Game { name: "Test Game".into(), pack: b"pack".to_vec(), icon: None, landscape: true, play_games: None };
         let aab = dir.join("t.aab");
         super::bundle(&aab, &[("arm64-v8a".into(), so)], &game, &pem).unwrap();
-        let z = zip::ZipArchive::new(std::fs::File::open(&aab).unwrap()).unwrap();
+        let z = zip::ZipArchive::new(gex_core::disk::File::open(&aab).unwrap()).unwrap();
         let names: Vec<&str> = z.file_names().collect();
         for n in ["BundleConfig.pb", "base/manifest/AndroidManifest.xml", "base/resources.pb", "base/res/mipmap/icon.png", "base/assets/game.gexpack", "base/lib/arm64-v8a/libgex_android.so", "META-INF/MANIFEST.MF"] {
             assert!(names.contains(&n), "{} in {:?}", n, names);
         }
         assert!(names.iter().any(|n| n.ends_with(".RSA")), "{:?}", names);
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

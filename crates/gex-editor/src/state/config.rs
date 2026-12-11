@@ -10,6 +10,10 @@ pub fn android_key_file() -> PathBuf {
 
 /// Where the editor keeps its own settings (recent projects).
 pub fn config_dir() -> PathBuf {
+    // In a browser: the page's own files.
+    if cfg!(target_arch = "wasm32") {
+        return PathBuf::from("/gex/config");
+    }
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
@@ -21,14 +25,14 @@ pub fn config_dir() -> PathBuf {
 /// The Half-Life 2 mount set on this computer, for every project: Some(Some(m)) mounted,
 /// Some(None) turned off, None never set (projects keep their own).
 pub fn shared_hl2() -> Option<Option<gex_core::project::MountConfig>> {
-    let text = std::fs::read_to_string(config_dir().join("hl2_mount.ron")).ok()?;
+    let text = gex_core::disk::read_to_string(config_dir().join("hl2_mount.ron")).ok()?;
     ron::from_str(&text).ok()
 }
 
 pub fn set_shared_hl2(m: Option<&gex_core::project::MountConfig>) {
-    let _ = std::fs::create_dir_all(config_dir());
+    let _ = gex_core::disk::create_dir_all(config_dir());
     if let Ok(text) = ron::to_string(&m) {
-        let _ = std::fs::write(config_dir().join("hl2_mount.ron"), text);
+        let _ = gex_core::disk::write(config_dir().join("hl2_mount.ron"), text);
     }
 }
 
@@ -39,7 +43,7 @@ pub fn apply_shared_hl2(p: &mut gex_core::project::Project) -> bool {
     if shared.is_none() {
         // Never set on this computer: a project that has it mounted sets it for all.
         // (Only when it's there: a project from another computer names that computer's folder.)
-        if let Some(m) = p.config.mounts.iter().find(|m| m.scheme == "hl2" && matches!(&m.kind, gex_core::project::MountKind::SourceGame { install, games } if install.is_dir() && games.iter().all(|g| gex_assets::source::HL2_GAMES.contains(&g.as_str())))) {
+        if let Some(m) = p.config.mounts.iter().find(|m| m.scheme == "hl2" && matches!(&m.kind, gex_core::project::MountKind::SourceGame { install, games } if install.fs_is_dir() && games.iter().all(|g| gex_assets::source::HL2_GAMES.contains(&g.as_str())))) {
             set_shared_hl2(Some(m));
         }
     }
@@ -60,12 +64,12 @@ pub(super) fn apply_hl2(p: &mut gex_core::project::Project, shared: Option<Optio
 }
 
 pub fn recent_projects() -> Vec<PathBuf> {
-    std::fs::read_to_string(config_dir().join("recent.txt"))
+    gex_core::disk::read_to_string(config_dir().join("recent.txt"))
         .unwrap_or_default()
         .lines()
         .filter(|l| !l.trim().is_empty())
         .map(PathBuf::from)
-        .filter(|p| p.join(gex_core::project::PROJECT_FILE).is_file())
+        .filter(|p| p.join(gex_core::project::PROJECT_FILE).fs_is_file())
         .collect()
 }
 
@@ -74,15 +78,15 @@ pub fn remember_project(dir: &Path) {
     list.retain(|p| p != dir);
     list.insert(0, dir.to_path_buf());
     list.truncate(40);
-    let _ = std::fs::create_dir_all(config_dir());
+    let _ = gex_core::disk::create_dir_all(config_dir());
     let text: Vec<String> = list.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    let _ = std::fs::write(config_dir().join("recent.txt"), text.join("\n"));
+    let _ = gex_core::disk::write(config_dir().join("recent.txt"), text.join("\n"));
 }
 
 pub(super) fn write_recent(list: &[PathBuf]) {
-    let _ = std::fs::create_dir_all(config_dir());
+    let _ = gex_core::disk::create_dir_all(config_dir());
     let text: Vec<String> = list.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    let _ = std::fs::write(config_dir().join("recent.txt"), text.join("\n"));
+    let _ = gex_core::disk::write(config_dir().join("recent.txt"), text.join("\n"));
 }
 
 /// Takes a project off the launcher's list (its folder isn't touched).

@@ -1,5 +1,6 @@
 //! Engine commands: time and game flow. Time, switching blueprints, pausing, the window, the camera. (Guide text: command_guide.rs.)
 
+use gex_core::disk::PathExt as _;
 use super::*;
 
 /// Runs `name` if it's one of this group's commands; None if it isn't.
@@ -72,7 +73,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         }
         "WINDOW_ICON" => {
             let p = text_arg(name, a, 0)?;
-            if st.project.res_to_path(&p).is_none_or(|f| !f.is_file()) && !p.starts_with("gex://") {
+            if st.project.res_to_path(&p).is_none_or(|f| !f.fs_is_file()) && !p.starts_with("gex://") {
                 return err(format!("WINDOW_ICON: {} isn't a file in the project", p));
             }
             st.window.icon = Some(p);

@@ -1,5 +1,6 @@
 //! The Export game window, and its file and folder pickers.
 
+use gex_core::disk::PathExt as _;
 use super::*;
 
 impl EditorApp {
@@ -110,7 +111,7 @@ impl EditorApp {
                         let f: Fetch = Default::default();
                         let f2 = f.clone();
                         let ctx2 = ui.ctx().clone();
-                        std::thread::spawn(move || {
+                        crate::bg::spawn(move || {
                             let r = crate::export::download_player(pick);
                             if let Ok(mut g) = f2.lock() {
                                 *g = Some(r);
@@ -176,12 +177,12 @@ impl EditorApp {
 /// Every .jblueprint in the project, as res:// paths.
 pub(super) fn blueprint_files(p: &Project) -> Vec<String> {
     fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        for e in gex_core::disk::read_dir(dir).into_iter().flatten().flatten() {
             let path = e.path();
             if e.file_name().to_string_lossy().starts_with('.') {
                 continue;
             }
-            if path.is_dir() {
+            if path.fs_is_dir() {
                 walk(&path, out);
             } else if path.extension().is_some_and(|x| x == "jblueprint") {
                 out.push(path);

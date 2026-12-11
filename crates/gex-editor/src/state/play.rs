@@ -7,7 +7,7 @@ impl EditorState {
     /// one being edited opens again when the game stops.
     pub fn play_from_start(&mut self) {
         let main = self.project.config.main_blueprint.clone();
-        if self.blueprint_res.as_deref() == Some(main.as_str()) || !self.project.res_to_path(&main).is_some_and(|p| p.is_file()) {
+        if self.blueprint_res.as_deref() == Some(main.as_str()) || !self.project.res_to_path(&main).is_some_and(|p| p.fs_is_file()) {
             return;
         }
         let back = self.blueprint_res.clone();

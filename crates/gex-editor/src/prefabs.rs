@@ -6,6 +6,7 @@
 //! find the player through GLOBAL.player, and EMIT score_changed, health_changed, player_hurt,
 //! heal, bounce, checkpoint, key_taken and level_done.
 
+use gex_core::disk::PathExt as _;
 pub struct Prefab {
     pub name: &'static str,
     pub help: &'static str,
@@ -82,11 +83,11 @@ pub fn offered(two_d: bool, more: bool) -> impl Iterator<Item = &'static Prefab>
 pub fn install(project: &mut gex_core::project::Project, p: &Prefab) -> Result<String, String> {
     for (path, text) in p.files {
         let f = project.dir.join(path);
-        if !f.exists() {
+        if !f.fs_exists() {
             if let Some(d) = f.parent() {
-                std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+                gex_core::disk::create_dir_all(d).map_err(|e| e.to_string())?;
             }
-            std::fs::write(&f, text).map_err(|e| format!("couldn't write {}: {}", path, e))?;
+            gex_core::disk::write(&f, text).map_err(|e| format!("couldn't write {}: {}", path, e))?;
         }
     }
     let mut changed = false;
@@ -887,9 +888,9 @@ mod tests {
         use gex_core::project::Project;
         for two_d in [true, false] {
             let dir = std::env::temp_dir().join(format!("gex-prefabs-{}-{}", std::process::id(), two_d));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(dir.join("blueprints")).unwrap();
-            std::fs::write(dir.join("project.jproj"), "(name: \"Prefabs\")").unwrap();
+            let _ = gex_core::disk::remove_dir_all(&dir);
+            gex_core::disk::create_dir_all(dir.join("blueprints")).unwrap();
+            gex_core::disk::write(dir.join("project.jproj"), "(name: \"Prefabs\")").unwrap();
             let mut p = Project::open(&dir).unwrap();
             let mut children = String::new();
             for (i, pf) in offered(two_d, true).enumerate() {
@@ -904,7 +905,7 @@ mod tests {
             };
             let kind = if two_d { "Object2D" } else { "Object3D" };
             let bp = format!("(format: 1, root: (name: \"Level\", kind: Some({}), children: [{}\n{}]))", kind, ground, children);
-            std::fs::write(dir.join("blueprints/level.jblueprint"), bp).unwrap();
+            gex_core::disk::write(dir.join("blueprints/level.jblueprint"), bp).unwrap();
             let p = Project::open(&dir).unwrap();
             let mut g = gex_script::world::Game::from_blueprint(p, "res://blueprints/level.jblueprint", None).unwrap();
             let keys = ["move_right", "right", "d", "jump", "space", "interact", "e", "w"];
@@ -919,7 +920,7 @@ mod tests {
             let p0 = t.find_path(None, "Level/P0").expect("the player");
             let moved = (t.objects[p0].transform.position.x - if two_d { 40.0 } else { -6.0 }).abs();
             assert!(moved > 1.0, "{}: the player didn't move ({})", if two_d { "2D" } else { "3D" }, moved);
-            let _ = std::fs::remove_dir_all(&dir);
+            let _ = gex_core::disk::remove_dir_all(&dir);
         }
     }
 }

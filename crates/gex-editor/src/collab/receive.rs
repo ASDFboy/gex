@@ -46,7 +46,7 @@ impl Session {
                         self.peers[i].send(&M::NoAsset { path: path.clone() });
                         continue;
                     };
-                    let here = st.vfs.has_locally(&path) || remote_file(st, &path).is_some_and(|p| p.is_file());
+                    let here = st.vfs.has_locally(&path) || remote_file(st, &path).is_some_and(|p| p.fs_is_file());
                     if !here {
                         // Someone else has it mounted: fetch it through here.
                         if let Some(owner) = self.peers.iter().position(|p| p.id != pid && p.stage == Stage::Ready && p.schemes.contains(&scheme)) {
@@ -232,7 +232,7 @@ impl Session {
                 if !self.opened {
                     self.project = project.clone();
                     self.dir = copy_dir(&self.base_dir, &project, &token);
-                    let _ = std::fs::create_dir_all(&self.dir);
+                    let _ = gex_core::disk::create_dir_all(&self.dir);
                 }
                 self.token = token;
                 // What this copy had in step with the host: before the connection dropped, or
@@ -250,10 +250,10 @@ impl Session {
                 self.got = 0;
                 for (rel, len, hash) in files {
                     let Some(p) = safe_path(&self.dir, &rel) else { continue };
-                    let here = std::fs::read(&p).ok();
+                    let here = gex_core::disk::read(&p).ok();
                     let h = here.as_deref().map(fnv);
                     if h == Some(hash) {
-                        if let Ok(m) = std::fs::metadata(&p) {
+                        if let Ok(m) = gex_core::disk::metadata(&p) {
                             self.files.insert(rel.clone(), FileInfo { len, modified: modified(&m), hash });
                         }
                         continue;
@@ -279,7 +279,7 @@ impl Session {
                 // shared again once in step).
                 if !known.is_empty() {
                     for (rel, _, _) in walk(&self.dir) {
-                        if !theirs.contains(&rel) && known.get(&rel).is_some_and(|k| std::fs::read(self.dir.join(&rel)).is_ok_and(|b| fnv(&b) == *k)) {
+                        if !theirs.contains(&rel) && known.get(&rel).is_some_and(|k| gex_core::disk::read(self.dir.join(&rel)).is_ok_and(|b| fnv(&b) == *k)) {
                             self.remove_file(&rel);
                         }
                     }
@@ -365,7 +365,7 @@ impl Session {
                 let Some(st) = st else { return };
                 let need: Vec<String> = items
                     .into_iter()
-                    .filter(|(p, h)| mounted(p).is_some() && !st.vfs.has_locally(p) && remote_file(st, p).is_some_and(|f| std::fs::read(f).map(|b| fnv(&b) != *h).unwrap_or(true)))
+                    .filter(|(p, h)| mounted(p).is_some() && !st.vfs.has_locally(p) && remote_file(st, p).is_some_and(|f| gex_core::disk::read(f).map(|b| fnv(&b) != *h).unwrap_or(true)))
                     .map(|(p, _)| p)
                     .collect();
                 if !need.is_empty() {

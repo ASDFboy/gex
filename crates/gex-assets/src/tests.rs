@@ -1,11 +1,12 @@
+use gex_core::disk::PathExt as _;
 use gex_core::project::{MountConfig, MountKind, ProjectConfig};
 
 use crate::{load_image, vpk, vtf, Vfs};
 
 fn tmp(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("gex-assets-{}-{}", name, std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
+    let _ = gex_core::disk::remove_dir_all(&d);
+    gex_core::disk::create_dir_all(&d).unwrap();
     d
 }
 
@@ -14,8 +15,8 @@ fn tmp(name: &str) -> std::path::PathBuf {
 fn source_game_mount_reads_vpks_and_loose_files() {
     let root = tmp("src");
     let install = root.join("Half-Life 2");
-    std::fs::create_dir_all(install.join("hl2/materials/loose")).unwrap();
-    std::fs::create_dir_all(install.join("ep2")).unwrap();
+    gex_core::disk::create_dir_all(install.join("hl2/materials/loose")).unwrap();
+    gex_core::disk::create_dir_all(install.join("ep2")).unwrap();
     // 2x2 BGRA texture: red, green / blue, white.
     let bgra = [0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255];
     let tex = vtf::write_simple(2, 2, vtf::BGRA8888, &bgra);
@@ -25,8 +26,8 @@ fn source_game_mount_reads_vpks_and_loose_files() {
         &[("materials/brick/wall01.vtf", &tex), ("materials/brick/wall01.vmt", vmt), ("sound/a.wav", b"RIFF")],
     )
     .unwrap();
-    std::fs::write(install.join("hl2/materials/loose/thing.txt"), "hi").unwrap();
-    std::fs::write(install.join("ep2/only_ep2.txt"), "ep2").unwrap();
+    gex_core::disk::write(install.join("hl2/materials/loose/thing.txt"), "hi").unwrap();
+    gex_core::disk::write(install.join("ep2/only_ep2.txt"), "ep2").unwrap();
 
     let proj = tmp("proj");
     let cfg = ProjectConfig {
@@ -70,7 +71,7 @@ fn dxt1_decodes() {
 #[test]
 fn project_files_and_images() {
     let proj = tmp("res");
-    std::fs::create_dir_all(proj.join("sprites")).unwrap();
+    gex_core::disk::create_dir_all(proj.join("sprites")).unwrap();
     let img = image::RgbaImage::from_pixel(3, 1, image::Rgba([1, 2, 3, 4]));
     img.save(proj.join("sprites/a.png")).unwrap();
     let vfs = Vfs::new(&proj, &ProjectConfig::default());
@@ -83,7 +84,7 @@ fn project_files_and_images() {
 #[test]
 fn builtin_pack_is_readable() {
     let dir = std::env::temp_dir().join(format!("gex-builtin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    gex_core::disk::create_dir_all(&dir).unwrap();
     let vfs = crate::Vfs::new(&dir, &gex_core::project::ProjectConfig::default());
     assert!(vfs.roots().iter().any(|r| r.path == "gex://"));
     let top: Vec<String> = vfs.list("gex://").into_iter().map(|e| e.name).collect();
@@ -113,11 +114,11 @@ fn corpus() {
     let mut stack = vec![root.clone()];
     let (mut ok, mut bad) = (0, 0);
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = gex_core::disk::read_dir(&d) else { continue };
         let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
         entries.sort();
         for p in entries {
-            if p.is_dir() {
+            if p.fs_is_dir() {
                 stack.push(p);
                 continue;
             }
@@ -167,15 +168,15 @@ fn corpus_fuzz() {
     let Ok(dir) = std::env::var("GEX_CORPUS") else { return };
     let root = std::path::PathBuf::from(&dir);
     let out = std::env::temp_dir().join(format!("gex-fuzz-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&out);
-    std::fs::create_dir_all(&out).unwrap();
+    let _ = gex_core::disk::remove_dir_all(&out);
+    gex_core::disk::create_dir_all(&out).unwrap();
     let vfs = Vfs::new(&out, &ProjectConfig::default());
     let mut stack = vec![root];
     let mut files = Vec::new();
     while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+        for e in gex_core::disk::read_dir(&d).into_iter().flatten().flatten() {
             let p = e.path();
-            if p.is_dir() {
+            if p.fs_is_dir() {
                 stack.push(p);
             } else if crate::formats::is_model(&p.to_string_lossy()) || crate::formats::is_image(&p.to_string_lossy()) {
                 files.push(p);
@@ -193,7 +194,7 @@ fn corpus_fuzz() {
     let mut panics = 0;
     let mut tries = 0;
     for f in files {
-        let bytes = std::fs::read(&f).unwrap();
+        let bytes = gex_core::disk::read(&f).unwrap();
         if bytes.len() > 3_000_000 {
             continue;
         }
@@ -210,7 +211,7 @@ fn corpus_fuzz() {
             variants.push(b);
         }
         for (i, v) in variants.into_iter().enumerate() {
-            std::fs::write(out.join(&name), &v).unwrap();
+            gex_core::disk::write(out.join(&name), &v).unwrap();
             crate::model::clear_cache();
             let path = format!("res://{}", name);
             tries += 1;

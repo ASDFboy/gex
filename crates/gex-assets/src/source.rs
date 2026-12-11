@@ -1,6 +1,7 @@
 //! Reading a Source-engine game install in place: each game folder's loose files and
 //! its .vpk archives, searched in order (like the game's own search paths).
 
+use gex_core::disk::PathExt as _;
 use std::path::{Path, PathBuf};
 
 use crate::vpk::Vpk;
@@ -23,7 +24,7 @@ impl SourceGame {
     pub fn mount(install: &Path, games: &[String]) -> SourceGame {
         let games: Vec<String> = if games.is_empty() { HL2_GAMES.iter().map(|s| s.to_string()).collect() } else { games.to_vec() };
         let mut g = SourceGame { install: install.to_path_buf(), dirs: Vec::new(), vpks: Vec::new(), warnings: Vec::new() };
-        if !install.is_dir() {
+        if !install.fs_is_dir() {
             g.warnings.push(format!("{} doesn't exist", install.display()));
             return g;
         }
@@ -33,10 +34,10 @@ impl SourceGame {
                 continue;
             }
             let dir = install.join(&game);
-            if !dir.is_dir() {
+            if !dir.fs_is_dir() {
                 continue;
             }
-            let mut vpks: Vec<PathBuf> = std::fs::read_dir(&dir)
+            let mut vpks: Vec<PathBuf> = gex_core::disk::read_dir(&dir)
                 .into_iter()
                 .flatten()
                 .flatten()
@@ -68,15 +69,15 @@ impl SourceGame {
     pub fn has(&self, path: &str) -> bool {
         let Some(rel) = Self::clean(path) else { return false };
         let key = rel.to_ascii_lowercase().replace('\\', "/");
-        self.dirs.iter().any(|d| d.join(rel).is_file()) || self.vpks.iter().any(|v| v.entries.contains_key(&key))
+        self.dirs.iter().any(|d| d.join(rel).fs_is_file()) || self.vpks.iter().any(|v| v.entries.contains_key(&key))
     }
 
     pub fn read(&self, path: &str) -> Option<Result<Vec<u8>, String>> {
         let rel = Self::clean(path)?;
         for d in &self.dirs {
             let p = d.join(rel);
-            if p.is_file() {
-                return Some(std::fs::read(&p).map_err(|e| e.to_string()));
+            if p.fs_is_file() {
+                return Some(gex_core::disk::read(&p).map_err(|e| e.to_string()));
             }
         }
         self.vpks.iter().find_map(|v| v.read(rel))
@@ -97,9 +98,9 @@ impl SourceGame {
             }
         }
         for d in &self.dirs {
-            for e in std::fs::read_dir(d.join(&prefix)).into_iter().flatten().flatten() {
+            for e in gex_core::disk::read_dir(d.join(&prefix)).into_iter().flatten().flatten() {
                 let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-                if e.path().is_dir() {
+                if e.path().fs_is_dir() {
                     folders.insert(name);
                 } else if !name.ends_with(".vpk") {
                     files.insert(name);
@@ -119,7 +120,7 @@ pub fn find_steam_game(app_id: u32, folder_name: &str) -> Option<PathBuf> {
     if let Ok(steam) = steamlocate::SteamDir::locate() {
         if let Ok(Some((app, lib))) = steam.find_app(app_id) {
             let p = lib.resolve_app_dir(&app);
-            if p.is_dir() {
+            if p.fs_is_dir() {
                 return Some(p);
             }
         }
@@ -130,7 +131,7 @@ pub fn find_steam_game(app_id: u32, folder_name: &str) -> Option<PathBuf> {
         r"D:\SteamLibrary\steamapps\common",
         r"E:\SteamLibrary\steamapps\common",
     ];
-    common.iter().map(|c| Path::new(c).join(folder_name)).find(|p| p.is_dir())
+    common.iter().map(|c| Path::new(c).join(folder_name)).find(|p| p.fs_is_dir())
 }
 
 pub fn find_hl2() -> Option<PathBuf> {

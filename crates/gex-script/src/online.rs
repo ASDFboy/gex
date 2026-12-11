@@ -457,7 +457,7 @@ fn gamejolt_user() -> Option<(String, String)> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let exe = std::env::current_exe().ok()?;
-        let text = std::fs::read_to_string(exe.parent()?.join(".gj-credentials")).ok()?;
+        let text = gex_core::disk::read_to_string(exe.parent()?.join(".gj-credentials")).ok()?;
         let mut lines = text.lines().skip(1);
         let (u, t) = (lines.next()?.trim().to_string(), lines.next()?.trim().to_string());
         if !u.is_empty() {
@@ -700,6 +700,7 @@ mod http {
 /// when the game starts, so a game without it (or not started from Steam) runs as ever.
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))]
 mod steam {
+    use gex_core::disk::PathExt as _;
     use std::ffi::{c_char, c_void, CString};
 
     pub struct Steam {
@@ -731,7 +732,7 @@ mod steam {
         pub fn start() -> Result<Steam, String> {
             let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default();
             let path = dir.join(lib_name());
-            if !path.exists() {
+            if !path.fs_exists() {
                 return Err(format!("{} isn't next to the game (add it in Project settings → Online)", lib_name()));
             }
             // Safety: the Steamworks library, called as its flat C API says.
@@ -829,7 +830,7 @@ mod tests {
         assert_eq!(o.best("any"), Some(10.0));
         let again = Online::new(cfg, Default::default(), &game, false);
         assert!(again.achieved("first"));
-        let _ = std::fs::remove_dir_all(crate::extras::save_dir(&game));
+        let _ = gex_core::disk::remove_dir_all(crate::extras::save_dir(&game));
     }
 
     fn gex_gex_achievement(name: &str) -> gex_core::project::Achievement {

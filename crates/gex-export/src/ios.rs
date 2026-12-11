@@ -3,32 +3,33 @@
 //! ID (free tools like Sideloadly or AltStore do it; free signing lasts 7 days) or a paid Apple
 //! Developer account.
 
+use gex_core::disk::PathExt as _;
 use std::io::Write;
 use std::path::Path;
 
 /// `player`: the player app's folder (GEX.app, with its Info.plist and program).
 pub fn export(dest: &Path, player: &Path, game: &crate::Game) -> Result<(), String> {
-    let f = std::fs::File::create(dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+    let f = gex_core::disk::File::create(dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
     let mut zip = zip::ZipWriter::new(f);
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).unix_permissions(0o644);
     let exe = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).unix_permissions(0o755);
     let app = "Payload/GEX.app";
     let mut stack = vec![player.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).map_err(|e| format!("the iOS player: {}", e))?.flatten() {
+        for e in gex_core::disk::read_dir(&d).map_err(|e| format!("the iOS player: {}", e))?.flatten() {
             let p = e.path();
             let rel = p.strip_prefix(player).unwrap().to_string_lossy().replace('\\', "/");
-            if p.is_dir() {
+            if p.fs_is_dir() {
                 stack.push(p);
                 continue;
             }
             // The game's own name and id; its icon below; its program is runnable.
             let bytes = if rel == "Info.plist" {
-                info_plist(&std::fs::read_to_string(&p).map_err(|e| e.to_string())?, game).into_bytes()
+                info_plist(&gex_core::disk::read_to_string(&p).map_err(|e| e.to_string())?, game).into_bytes()
             } else if rel.starts_with("AppIcon") && rel.ends_with(".png") {
                 game.icon_png(icon_size(&rel), &[])
             } else {
-                std::fs::read(&p).map_err(|e| e.to_string())?
+                gex_core::disk::read(&p).map_err(|e| e.to_string())?
             };
             zip.start_file(format!("{}/{}", app, rel), if rel == "gex-ios" { exe } else { opts }).map_err(|e| e.to_string())?;
             zip.write_all(&bytes).map_err(|e| e.to_string())?;

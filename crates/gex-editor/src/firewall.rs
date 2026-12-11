@@ -32,7 +32,7 @@ pub fn allowed() -> Option<bool> {
 /// Adds the rule (Windows shows its admin prompt); runs in the background.
 pub fn allow() -> Receiver<Result<(), String>> {
     let (tx, rx) = channel();
-    std::thread::spawn(move || {
+    crate::bg::spawn(move || {
         let _ = tx.send(run());
     });
     rx

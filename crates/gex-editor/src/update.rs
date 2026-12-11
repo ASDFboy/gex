@@ -9,10 +9,11 @@
 //! SHA-256 doesn't match the release's list is thrown away. Uses the system's curl (Windows 10
 //! and later have it), so GEX carries no web library and nothing runs between checks.
 
+use gex_core::disk::PathExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{channel, Receiver};
-use std::time::{Duration, Instant};
+use std::time::Duration; use gex_core::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
@@ -48,22 +49,22 @@ fn settings_file() -> PathBuf {
 
 impl Settings {
     pub fn load() -> Settings {
-        if let Some(s) = std::fs::read_to_string(settings_file()).ok().and_then(|t| ron::from_str(&t).ok()) {
+        if let Some(s) = gex_core::disk::read_to_string(settings_file()).ok().and_then(|t| ron::from_str(&t).ok()) {
             return s;
         }
         // Before 0.3: a file that turned updating off.
         let old = crate::state::config_dir().join("no_auto_update");
-        Settings { mode: if old.exists() { Mode::Off } else { Mode::Auto }, ..Default::default() }
+        Settings { mode: if old.fs_exists() { Mode::Off } else { Mode::Auto }, ..Default::default() }
     }
     pub fn save(&self) {
         let f = settings_file();
         if let Some(d) = f.parent() {
-            let _ = std::fs::create_dir_all(d);
+            let _ = gex_core::disk::create_dir_all(d);
         }
         if let Ok(t) = ron::to_string(self) {
-            let _ = std::fs::write(f, t);
+            let _ = gex_core::disk::write(f, t);
         }
-        let _ = std::fs::remove_file(crate::state::config_dir().join("no_auto_update"));
+        let _ = gex_core::disk::remove_file(crate::state::config_dir().join("no_auto_update"));
     }
 }
 
@@ -121,6 +122,10 @@ impl Updater {
 
     /// Asks GitHub now.
     pub fn check(&mut self) {
+        // The browser editor is always the newest: the page is.
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         if matches!(self.state, State::Checking | State::Downloading(_) | State::Ready(_)) {
             return;
         }
@@ -189,7 +194,7 @@ impl Updater {
         match &self.state {
             State::Downloading(r) => {
                 let part = self.exe.as_deref().map(|e| e.with_file_name("gex.update.part"));
-                let got = part.and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(0);
+                let got = part.and_then(|p| gex_core::disk::metadata(p).ok()).map(|m| m.len()).unwrap_or(0);
                 Some((got as f32 / r.size.max(1) as f32).clamp(0.0, 1.0))
             }
             _ => None,
@@ -250,13 +255,13 @@ fn old_path(exe: &Path) -> PathBuf {
 /// (Windows can't remove a program that's running).
 fn cleanup() {
     let Ok(exe) = std::env::current_exe() else { return };
-    let files: Vec<PathBuf> = ["gex.update.part", "gex.sums.part", "gex.rollback.tmp", "gex.old.exe", "gex.old", "gex.previous.exe", "gex.previous"].iter().map(|f| exe.with_file_name(f)).filter(|f| f.exists()).collect();
+    let files: Vec<PathBuf> = ["gex.update.part", "gex.sums.part", "gex.rollback.tmp", "gex.old.exe", "gex.old", "gex.previous.exe", "gex.previous"].iter().map(|f| exe.with_file_name(f)).filter(|f| f.fs_exists()).collect();
     if files.is_empty() {
         return;
     }
-    std::thread::spawn(move || {
+    crate::bg::spawn(move || {
         for _ in 0..40 {
-            if files.iter().all(|f| std::fs::remove_file(f).is_ok() || !f.exists()) {
+            if files.iter().all(|f| gex_core::disk::remove_file(f).is_ok() || !f.fs_exists()) {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(250));
@@ -275,7 +280,7 @@ pub(crate) fn download(url: &str, to: &Path, max: u64) -> Result<(), String> {
     }
     let out = curl().args(["--max-time", "900", "--max-filesize"]).arg(max.to_string()).arg("-o").arg(to).arg(url).output().map_err(|e| format!("couldn't run curl: {}", e))?;
     if !out.status.success() {
-        let _ = std::fs::remove_file(to);
+        let _ = gex_core::disk::remove_file(to);
         return Err(format!("download failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
     Ok(())
@@ -283,7 +288,7 @@ pub(crate) fn download(url: &str, to: &Path, max: u64) -> Result<(), String> {
 
 pub(crate) fn sha256_file(p: &Path) -> Result<String, String> {
     use std::io::Read;
-    let mut f = std::fs::File::open(p).map_err(|e| e.to_string())?;
+    let mut f = gex_core::disk::File::open(p).map_err(|e| e.to_string())?;
     let mut h = sha2::Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {
@@ -345,41 +350,41 @@ fn install(rel: &Release, exe: Option<&Path>) -> Result<(), String> {
     let exe = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
     let sums_file = exe.with_file_name("gex.sums.part");
     download(&rel.sums_url, &sums_file, 64 << 10)?;
-    let sums = std::fs::read_to_string(&sums_file).unwrap_or_default();
-    let _ = std::fs::remove_file(&sums_file);
+    let sums = gex_core::disk::read_to_string(&sums_file).unwrap_or_default();
+    let _ = gex_core::disk::remove_file(&sums_file);
     let want = listed_sum(&sums, asset_name()).ok_or("the release's checksum list doesn't include this system's program")?;
     let part = exe.with_file_name("gex.update.part");
     download(&rel.url, &part, rel.size + 1).map_err(|e| format!("{} (is the GEX folder writable?)", e))?;
-    if std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0) != rel.size || sha256_file(&part)? != want {
-        let _ = std::fs::remove_file(&part);
+    if gex_core::disk::metadata(&part).map(|m| m.len()).unwrap_or(0) != rel.size || sha256_file(&part)? != want {
+        let _ = gex_core::disk::remove_file(&part);
         return Err("the download didn't match the release's checksum, so it was thrown away".into());
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755));
+        let _ = gex_core::disk::set_permissions(&part, gex_core::disk::Permissions::from_mode(0o755));
     }
     // Swap: the running copy steps aside (it can't be removed while running; the new one
     // removes it when it starts), the new one takes its name.
     let old = old_path(&exe);
-    let _ = std::fs::remove_file(&old);
-    std::fs::rename(&exe, &old).map_err(|e| format!("couldn't replace GEX: {}", e))?;
-    if let Err(e) = std::fs::rename(&part, &exe) {
-        let _ = std::fs::rename(&old, &exe);
+    let _ = gex_core::disk::remove_file(&old);
+    gex_core::disk::rename(&exe, &old).map_err(|e| format!("couldn't replace GEX: {}", e))?;
+    if let Err(e) = gex_core::disk::rename(&part, &exe) {
+        let _ = gex_core::disk::rename(&old, &exe);
         return Err(format!("couldn't replace GEX: {}", e));
     }
     #[cfg(not(windows))]
-    let _ = std::fs::remove_file(&old);
+    let _ = gex_core::disk::remove_file(&old);
     // The Linux player Windows exports with, when it's there.
     if let (Some(u), Some(want)) = (&rel.linux_url, listed_sum(&sums, "gex-linux")) {
         let player = exe.with_file_name("players").join("gex-linux");
-        if player.exists() {
+        if player.fs_exists() {
             let tmp = player.with_file_name("gex-linux.part");
             if download(u, &tmp, 1 << 30).is_ok() && sha256_file(&tmp).ok().as_deref() == Some(want.as_str()) {
-                let _ = std::fs::remove_file(&player);
-                let _ = std::fs::rename(&tmp, &player);
+                let _ = gex_core::disk::remove_file(&player);
+                let _ = gex_core::disk::rename(&tmp, &player);
             } else {
-                let _ = std::fs::remove_file(&tmp);
+                let _ = gex_core::disk::remove_file(&tmp);
             }
         }
     }
@@ -432,8 +437,8 @@ mod tests {
         assert_eq!(listed_sum(&sums, "gex-windows.exe"), None);
         assert_eq!(listed_sum("zz  gex-linux", "gex-linux"), None);
         let dir = std::env::temp_dir().join(format!("gex-sha-{}", std::process::id()));
-        std::fs::write(&dir, b"abc").unwrap();
+        gex_core::disk::write(&dir, b"abc").unwrap();
         assert_eq!(sha256_file(&dir).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-        let _ = std::fs::remove_file(&dir);
+        let _ = gex_core::disk::remove_file(&dir);
     }
 }

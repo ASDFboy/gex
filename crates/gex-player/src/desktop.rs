@@ -2,6 +2,7 @@
 //! exported game's program): finding the game next to it, playing it in a window, and its
 //! Windows installer and uninstaller.
 
+use gex_core::disk::PathExt as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -9,14 +10,7 @@ use eframe::egui;
 
 use crate::{install, startup};
 
-/// A game's window when its project has no icon of its own.
-pub const GAME_ICON: &[u8] = include_bytes!("../../gex-editor/assets/game-icon.png");
-
-/// A .png as a window icon.
-pub fn png_icon(png: &[u8]) -> Option<egui::IconData> {
-    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.to_rgba8();
-    Some(egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() })
-}
+pub use crate::{png_icon, program_name, GAME_ICON};
 
 /// The project's icon picture for the game's window, or the GEX game icon.
 fn window_icon(p: &gex_core::project::Project) -> Option<egui::IconData> {
@@ -27,23 +21,12 @@ fn window_icon(p: &gex_core::project::Project) -> Option<egui::IconData> {
     own.flatten().or_else(|| png_icon(GAME_ICON))
 }
 
-/// A game's name as a file name (its program, its folder).
-pub fn program_name(name: &str) -> String {
-    let n: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' }).collect();
-    let n = n.trim().to_string();
-    if n.is_empty() {
-        "game".into()
-    } else {
-        n
-    }
-}
-
 /// The game folder next to this program, when it's an exported game's program (`game`, or in
 /// a Mac app `../Resources/game`).
 pub fn exported_game_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
-    [dir.join("game"), dir.join("../Resources/game")].into_iter().find(|d| d.join(gex_core::project::PROJECT_FILE).is_file())
+    [dir.join("game"), dir.join("../Resources/game")].into_iter().find(|d| d.join(gex_core::project::PROJECT_FILE).fs_is_file())
 }
 
 /// The window options every GEX window starts from.

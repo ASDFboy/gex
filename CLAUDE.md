@@ -14,6 +14,7 @@ Traps already hit are in LESSONS.md: add one when something cost real time.
 - Prefer making a real game in GEX and fixing what gets in the way over adding breadth. Ask before starting new features; fix bugs found along the way.
 - One switch, one job: never tie a feature to another switch (the owner calls this out; details in rules/objects.md).
 - Not wanted: building one of his game areas to playable as a test.
+- GEX itself ships for Windows and the web (the browser editor has every feature of the Windows one, from the same code; ogb2.net/gex.html, in ASDFboy/ogb2-net, shows it in a frame). Code that runs in the editor uses `gex_core::disk` (not `std::fs`), `PathExt` (`fs_exists`...), `gex_core::time`, and `crate::bg::spawn` (not threads), so it works in a browser too.
 
 ## Checks
 
@@ -31,7 +32,7 @@ Traps already hit are in LESSONS.md: add one when something cost real time.
 | `gex-assets` | Where asset bytes come from: images, fonts/text, Aseprite, models, Source (VPK/VTF/VMT), built-in pack. |
 | `gex-player` | The player every platform runs (desktop, web, Android, iOS), startup and crash reports, installer. |
 | `gex-export` | Exports: Windows, Linux, macOS, web, Android APK/AAB, iOS. |
-| `gex-editor` | The editor (egui), binary `gex`. |
+| `gex-editor` | The editor (egui), binary `gex`; the same code is the browser editor (wasm32, `web.rs`, `web/index.html`, `tools/web-editor.sh`, published to GitHub Pages /editor/ by `web-editor.yml`). |
 | `gex-android`, `gex-ios`, `gex-web`, `gex-game` | Thin per-platform player programs. |
 | `third_party/jlb` | The JLB interpreter (vendored; embedding patch in `third_party/jlb-rust-embed.patch`). `third_party/egui*`, `epaint`: patched egui. |
 

@@ -3,7 +3,7 @@
 //! Files are read on demand; the archive is never unpacked.
 
 use std::collections::BTreeMap;
-use std::fs::File;
+use gex_core::disk::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -185,5 +185,5 @@ pub fn write_simple(path: &Path, files: &[(&str, &[u8])]) -> std::io::Result<()>
     out.extend_from_slice(&(tree.len() as u32).to_le_bytes());
     out.extend_from_slice(&tree);
     out.extend_from_slice(&data);
-    std::fs::write(path, out)
+    gex_core::disk::write(path, out)
 }

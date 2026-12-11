@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-exclude = ["third_party/jlb", "third_party/egui", "third_party/epaint", "third_party/egui-wgpu"]
+exclude = ["third_party/jlb", "third_party/egui", "third_party/epaint", "third_party/egui-wgpu", "third_party/rust-apk"]
 
 [workspace.package]
 version = "0.9.0"
@@ -59,6 +59,9 @@ codegen-units = 1
 egui = { path = "third_party/egui" }
 epaint = { path = "third_party/epaint" }
 egui-wgpu = { path = "third_party/egui-wgpu" }
+# rust-apk 1.0 with reading files at an offset stubbed for wasm32, so exports build in the
+# browser editor.
+rust-apk = { path = "third_party/rust-apk" }
 
 # A game's own program (gex-game): smaller, at the cost of a longer build.
 [profile.game]

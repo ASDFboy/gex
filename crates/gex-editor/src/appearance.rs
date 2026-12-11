@@ -2,6 +2,7 @@
 //! shows at once all over the editor; a built-in theme is never changed, editing one makes
 //! your own copy first.
 
+use gex_core::disk::PathExt as _;
 use eframe::egui::{self, Color32, RichText};
 
 use crate::docs::Tip as _;
@@ -75,7 +76,7 @@ fn page_inner(ui: &mut egui::Ui) {
         }
         if ui.button("Import…").tip("Adds a theme someone shared (a .gextheme file)").clicked() {
             if let Some(f) = dialog::open("GEX theme", &[themes::EXT]) {
-                match std::fs::read_to_string(&f).map_err(|e| e.to_string()).and_then(|s| themes::import(&s)) {
+                match gex_core::disk::read_to_string(&f).map_err(|e| e.to_string()).and_then(|s| themes::import(&s)) {
                     Ok(n) => {
                         message = Some(format!("Imported \"{}\".", n.name));
                         pick = Some(n);
@@ -86,7 +87,7 @@ fn page_inner(ui: &mut egui::Ui) {
         }
         if ui.button("Export…").tip("Saves this theme as one file to share (its fonts go inside it)").clicked() {
             if let Some(f) = dialog::save("GEX theme", themes::EXT, &format!("{}.{}", t.name, themes::EXT)) {
-                message = Some(match std::fs::write(&f, themes::export(&t)) {
+                message = Some(match gex_core::disk::write(&f, themes::export(&t)) {
                     Ok(()) => format!("Saved {}", f.display()),
                     Err(e) => format!("Couldn't save it: {}", e),
                 });
@@ -696,15 +697,15 @@ fn file_ui(ui: &mut egui::Ui, theme_name: &str, path: &mut String, what: &str, e
             let mine = !themes::is_preset(theme_name);
             if ui.add_enabled(mine, egui::Button::new("New from example")).tip(if mine { "Starts a file of the theme's own from a working example, and opens its folder to edit it" } else { "Make a copy of this built-in theme first (its files go with your copy)" }).clicked() {
                 let dir = themes::files_dir(theme_name);
-                let _ = std::fs::create_dir_all(&dir);
+                let _ = gex_core::disk::create_dir_all(&dir);
                 let mut n = name.to_string();
                 let mut i = 2;
-                while dir.join(&n).exists() {
+                while dir.join(&n).fs_exists() {
                     let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
                     n = format!("{} {}.{}", stem, i, ext);
                     i += 1;
                 }
-                if std::fs::write(dir.join(&n), text).is_ok() {
+                if gex_core::disk::write(dir.join(&n), text).is_ok() {
                     *path = format!("theme:{}", n);
                     open_folder(&dir);
                 }
@@ -985,17 +986,17 @@ mod tests {
     fn examples_work() {
         // The shader example checks out.
         let dir = std::env::temp_dir().join(format!("gex-fx-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        gex_core::disk::create_dir_all(&dir).unwrap();
         let sh = dir.join("e.wgsl");
-        std::fs::write(&sh, super::SHADER_SAMPLE).unwrap();
+        gex_core::disk::write(&sh, super::SHADER_SAMPLE).unwrap();
         assert!(crate::backdrop::shader_source(&sh).is_some(), "{:?}", crate::backdrop::problem(&sh));
-        std::fs::write(&sh, "fn effect(uv: vec2<f32>, size: vec2<f32>) -> vec4<f32> { return oops; }").unwrap();
+        gex_core::disk::write(&sh, "fn effect(uv: vec2<f32>, size: vec2<f32>) -> vec4<f32> { return oops; }").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1100));
         assert!(crate::backdrop::shader_source(&sh).is_none());
         assert!(crate::backdrop::problem(&sh).unwrap().contains("Line 1"), "{:?}", crate::backdrop::problem(&sh));
         // The JLB example draws.
         let js = dir.join("e.jlb");
-        std::fs::write(&js, super::SCRIPT_SAMPLE).unwrap();
+        gex_core::disk::write(&js, super::SCRIPT_SAMPLE).unwrap();
         let mut out = Vec::new();
         let mut animated = false;
         let r = eframe::egui::Rect::from_min_size(eframe::egui::pos2(10.0, 10.0), eframe::egui::vec2(80.0, 24.0));
@@ -1003,7 +1004,7 @@ mod tests {
         assert!(crate::fx_script::problem(&js).is_none(), "{:?}", crate::fx_script::problem(&js));
         assert!(out.len() >= 2, "drew {}", out.len());
         assert!(!animated);
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }
 

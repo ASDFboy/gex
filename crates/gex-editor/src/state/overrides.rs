@@ -166,11 +166,11 @@ mod tests {
     #[test]
     fn instances_follow_their_blueprint_and_reset() {
         let dir = std::env::temp_dir().join(format!("gex-overrides-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         crate::templates::create_demo(&dir).unwrap();
         let bp = dir.join("blueprints");
-        std::fs::write(bp.join("player.jblueprint"), "(format: 3, root: (name: \"player\", kind: Some(Object2D), transform: Some((position: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.5, 1.0))), props: {\"movement_speed\": Num(0.9)}))").unwrap();
-        std::fs::write(bp.join("arena.jblueprint"), "(format: 3, root: (name: \"arena\", kind: Some(Object2D), children: [(name: \"player\", instance: Some(\"res://blueprints/player.jblueprint\"), placed: (position: Some((320.0, 180.0, 0.0))))]))").unwrap();
+        gex_core::disk::write(bp.join("player.jblueprint"), "(format: 3, root: (name: \"player\", kind: Some(Object2D), transform: Some((position: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.5, 1.0))), props: {\"movement_speed\": Num(0.9)}))").unwrap();
+        gex_core::disk::write(bp.join("arena.jblueprint"), "(format: 3, root: (name: \"arena\", kind: Some(Object2D), children: [(name: \"player\", instance: Some(\"res://blueprints/player.jblueprint\"), placed: (position: Some((320.0, 180.0, 0.0))))]))").unwrap();
         let mut st = EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         st.open_blueprint("res://blueprints/arena.jblueprint");
         let arena_player = |st: &EditorState| st.tree.find_path(None, "arena/player").unwrap();
@@ -193,7 +193,7 @@ mod tests {
         st.mark_overrides();
         assert!(st.is_set_on_instance(p, gex_core::blueprint::SCALE));
         st.save_blueprint();
-        let text = std::fs::read_to_string(bp.join("arena.jblueprint")).unwrap();
+        let text = gex_core::disk::read_to_string(bp.join("arena.jblueprint")).unwrap();
         assert!(text.contains("scale") && text.contains("movement_speed"), "{}", text);
         st.open_blueprint("res://blueprints/player.jblueprint");
         let root = st.tree.root.unwrap();
@@ -211,11 +211,11 @@ mod tests {
         assert_eq!(st.tree.objects[p].transform.scale.x, 3.0);
         assert!(!st.is_set_on_instance(p, gex_core::blueprint::SCALE));
         st.save_blueprint();
-        let text = std::fs::read_to_string(bp.join("arena.jblueprint")).unwrap();
+        let text = gex_core::disk::read_to_string(bp.join("arena.jblueprint")).unwrap();
         assert!(!text.contains("scale"), "{}", text);
         // Undo puts the scale back as it was, set on it.
         st.undo();
         assert_eq!(st.tree.objects[arena_player(&st)].transform.scale.x, 2.0);
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

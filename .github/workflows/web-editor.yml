@@ -1,0 +1,63 @@
+# The GEX editor in the browser: built from the same code as the Windows editor on each push
+# to main, tried in headless Chromium (start, import a project, play it), then published on
+# GEX's GitHub Pages under /editor/ (the rest of the gh-pages branch, the GEX page, is kept).
+# The gh-pages branch is one commit, replaced each time, so the big .wasm files don't pile up
+# in the repository's history. ogb2.net/gex.html shows it in a frame.
+name: Web editor
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: web-editor
+  cancel-in-progress: true
+jobs:
+  editor:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev pkg-config zip
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: true
+      - name: wasm-bindgen
+        run: |
+          # The same version as the wasm-bindgen library in Cargo.lock.
+          V=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | grep -m1 version | cut -d'"' -f2)
+          if [ "$(wasm-bindgen --version 2>/dev/null | cut -d' ' -f2)" != "$V" ]; then
+            cargo install wasm-bindgen-cli --version "$V" --locked
+          fi
+      - name: Build
+        run: |
+          tools/web-editor.sh site/editor
+          echo "${GITHUB_SHA::7}" > site/editor/version.txt
+      - name: Try it in Chromium
+        run: |
+          (cd .github/ci && zip -qr ../../check-game.zip check-game)
+          (cd site && python3 -m http.server 8650 >/dev/null 2>&1 &)
+          cd .github/ci && npm init -y >/dev/null && npm install playwright@1.49.1 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+          node web-editor-check.js http://localhost:8650/editor/ ../../check-game.zip ../../web-editor
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-editor-pictures
+          path: web-editor-*.png
+      - name: Publish
+        run: |
+          git fetch --depth 1 origin gh-pages
+          mkdir pages && git --work-tree=pages checkout origin/gh-pages -- .
+          git reset -q
+          rm -rf pages/editor && cp -r site/editor pages/editor
+          touch pages/.nojekyll
+          cd pages
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name=ASDFboy -c user.email=57370309+ASDFboy@users.noreply.github.com commit -qm "GEX site, editor from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages

@@ -248,16 +248,16 @@ fn file() -> std::path::PathBuf {
 fn with_set<R>(f: impl FnOnce(&mut BTreeMap<String, Vec<String>>) -> R) -> R {
     SET.with(|s| {
         let mut s = s.borrow_mut();
-        let set = s.get_or_insert_with(|| std::fs::read_to_string(file()).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default());
+        let set = s.get_or_insert_with(|| gex_core::disk::read_to_string(file()).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default());
         f(set)
     })
 }
 
 fn save_set() {
     with_set(|s| {
-        let _ = std::fs::create_dir_all(crate::state::config_dir());
+        let _ = gex_core::disk::create_dir_all(crate::state::config_dir());
         if let Ok(t) = ron::ser::to_string_pretty(s, ron::ser::PrettyConfig::default()) {
-            let _ = std::fs::write(file(), t);
+            let _ = gex_core::disk::write(file(), t);
         }
     });
     CACHE.with(|c| c.borrow_mut().clear());

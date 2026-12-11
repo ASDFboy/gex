@@ -1,9 +1,10 @@
 //! Everything the editor knows: the open project, the blueprint being edited, selection,
 //! undo history, open scripts, the running game.
 
+use gex_core::disk::PathExt as _;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use gex_core::time::Instant;
 
 use gex_assets::Vfs;
 use gex_core::project::Project;
@@ -340,7 +341,7 @@ impl EditorState {
             jlb_docs_open: false,
             commands_show: None,
             particle_clock: Instant::now(),
-            vim_enabled: std::fs::read_to_string(config_dir().join("vim")).map(|s| s.trim() == "on").unwrap_or(false),
+            vim_enabled: gex_core::disk::read_to_string(config_dir().join("vim")).map(|s| s.trim() == "on").unwrap_or(false),
             open_command: false,
             collab: None,
         };
@@ -348,7 +349,7 @@ impl EditorState {
             st.log(LogKind::Error, w);
         }
         let main = st.project.config.main_blueprint.clone();
-        if st.project.res_to_path(&main).is_some_and(|p| p.is_file()) {
+        if st.project.res_to_path(&main).is_some_and(|p| p.fs_is_file()) {
             st.open_blueprint(&main);
         } else {
             st.tree.add(None, gex_core::Object::new("Root", gex_core::ObjectKind::Object2D));
@@ -504,26 +505,26 @@ impl Drop for Build {
         // Asked to close (its input ends), so the game finishes properly (saves written);
         // stopped outright if it hasn't closed in a few seconds.
         drop(self.child.stdin.take());
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        while std::time::Instant::now() < until && matches!(self.child.try_wait(), Ok(None)) {
+        let until = gex_core::time::Instant::now() + std::time::Duration::from_secs(3);
+        while gex_core::time::Instant::now() < until && matches!(self.child.try_wait(), Ok(None)) {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
+        let _ = gex_core::disk::remove_dir_all(&self.dir);
     }
 }
 
 /// A file by name somewhere in a folder (a few levels down), 64-bit folders first.
 fn find_file(dir: &Path, name: &str, depth: u32) -> Option<PathBuf> {
     let direct = dir.join(name);
-    if direct.is_file() {
+    if direct.fs_is_file() {
         return Some(direct);
     }
     if depth == 0 {
         return None;
     }
-    let mut subs: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    let mut subs: Vec<PathBuf> = gex_core::disk::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.fs_is_dir()).collect();
     subs.sort_by_key(|p| !p.to_string_lossy().contains("64"));
     subs.iter().find_map(|d| find_file(d, name, depth - 1))
 }
@@ -535,7 +536,7 @@ mod hl2_mount_tests {
     #[test]
     fn the_computers_hl2_mount_reaches_every_project() {
         let dir = std::env::temp_dir().join(format!("gex-hl2-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         let mut p = crate::templates::create_project(&dir, "Plain").unwrap();
         let m = MountConfig { scheme: "hl2".into(), kind: MountKind::SourceGame { install: "C:/Steam/Half-Life 2".into(), games: vec!["hl2".into()] } };
         // Mounted on this computer: a project without it gets it, saved.
@@ -550,6 +551,6 @@ mod hl2_mount_tests {
         p.config.mounts.push(m.clone());
         assert!(!super::apply_hl2(&mut p, None));
         assert_eq!(p.config.mounts, vec![m]);
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

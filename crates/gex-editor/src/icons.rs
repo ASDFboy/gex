@@ -108,6 +108,7 @@ const TO_OXYGEN: &[(&str, &str)] = &[
     ("music", "audio-x-generic"),
     ("package", "package-x-generic"),
     ("package_go", "document-export"),
+    ("compress", "application-zip"),
     ("page_copy", "edit-copy"),
     ("page_paintbrush", "draw-brush"),
     ("page_paste", "edit-paste"),
@@ -285,11 +286,11 @@ pub fn blueprint(st: &EditorState, res: &str) -> Icon {
     }
     let fallback = Icon::Silk(file(res).to_string());
     let Some(path) = st.project.res_to_path(res) else { return fallback };
-    let stamp = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let stamp = gex_core::disk::metadata(&path).and_then(|m| m.modified()).ok();
     if let Some(i) = SEEN.with(|s| s.borrow().get(res).filter(|e| e.0 == stamp).map(|e| e.1.clone())) {
         return i;
     }
-    let icon = std::fs::read_to_string(&path)
+    let icon = gex_core::disk::read_to_string(&path)
         .ok()
         .and_then(|t| gex_core::blueprint::load(&t, &st.reader()).ok())
         .and_then(|tree| {

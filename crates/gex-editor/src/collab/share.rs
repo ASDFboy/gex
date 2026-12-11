@@ -94,7 +94,7 @@ impl Session {
                 Some((l, mm, r)) if *l == len && *mm == m => all.extend(r.iter().cloned()),
                 _ => {
                     let mut r = Vec::new();
-                    if let Ok(t) = std::fs::read_to_string(st.project.dir.join(&rel)) {
+                    if let Ok(t) = gex_core::disk::read_to_string(st.project.dir.join(&rel)) {
                         find_refs(&t, &mut r);
                     }
                     r.sort();
@@ -127,7 +127,7 @@ impl Session {
         for p in &self.peers {
             schemes.extend(p.schemes.iter().cloned());
         }
-        for e in std::fs::read_dir(st.project.dir.join(gex_assets::vfs::REMOTE_DIR)).into_iter().flatten().flatten() {
+        for e in gex_core::disk::read_dir(st.project.dir.join(gex_assets::vfs::REMOTE_DIR)).into_iter().flatten().flatten() {
             schemes.push(e.file_name().to_string_lossy().into_owned());
         }
         schemes.sort();
@@ -137,7 +137,7 @@ impl Session {
         let mut items = Vec::new();
         for r in refs {
             // Files in mounted folders can change; a game's files don't.
-            let m = st.vfs.folder_file(&r).and_then(|f| std::fs::metadata(f).ok()).map(|m| modified(&m)).unwrap_or(0);
+            let m = st.vfs.folder_file(&r).and_then(|f| gex_core::disk::metadata(f).ok()).map(|m| modified(&m)).unwrap_or(0);
             let h = match self.ref_hashes.get(&r) {
                 Some((mm, h)) if *mm == m => *h,
                 _ => match st.vfs.read(&r) {
@@ -180,9 +180,9 @@ impl Session {
         self.fetching.remove(path);
         let Some(f) = remote_file(st, path) else { return };
         if let Some(d) = f.parent() {
-            let _ = std::fs::create_dir_all(d);
+            let _ = gex_core::disk::create_dir_all(d);
         }
-        if std::fs::write(&f, bytes).is_err() {
+        if gex_core::disk::write(&f, bytes).is_err() {
             return;
         }
         self.reload = true;

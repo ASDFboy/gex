@@ -88,7 +88,7 @@ pub fn friendly(e: &ErrorInfo) -> (String, String) {
     let file = if e.file.is_empty() { "a script".to_string() } else { e.file.clone() };
     let mut head = format!("{}, line {}: {}", file, e.line, e.msg);
     let code = (!e.path.is_empty() && e.line > 0)
-        .then(|| std::fs::read_to_string(&e.path).ok())
+        .then(|| gex_core::disk::read_to_string(&e.path).ok())
         .flatten()
         .and_then(|t| t.lines().nth(e.line - 1).map(|l| l.trim().to_string()))
         .filter(|l| !l.is_empty());

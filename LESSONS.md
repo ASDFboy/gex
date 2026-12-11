@@ -16,6 +16,11 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - Headless tests: keys need `xdotool windowfocus` + `--window`; a viewport click starts (then drops) an undo step.
 - Key names in tips and labels come from `shortcuts::tip`/`label` (never typed in text: people rebind keys). Counts use `theme::count` ("1 error", not "1 error(s)").
 
+## Browser editor (wasm32)
+- `wasm-opt` on the editor saved nothing and broke the page ("WebAssembly.Table.set(): Argument 1 is invalid"): not used.
+- In a browser `std::env::temp_dir`, `Instant::now`, `SystemTime::now` and `thread::spawn` panic; `Path::exists`/`is_file`/`is_dir` quietly say no; `std::fs` fails. Use gex_core::disk, PathExt, gex_core::time, bg::spawn.
+- A cross-origin frame (ogb2.net showing the editor) can't open folder pickers, and its browser storage is separate from the editor's own page.
+
 ## Speed
 - Splitting a hot Rust file into modules can make it slower (release builds cut a crate into codegen units by module, and inlining across them is weaker): gex-script and jlb build as one unit (`Cargo.toml`). Check with `tools/look-speed-check.sh`.
 - Anything the game thread sends the editor every few frames (tree, live GLOBALs) must cost only what shows: a whole `repr` of a big table took ~50 ms.

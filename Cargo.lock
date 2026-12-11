@@ -1042,7 +1042,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
+ "js-sys",
  "num-traits",
+ "wasm-bindgen",
  "windows-link",
 ]
 
@@ -2270,6 +2272,8 @@ dependencies = [
  "editpe",
  "eframe",
  "egui-wgpu",
+ "getrandom 0.2.17",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "gex-assets",
  "gex-core",
@@ -2281,6 +2285,7 @@ dependencies = [
  "hkdf",
  "image",
  "jlb",
+ "js-sys",
  "log",
  "mslnk",
  "naga",
@@ -2290,6 +2295,10 @@ dependencies = [
  "serde_json",
  "sha2",
  "trash",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wgpu",
  "windows-sys 0.59.0",
  "zip 2.6.1",
 ]
@@ -2300,6 +2309,7 @@ version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "gex-assets",
  "gex-core",
@@ -5278,8 +5288,6 @@ dependencies = [
 [[package]]
 name = "rust-apk"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f1746d4553c1426cff218c14cf9c01ed45874926915da27f5954190f11e7d85"
 dependencies = [
  "base64 0.23.1",
  "binrw 0.15.2",

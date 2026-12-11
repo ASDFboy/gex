@@ -12,7 +12,7 @@ fn keys_path(st: &EditorState) -> std::path::PathBuf {
 }
 
 fn load_keys(st: &EditorState) -> OnlineKeys {
-    std::fs::read_to_string(keys_path(st)).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default()
+    gex_core::disk::read_to_string(keys_path(st)).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default()
 }
 
 /// A secret: dots until shown.
@@ -137,10 +137,10 @@ pub fn page(ui: &mut egui::Ui, st: &mut EditorState) {
     if keys_changed {
         let p = keys_path(st);
         if keys == OnlineKeys::default() {
-            let _ = std::fs::remove_file(&p);
+            let _ = gex_core::disk::remove_file(&p);
         } else {
             let text = ron::ser::to_string_pretty(&keys, Default::default()).unwrap_or_default();
-            if let Err(e) = std::fs::write(&p, text) {
+            if let Err(e) = gex_core::disk::write(&p, text) {
                 st.status = format!("couldn't keep the keys: {}", e);
             }
         }

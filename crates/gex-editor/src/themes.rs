@@ -4,6 +4,7 @@
 //! The built-in "GEX Dark" theme is exactly the look GEX always had. The one in use is read
 //! through `theme::` (colors as functions), so a change shows at once.
 
+use gex_core::disk::PathExt as _;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -477,7 +478,7 @@ pub fn set(ctx: &egui::Context, t: Theme) {
 
 /// A font file's bytes (None if it can't be read).
 fn font_file(path: &str) -> Option<egui::FontData> {
-    std::fs::read(path).ok().map(egui::FontData::from_owned)
+    gex_core::disk::read(path).ok().map(egui::FontData::from_owned)
 }
 
 /// egui's font set for a theme: its fonts first, GEX's own behind them for what they lack.
@@ -515,10 +516,10 @@ pub fn system_fonts() -> Vec<(String, String)> {
     }
     let mut out = Vec::new();
     fn walk(d: &std::path::Path, depth: u32, out: &mut Vec<(String, String)>) {
-        let Ok(rd) = std::fs::read_dir(d) else { return };
+        let Ok(rd) = gex_core::disk::read_dir(d) else { return };
         for e in rd.flatten() {
             let p = e.path();
-            if p.is_dir() && depth < 4 {
+            if p.fs_is_dir() && depth < 4 {
                 walk(&p, depth + 1, out);
             } else if matches!(p.extension().and_then(|x| x.to_str()).map(|x| x.to_ascii_lowercase()).as_deref(), Some("ttf" | "otf")) {
                 let name = p.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default();
@@ -888,12 +889,12 @@ fn glass(base: &Theme) -> Theme {
 
 /// Themes saved on this computer.
 pub fn saved() -> Vec<Theme> {
-    let mut out: Vec<Theme> = std::fs::read_dir(dir())
+    let mut out: Vec<Theme> = gex_core::disk::read_dir(dir())
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == EXT))
-        .filter_map(|e| parse(&std::fs::read_to_string(e.path()).ok()?).ok())
+        .filter_map(|e| parse(&gex_core::disk::read_to_string(e.path()).ok()?).ok())
         .collect();
     out.sort_by_key(|a| a.name.to_lowercase());
     out
@@ -918,34 +919,34 @@ pub fn save(t: &Theme) -> Result<(), String> {
     if is_preset(&t.name) {
         return Err("That's the name of a built-in theme.".into());
     }
-    std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
-    std::fs::write(file_for(&t.name), to_text(t)).map_err(|e| e.to_string())
+    gex_core::disk::create_dir_all(dir()).map_err(|e| e.to_string())?;
+    gex_core::disk::write(file_for(&t.name), to_text(t)).map_err(|e| e.to_string())
 }
 
 /// A saved theme under a new name (its files go with it).
 pub fn rename(old: &str, new: &str) {
-    let _ = std::fs::rename(files_dir(old), files_dir(new));
-    let _ = std::fs::remove_file(file_for(old));
+    let _ = gex_core::disk::rename(files_dir(old), files_dir(new));
+    let _ = gex_core::disk::remove_file(file_for(old));
 }
 
 /// Copies a theme's own files (pictures, scripts...) for a copy of it.
 pub fn copy_files(from: &str, to: &str) {
     let (a, b) = (files_dir(from), files_dir(to));
-    let Ok(rd) = std::fs::read_dir(&a) else { return };
-    let _ = std::fs::create_dir_all(&b);
+    let Ok(rd) = gex_core::disk::read_dir(&a) else { return };
+    let _ = gex_core::disk::create_dir_all(&b);
     for e in rd.flatten() {
-        let _ = std::fs::copy(e.path(), b.join(e.file_name()));
+        let _ = gex_core::disk::copy(e.path(), b.join(e.file_name()));
     }
 }
 
 pub fn delete(name: &str) {
-    let _ = std::fs::remove_file(file_for(name));
-    let _ = std::fs::remove_dir_all(files_dir(name));
+    let _ = gex_core::disk::remove_file(file_for(name));
+    let _ = gex_core::disk::remove_dir_all(files_dir(name));
 }
 
 /// A name not used by any theme yet, like "Midnight (2)".
 pub fn free_name(want: &str) -> String {
-    let taken = |n: &str| is_preset(n) || file_for(n).exists();
+    let taken = |n: &str| is_preset(n) || file_for(n).fs_exists();
     if !taken(want) {
         return want.to_string();
     }
@@ -954,7 +955,7 @@ pub fn free_name(want: &str) -> String {
 
 /// Finds a theme by name (built-in first).
 pub fn find(name: &str) -> Option<Theme> {
-    presets().into_iter().find(|p| p.name == name).or_else(|| parse(&std::fs::read_to_string(file_for(name)).ok()?).ok())
+    presets().into_iter().find(|p| p.name == name).or_else(|| parse(&gex_core::disk::read_to_string(file_for(name)).ok()?).ok())
 }
 
 fn chosen_file() -> std::path::PathBuf {
@@ -963,12 +964,12 @@ fn chosen_file() -> std::path::PathBuf {
 
 /// Remembers which theme is in use.
 pub fn choose(name: &str) {
-    let _ = std::fs::write(chosen_file(), format!("{:?}", name));
+    let _ = gex_core::disk::write(chosen_file(), format!("{:?}", name));
 }
 
 /// Puts the theme chosen last in use (before the first frame).
 pub fn load_chosen() {
-    let name: Option<String> = std::fs::read_to_string(chosen_file()).ok().and_then(|t| ron::from_str(&t).ok());
+    let name: Option<String> = gex_core::disk::read_to_string(chosen_file()).ok().and_then(|t| ron::from_str(&t).ok());
     if let Some(t) = name.and_then(|n| find(&n)) {
         PAL.with(|p| p.set(t.colors));
         CUR.with(|c| *c.borrow_mut() = Rc::new(t));
@@ -987,7 +988,7 @@ pub fn export(t: &Theme) -> String {
             continue;
         }
         let real = crate::effects::resolve_in(&dir, path);
-        if let Ok(bytes) = std::fs::read(&real) {
+        if let Ok(bytes) = gex_core::disk::read(&real) {
             let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             files.insert(name.clone(), b64::encode(&bytes));
             *path = format!("theme:{}", name);
@@ -1004,7 +1005,7 @@ pub fn import(text: &str) -> Result<Theme, String> {
     let dir = files_dir(&t.name);
     let files = std::mem::take(&mut t.files);
     if !files.is_empty() {
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        gex_core::disk::create_dir_all(&dir).map_err(|e| e.to_string())?;
     }
     for (name, data) in &files {
         let safe = std::path::Path::new(name).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1012,7 +1013,7 @@ pub fn import(text: &str) -> Result<Theme, String> {
             continue;
         }
         let bytes = b64::decode(data).ok_or("A file inside the theme is damaged.")?;
-        std::fs::write(dir.join(&safe), bytes).map_err(|e| e.to_string())?;
+        gex_core::disk::write(dir.join(&safe), bytes).map_err(|e| e.to_string())?;
     }
     // Fonts are read by path; the rest stay "theme:name" (in the theme's own folder).
     for path in [&mut t.fonts.ui, &mut t.fonts.heading, &mut t.code.font] {

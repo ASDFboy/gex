@@ -1,0 +1,13 @@
+# The root clippy.toml's limits, and (the editor also runs in a browser) what fails quietly
+# or panics there. (std::fs and Instant can't be listed: on a computer gex_core::disk and
+# gex_core::time are std's own, so clippy sees them as these.)
+type-complexity-threshold = 1000
+too-many-arguments-threshold = 10
+disallowed-methods = [
+  { path = "std::path::Path::exists", reason = "use gex_core::disk::PathExt::fs_exists (Path's says no in a browser)" },
+  { path = "std::path::Path::is_file", reason = "use gex_core::disk::PathExt::fs_is_file" },
+  { path = "std::path::Path::is_dir", reason = "use gex_core::disk::PathExt::fs_is_dir" },
+  { path = "std::time::SystemTime::now", reason = "use gex_core::time::system_now (std's panics in a browser)" },
+  { path = "std::thread::spawn", reason = "use crate::bg::spawn (no threads in a browser)" },
+  { path = "std::env::temp_dir", reason = "panics in a browser" },
+]

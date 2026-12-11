@@ -55,9 +55,9 @@ impl PlayGames {
             return None;
         }
         let java = player.join("java");
-        let dex = std::fs::read(java.join("classes.dex")).ok()?;
-        let gms_version = std::fs::read_to_string(java.join("gms_version.txt")).ok()?.trim().parse().ok()?;
-        let games_version = std::fs::read_to_string(java.join("games_version.txt")).ok()?.trim().to_string();
+        let dex = gex_core::disk::read(java.join("classes.dex")).ok()?;
+        let gms_version = gex_core::disk::read_to_string(java.join("gms_version.txt")).ok()?.trim().parse().ok()?;
+        let games_version = gex_core::disk::read_to_string(java.join("games_version.txt")).ok()?.trim().to_string();
         Some(PlayGames { project_id: project_id.to_string(), dex, gms_version, games_version })
     }
 }

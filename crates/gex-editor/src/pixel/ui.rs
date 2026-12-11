@@ -70,7 +70,7 @@ pub(super) fn load_lospec(kit: &Kit, ctx: &egui::Context) {
         return;
     }
     let (tx, ctx) = (kit.tx.clone(), ctx.clone());
-    std::thread::spawn(move || {
+    crate::bg::spawn(move || {
         let url = format!("https://lospec.com/palette-list/{}.json", slug);
         let r = crate::update::curl_cmd()
             .args(["-m", "20", &url])

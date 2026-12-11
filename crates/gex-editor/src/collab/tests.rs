@@ -148,7 +148,7 @@ fn wait_end(ctx: &egui::Context, a: &mut EditorState, j: &mut Session) {
 #[test]
 fn two_editors_work_together() {
     let tmp = std::env::temp_dir().join(format!("gex-collab-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp);
+    let _ = gex_core::disk::remove_dir_all(&tmp);
     let a_dir = tmp.join("a");
     crate::templates::create_demo(&a_dir).unwrap();
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
@@ -164,7 +164,7 @@ fn two_editors_work_together() {
     let mut j = Session::join(&ctx, "Bob", &format!("localhost:{}", port), &code.to_lowercase(), &tmp.join("b"));
     wait_join(&ctx, &mut a, &mut j);
     for (rel, _, _) in walk(&a_dir) {
-        assert_eq!(std::fs::read(a_dir.join(&rel)).unwrap(), std::fs::read(j.dir.join(&rel)).unwrap_or_default(), "{}", rel);
+        assert_eq!(gex_core::disk::read(a_dir.join(&rel)).unwrap(), gex_core::disk::read(j.dir.join(&rel)).unwrap_or_default(), "{}", rel);
     }
     let mut b = EditorState::new(gex_core::project::Project::open(&j.dir).unwrap());
     j.opened = true;
@@ -192,9 +192,9 @@ fn two_editors_work_together() {
     assert!(b.tree.contains(bf) && b.tree.objects[bf].name == "Renamed" && b.selected == Some(bf));
     // Both type into the same script at once.
     let res = "res://scripts/shared_test.jlb";
-    std::fs::write(a_dir.join("scripts/shared_test.jlb"), "hello world\n").unwrap();
+    gex_core::disk::write(a_dir.join("scripts/shared_test.jlb"), "hello world\n").unwrap();
     run(&ctx, &mut a, &mut b, 2200);
-    assert!(b.project.dir.join("scripts/shared_test.jlb").is_file(), "a new file arrives");
+    assert!(b.project.dir.join("scripts/shared_test.jlb").fs_is_file(), "a new file arrives");
     a.open_script(res, None);
     b.open_script(res, None);
     run(&ctx, &mut a, &mut b, 400);
@@ -246,7 +246,7 @@ fn two_editors_work_together() {
     a.collab = None;
     std::thread::sleep(Duration::from_millis(100));
     assert!(Session::host(&ctx, &a, "Ann", port).is_ok());
-    let _ = std::fs::remove_dir_all(&tmp);
+    let _ = gex_core::disk::remove_dir_all(&tmp);
 }
 
 /// The connection drops: the joined editor gets back in by itself, keeping what it changed
@@ -254,7 +254,7 @@ fn two_editors_work_together() {
 #[test]
 fn joined_editor_reconnects() {
     let tmp = std::env::temp_dir().join(format!("gex-collab-re-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp);
+    let _ = gex_core::disk::remove_dir_all(&tmp);
     let a_dir = tmp.join("a");
     crate::templates::create_demo(&a_dir).unwrap();
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
@@ -288,7 +288,7 @@ fn joined_editor_reconnects() {
     run(&ctx, &mut a, &mut b, 300);
     assert!(b.tree.find_named("AnnMeanwhile").is_some());
     assert_eq!(flat(&a.tree), flat(&b.tree));
-    let _ = std::fs::remove_dir_all(&tmp);
+    let _ = gex_core::disk::remove_dir_all(&tmp);
 }
 
 /// The host has a folder of art mounted that the joiner doesn't: what the project names is
@@ -296,15 +296,15 @@ fn joined_editor_reconnects() {
 #[test]
 fn mounted_assets_reach_others() {
     let tmp = std::env::temp_dir().join(format!("gex-collab-assets-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp);
+    let _ = gex_core::disk::remove_dir_all(&tmp);
     let a_dir = tmp.join("a");
     crate::templates::create_demo(&a_dir).unwrap();
     let art = tmp.join("art");
-    std::fs::create_dir_all(art.join("sub")).unwrap();
-    std::fs::write(art.join("hero.png"), b"pretend png").unwrap();
-    std::fs::write(art.join("sub/boom.wav"), b"pretend wav").unwrap();
-    std::fs::write(art.join("unused.png"), b"never named").unwrap();
-    std::fs::write(a_dir.join("scripts/uses_art.jlb"), "DEF on_create() {\n    SET(NULL, \"texture\", \"art://hero.png\")\n}\n").unwrap();
+    gex_core::disk::create_dir_all(art.join("sub")).unwrap();
+    gex_core::disk::write(art.join("hero.png"), b"pretend png").unwrap();
+    gex_core::disk::write(art.join("sub/boom.wav"), b"pretend wav").unwrap();
+    gex_core::disk::write(art.join("unused.png"), b"never named").unwrap();
+    gex_core::disk::write(a_dir.join("scripts/uses_art.jlb"), "DEF on_create() {\n    SET(NULL, \"texture\", \"art://hero.png\")\n}\n").unwrap();
     let mut p = gex_core::project::Project::open(&a_dir).unwrap();
     p.config.mounts.push(gex_core::project::MountConfig { scheme: "art".into(), kind: gex_core::project::MountKind::Folder(art.clone()) });
     p.save().unwrap();
@@ -324,8 +324,8 @@ fn mounted_assets_reach_others() {
     assert!(b.vfs.read("art://hero.png").is_err() || !b.vfs.has_locally("art://hero.png"));
     run(&ctx, &mut a, &mut b, 3500);
     let cache = b.project.dir.join(gex_assets::vfs::REMOTE_DIR).join("art");
-    assert_eq!(std::fs::read(cache.join("hero.png")).ok().as_deref(), Some(&b"pretend png"[..]), "what the project names arrives");
-    assert!(!cache.join("unused.png").exists(), "what it doesn't name stays");
+    assert_eq!(gex_core::disk::read(cache.join("hero.png")).ok().as_deref(), Some(&b"pretend png"[..]), "what the project names arrives");
+    assert!(!cache.join("unused.png").fs_exists(), "what it doesn't name stays");
     assert_eq!(b.vfs.read("art://hero.png").unwrap(), b"pretend png");
     // Read something else (a model's texture, a sound a script builds the name of): fetched.
     assert!(b.vfs.read("art://sub/boom.wav").is_err());
@@ -335,7 +335,7 @@ fn mounted_assets_reach_others() {
     // Paths can't leave the cache.
     assert!(b.vfs.remote_path("art", "../../x").is_none() && b.vfs.remote_path("a:b", "x").is_none());
     a.collab = None;
-    let _ = std::fs::remove_dir_all(&tmp);
+    let _ = gex_core::disk::remove_dir_all(&tmp);
 }
 
 /// Joining puts the copy beside another project of the same name, never over it; joining again
@@ -344,7 +344,7 @@ fn mounted_assets_reach_others() {
 #[test]
 fn joining_again_updates_the_copy_safely() {
     let tmp = std::env::temp_dir().join(format!("gex-collab-copy-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp);
+    let _ = gex_core::disk::remove_dir_all(&tmp);
     let a_dir = tmp.join("a");
     crate::templates::create_demo(&a_dir).unwrap();
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
@@ -355,43 +355,43 @@ fn joining_again_updates_the_copy_safely() {
     let name = sanitize(&a.project.config.name);
     // Bob already has a project of his own with that name.
     let base = tmp.join("b");
-    std::fs::create_dir_all(base.join(&name)).unwrap();
-    std::fs::write(base.join(&name).join("mine.txt"), "Bob's own").unwrap();
+    gex_core::disk::create_dir_all(base.join(&name)).unwrap();
+    gex_core::disk::write(base.join(&name).join("mine.txt"), "Bob's own").unwrap();
     let addr = format!("127.0.0.1:{}", port);
     let mut j = Session::join(&ctx, "Bob", &addr, &code, &base);
     wait_join(&ctx, &mut a, &mut j);
     assert_ne!(j.dir, base.join(&name), "not over Bob's own project");
-    assert_eq!(std::fs::read_to_string(base.join(&name).join("mine.txt")).unwrap(), "Bob's own");
-    assert!(!base.join(&name).join(gex_core::project::PROJECT_FILE).exists());
+    assert_eq!(gex_core::disk::read_to_string(base.join(&name).join("mine.txt")).unwrap(), "Bob's own");
+    assert!(!base.join(&name).join(gex_core::project::PROJECT_FILE).fs_exists());
     let copy = j.dir.clone();
     drop(j);
     // Meanwhile: Ann removes one file and changes another; Bob changes that one too, and makes one.
     let files: Vec<String> = walk(&a_dir).into_iter().map(|f| f.0).filter(|f| f.ends_with(".jlb")).collect();
     let (gone, both, mine) = (&files[0], &files[1], &files[2]);
-    std::fs::write(copy.join(mine), "// only Bob changed this\n").unwrap();
-    std::fs::remove_file(a_dir.join(gone)).unwrap();
-    std::fs::write(a_dir.join(both), "// Ann's\n").unwrap();
-    std::fs::write(copy.join(both), "// Bob's\n").unwrap();
-    std::fs::write(copy.join("scripts/new_by_bob.jlb"), "// new\n").unwrap();
+    gex_core::disk::write(copy.join(mine), "// only Bob changed this\n").unwrap();
+    gex_core::disk::remove_file(a_dir.join(gone)).unwrap();
+    gex_core::disk::write(a_dir.join(both), "// Ann's\n").unwrap();
+    gex_core::disk::write(copy.join(both), "// Bob's\n").unwrap();
+    gex_core::disk::write(copy.join("scripts/new_by_bob.jlb"), "// new\n").unwrap();
     run(&ctx, &mut a, &mut EditorState::new(gex_core::project::Project::open(&a_dir).unwrap()), 1700);
     let mut j = Session::join(&ctx, "Bob", &addr, &code, &base);
     wait_join(&ctx, &mut a, &mut j);
     assert_eq!(j.dir, copy, "the same copy again");
-    assert!(!copy.join(gone).exists(), "removed at the host: removed here");
-    assert_eq!(std::fs::read_to_string(copy.join(both)).unwrap(), "// Ann's\n");
+    assert!(!copy.join(gone).fs_exists(), "removed at the host: removed here");
+    assert_eq!(gex_core::disk::read_to_string(copy.join(both)).unwrap(), "// Ann's\n");
     let aside = PathBuf::from(format!("{} (your changes)", copy.display()));
-    assert_eq!(std::fs::read_to_string(aside.join(both)).unwrap(), "// Bob's\n", "Bob's version is kept aside");
+    assert_eq!(gex_core::disk::read_to_string(aside.join(both)).unwrap(), "// Bob's\n", "Bob's version is kept aside");
     let mut b = EditorState::new(gex_core::project::Project::open(&copy).unwrap());
     j.opened = true;
     b.collab = Some(j);
     run(&ctx, &mut a, &mut b, 2500);
-    assert_eq!(std::fs::read_to_string(a_dir.join("scripts/new_by_bob.jlb")).unwrap(), "// new\n", "made by Bob: shared");
-    assert_eq!(std::fs::read_to_string(a_dir.join(mine)).unwrap(), "// only Bob changed this\n", "changed only by Bob: shared");
+    assert_eq!(gex_core::disk::read_to_string(a_dir.join("scripts/new_by_bob.jlb")).unwrap(), "// new\n", "made by Bob: shared");
+    assert_eq!(gex_core::disk::read_to_string(a_dir.join(mine)).unwrap(), "// only Bob changed this\n", "changed only by Bob: shared");
     // A script open at Bob's (not at Ann's) is changed on Ann's computer by another program.
     let res = "res://scripts/new_by_bob.jlb";
     b.open_script(res, None);
     run(&ctx, &mut a, &mut b, 400);
-    std::fs::write(a_dir.join("scripts/new_by_bob.jlb"), "// changed outside\n").unwrap();
+    gex_core::disk::write(a_dir.join("scripts/new_by_bob.jlb"), "// changed outside\n").unwrap();
     run(&ctx, &mut a, &mut b, 2200);
     assert_eq!(b.scripts[res].text, "// changed outside\n");
     // Bob types in it without saving: syncing elsewhere (GitHub) on Ann's computer waits for that.
@@ -418,7 +418,7 @@ fn joining_again_updates_the_copy_safely() {
     assert_ne!(me.dir, a_dir);
     drop(me);
     a.collab = None;
-    let _ = std::fs::remove_dir_all(&tmp);
+    let _ = gex_core::disk::remove_dir_all(&tmp);
 }
 
 /// Mounted paths found in text, and paths that would leave a mount.
@@ -431,7 +431,7 @@ fn mounted_paths_are_found_and_kept_inside() {
     variant_refs(&Variant::List(vec![Variant::Res("hl2://m.mdl".into()), Variant::Num(1.0)]), &mut r);
     assert_eq!(r, vec!["hl2://m.mdl".to_string()]);
     let tmp = std::env::temp_dir().join(format!("gex-collab-mnt-{}", std::process::id()));
-    std::fs::create_dir_all(tmp.join("hl2")).unwrap();
+    gex_core::disk::create_dir_all(tmp.join("hl2")).unwrap();
     let mut v = gex_assets::Vfs::new(&tmp, &Default::default());
     v.mounts.clear();
     let cfg = gex_core::project::ProjectConfig { mounts: vec![gex_core::project::MountConfig { scheme: "art".into(), kind: gex_core::project::MountKind::Folder(tmp.join("hl2")) }], ..Default::default() };
@@ -444,6 +444,6 @@ fn mounted_paths_are_found_and_kept_inside() {
     let here = tmp.join("p.jproj");
     let merged: gex_core::project::ProjectConfig = ron::from_str(&String::from_utf8(merge_project_file(&here, incoming.as_bytes())).unwrap()).unwrap();
     assert!(merged.mounts.is_empty());
-    let _ = std::fs::remove_dir_all(&tmp);
+    let _ = gex_core::disk::remove_dir_all(&tmp);
     drop(v);
 }

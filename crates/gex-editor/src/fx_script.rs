@@ -96,7 +96,7 @@ struct Loaded {
 }
 
 struct Script {
-    checked: std::time::Instant,
+    checked: gex_core::time::Instant,
     modified: Option<std::time::SystemTime>,
     loaded: Option<Loaded>,
 }
@@ -164,12 +164,12 @@ fn state_name(flags: u16) -> &'static str {
 pub fn draw(path: &Path, rect: Rect, flags: u16, time: f64, opacity: f32, out: &mut Vec<Shape>, animated: &mut bool) {
     let cmds = SCRIPTS.with(|s| {
         let mut s = s.borrow_mut();
-        let now = std::time::Instant::now();
+        let now = gex_core::time::Instant::now();
         let entry = s.entry(path.to_path_buf()).or_insert(Script { checked: now - std::time::Duration::from_secs(5), modified: None, loaded: None });
         // The file changed: read again.
         if now.duration_since(entry.checked).as_secs_f32() > 1.0 {
             entry.checked = now;
-            let m = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+            let m = gex_core::disk::metadata(path).and_then(|m| m.modified()).ok();
             if m != entry.modified || (entry.loaded.is_none() && m.is_some() && problem(path).is_none()) {
                 entry.modified = m;
                 match load(path) {

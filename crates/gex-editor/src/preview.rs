@@ -92,7 +92,7 @@ impl Previews {
             .or_insert_with(|| {
                 let slot: Slot = Arc::new(Mutex::new(None));
                 let (s2, dir, config, p, ctx) = (slot.clone(), project.dir.clone(), project.config.clone(), path.to_string(), ui.ctx().clone());
-                std::thread::spawn(move || {
+                crate::bg::spawn(move || {
                     let vfs = gex_assets::Vfs::new(&dir, &config);
                     let r = gex_assets::model::load(&vfs, &p).map(|m| build(&m));
                     *s2.lock().unwrap() = Some(r);

@@ -166,7 +166,7 @@ fn hash(s: &str) -> u64 {
 
 /// Shader files read lately (checked again every second) and their problems.
 struct Files {
-    read: HashMap<std::path::PathBuf, (std::time::Instant, Option<Arc<str>>)>,
+    read: HashMap<std::path::PathBuf, (gex_core::time::Instant, Option<Arc<str>>)>,
     checked: HashMap<u64, Result<(), String>>,
     problems: HashMap<std::path::PathBuf, String>,
 }
@@ -177,12 +177,12 @@ static FILES: Mutex<Option<Files>> = Mutex::new(None);
 pub fn shader_source(path: &std::path::Path) -> Option<Arc<str>> {
     let mut g = FILES.lock().unwrap();
     let f = g.get_or_insert_with(|| Files { read: HashMap::new(), checked: HashMap::new(), problems: HashMap::new() });
-    let now = std::time::Instant::now();
+    let now = gex_core::time::Instant::now();
     let fresh = f.read.get(path).filter(|(t, _)| now.duration_since(*t).as_secs_f32() < 1.0).map(|(_, s)| s.clone());
     let src = match fresh {
         Some(s) => s,
         None => {
-            let s: Option<Arc<str>> = std::fs::read_to_string(path).ok().map(Arc::from);
+            let s: Option<Arc<str>> = gex_core::disk::read_to_string(path).ok().map(Arc::from);
             f.read.insert(path.to_path_buf(), (now, s.clone()));
             s
         }

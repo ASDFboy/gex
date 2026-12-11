@@ -18,6 +18,7 @@ gex-assets.workspace = true
 gex-render.workspace = true
 gex-player.workspace = true
 gex-export.workspace = true
+editpe = "0.2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 jlb.workspace = true
 eframe = { workspace = true, features = ["accesskit"] }
@@ -26,19 +27,33 @@ ron.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 gilrs.workspace = true
-editpe = "0.2"
 image.workspace = true
 # Reading Aseprite files (.aseprite, .ase) into the Sprite editor (MIT).
 asefile = { package = "ah-asefile", version = "0.4" }
 # Theme shaders: checked before the graphics card sees them, for clear messages.
 naga = { version = "30", features = ["wgsl-in"] }
 log = "0.4"
-trash = "5"
 # Working together: traffic is encrypted with a key from the invite code (pure Rust).
 chacha20poly1305 = "0.11"
 hkdf = "0.13"
 sha2 = "0.11"
 getrandom = "0.4"
+
+# Not in the browser editor: there is no system trash there.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+trash = "5"
+
+# The browser editor (wasm32): the page, its storage, and the browser's random numbers.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "Element", "Storage", "console", "Location", "Navigator"] }
+wgpu = { version = "30", features = ["webgl"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
+getrandom_03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "wasmbind"] }
 
 [target.'cfg(windows)'.dependencies]
 rfd.workspace = true

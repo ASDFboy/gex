@@ -34,7 +34,7 @@ impl Mem {
     pub fn for_project(&mut self, dir: &Path) -> &mut Self {
         if self.dir.as_deref() != Some(dir) {
             self.save_now();
-            let map = std::fs::read_to_string(file(dir)).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default();
+            let map = gex_core::disk::read_to_string(file(dir)).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default();
             *self = Mem { dir: Some(dir.to_path_buf()), map, dirty: None, last_shown: None };
         }
         self
@@ -85,10 +85,10 @@ impl Mem {
         self.map.retain(|_, m| *m != ObjMem::default());
         let f = file(dir);
         if let Some(d) = f.parent() {
-            let _ = std::fs::create_dir_all(d);
+            let _ = gex_core::disk::create_dir_all(d);
         }
         if let Ok(t) = ron::ser::to_string_pretty(&self.map, Default::default()) {
-            let _ = std::fs::write(f, t);
+            let _ = gex_core::disk::write(f, t);
         }
         self.dirty = None;
     }

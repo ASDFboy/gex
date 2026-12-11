@@ -25,7 +25,7 @@ pub struct SetupInfo {
 /// length in the file. None for a program that isn't an installer.
 pub fn find_setup(file: &Path) -> Option<(u64, u64, u64)> {
     use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(file).ok()?;
+    let mut f = gex_core::disk::File::open(file).ok()?;
     let total = f.metadata().ok()?.len();
     if total < 16 {
         return None;
@@ -44,7 +44,7 @@ pub fn find_setup(file: &Path) -> Option<(u64, u64, u64)> {
 /// The installer's zip (setup.json and game/...).
 pub fn open_setup(file: &Path) -> Result<(SetupInfo, zip::ZipArchive<Slice>), String> {
     let (_, at, len) = find_setup(file).ok_or("this program isn't an installer")?;
-    let f = std::fs::File::open(file).map_err(|e| e.to_string())?;
+    let f = gex_core::disk::File::open(file).map_err(|e| e.to_string())?;
     let mut z = zip::ZipArchive::new(Slice { f, start: at, len, pos: 0 }).map_err(|e| e.to_string())?;
     let info: SetupInfo = {
         let mut s = String::new();
@@ -63,7 +63,7 @@ pub fn setup_icon(z: &mut zip::ZipArchive<Slice>) -> Option<Vec<u8>> {
 
 /// Part of a file, read as a file of its own.
 pub struct Slice {
-    f: std::fs::File,
+    f: gex_core::disk::File,
     start: u64,
     len: u64,
     pos: u64,
@@ -110,9 +110,9 @@ pub fn unpack_game(z: &mut zip::ZipArchive<Slice>, dir: &Path, progress: &mut dy
         }
         let out = dir.join(rel);
         if let Some(p) = out.parent() {
-            std::fs::create_dir_all(p).map_err(|e| format!("{}: {}", p.display(), e))?;
+            gex_core::disk::create_dir_all(p).map_err(|e| format!("{}: {}", p.display(), e))?;
         }
-        let mut o = std::fs::File::create(&out).map_err(|e| format!("{}: {}", out.display(), e))?;
+        let mut o = gex_core::disk::File::create(&out).map_err(|e| format!("{}: {}", out.display(), e))?;
         std::io::copy(&mut f, &mut o).map_err(|e| format!("{}: {}", out.display(), e))?;
         progress((i + 1) as f32 / n.max(1) as f32);
     }

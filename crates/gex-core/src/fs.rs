@@ -65,10 +65,25 @@ mod imp {
     use std::collections::BTreeMap;
     use std::sync::Mutex;
 
-    static FILES: Mutex<BTreeMap<PathBuf, Vec<u8>>> = Mutex::new(BTreeMap::new());
+    pub(crate) static FILES: Mutex<BTreeMap<PathBuf, Vec<u8>>> = Mutex::new(BTreeMap::new());
+    /// Folders made on purpose (a folder also exists while files are in it).
+    pub(crate) static DIRS: Mutex<std::collections::BTreeSet<PathBuf>> = Mutex::new(std::collections::BTreeSet::new());
+    /// When each file last changed (ms since 1970).
+    pub(crate) static TIMES: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
     static ON_WRITE: Mutex<Option<fn(&Path, Option<&[u8]>)>> = Mutex::new(None);
+    pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+        m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    pub(crate) fn now_ms() -> u64 {
+        web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    }
+    pub(crate) fn told(p: &Path, b: Option<&[u8]>) {
+        if let Some(f) = *lock(&ON_WRITE) {
+            f(p, b);
+        }
+    }
 
-    fn norm(p: &Path) -> PathBuf {
+    pub(crate) fn norm(p: &Path) -> PathBuf {
         let mut out = PathBuf::new();
         for c in p.components() {
             match c {
@@ -81,7 +96,7 @@ mod imp {
         }
         out
     }
-    fn missing(p: &Path) -> io::Error {
+    pub(crate) fn missing(p: &Path) -> io::Error {
         io::Error::new(io::ErrorKind::NotFound, format!("{} isn't there", p.display()))
     }
     pub fn read(p: &Path) -> io::Result<Vec<u8>> {
@@ -89,13 +104,33 @@ mod imp {
     }
     pub fn write(p: &Path, b: &[u8]) -> io::Result<()> {
         FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(norm(p), b.to_vec());
+        lock(&TIMES).insert(norm(p), now_ms());
         if let Some(f) = *ON_WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
             f(&norm(p), Some(b));
         }
         Ok(())
     }
-    pub fn create_dir_all(_p: &Path) -> io::Result<()> {
+    pub fn create_dir_all(p: &Path) -> io::Result<()> {
+        let p = norm(p);
+        if lock(&FILES).contains_key(&p) {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} is a file", p.display())));
+        }
+        let mut dirs = lock(&DIRS);
+        let mut d = p.as_path();
+        while d.as_os_str() != "" && dirs.insert(d.to_path_buf()) {
+            told_dir(d);
+            match d.parent() {
+                Some(up) => d = up,
+                None => break,
+            }
+        }
         Ok(())
+    }
+    /// Tells the keeper a folder was made (a path ending in "/", no bytes).
+    pub(crate) fn told_dir(p: &Path) {
+        if let Some(f) = *lock(&ON_WRITE) {
+            f(&PathBuf::from(format!("{}/", p.display())), Some(&[]));
+        }
     }
     pub fn rename(a: &Path, b: &Path) -> io::Result<()> {
         let data = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&norm(a)).ok_or_else(|| missing(a))?;
@@ -115,9 +150,10 @@ mod imp {
         let p = norm(p);
         let files = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(b) = files.get(&p) {
-            return Ok(Meta { len: b.len() as u64, is_dir: false, modified: None });
+            let t = lock(&TIMES).get(&p).copied().unwrap_or(0);
+            return Ok(Meta { len: b.len() as u64, is_dir: false, modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_millis(t)) });
         }
-        if files.range(p.clone()..).next().is_some_and(|(k, _)| k.starts_with(&p)) {
+        if lock(&DIRS).contains(&p) || p.as_os_str() == "/" || files.range(p.clone()..).next().is_some_and(|(k, _)| k.starts_with(&p)) {
             return Ok(Meta { len: 0, is_dir: true, modified: None });
         }
         Err(missing(&p))
@@ -136,14 +172,33 @@ mod imp {
                 out.push(Entry { path: p.join(first), dir });
             }
         }
-        if out.is_empty() && !files.contains_key(&p) && p.as_os_str() != "" {
+        for k in lock(&DIRS).range(p.clone()..).take_while(|k| k.starts_with(&p)) {
+            let Ok(rest) = k.strip_prefix(&p) else { continue };
+            let Some(first) = rest.components().next() else { continue };
+            if seen.insert(first.as_os_str().to_os_string()) {
+                out.push(Entry { path: p.join(first), dir: true });
+            }
+        }
+        if out.is_empty() && !files.contains_key(&p) && !lock(&DIRS).contains(&p) && p.as_os_str() != "" {
             return Err(missing(&p));
         }
         Ok(out)
     }
     /// Puts a file in (the game's pack, or saves the page kept).
     pub fn add(p: &Path, b: Vec<u8>) {
+        if let Some(d) = p.to_str().and_then(|s| s.strip_suffix('/')) {
+            lock(&DIRS).insert(norm(Path::new(d)));
+            return;
+        }
         FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(norm(p), b);
+    }
+    /// `add`, last changed at `ms` (since 1970; 0: unknown).
+    pub fn add_at(p: &Path, b: Vec<u8>, ms: u64) {
+        let dir = p.to_str().is_some_and(|s| s.ends_with('/'));
+        add(p, b);
+        if !dir && ms > 0 {
+            lock(&TIMES).insert(norm(p), ms);
+        }
     }
     /// Called with each write (None: removed), to keep saves.
     pub fn on_write(f: fn(&Path, Option<&[u8]>)) {

@@ -62,10 +62,14 @@ mod inspector_mem;
 mod color_pick;
 mod outside;
 mod undo_steps;
+mod bg;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
-pub use gex_player::desktop::{png_icon, GAME_ICON};
+pub use gex_player::{png_icon, GAME_ICON};
 
 /// The GEX icon (the editor's window and taskbar).
 pub const ICON: &[u8] = include_bytes!("../assets/icon.png");
@@ -74,6 +78,7 @@ pub const ERROR_ICON: &[u8] = include_bytes!("../assets/error-icon.png");
 /// The GEX logo (the project library).
 pub const LOGO: &[u8] = include_bytes!("../assets/logo.png");
 
+#[cfg(not(target_arch = "wasm32"))]
 /// `gex --export <project folder> <windows|macos|linux|web|android|ios> <installer|portable|store> <to folder> [name]`:
 /// exports like File → Export game does, without the window (the player for another system is
 /// downloaded the first time, as there).
@@ -115,6 +120,11 @@ fn export_command(args: &[String]) -> std::process::ExitCode {
     }
 }
 
+/// In a browser the page starts the editor (`web::start`).
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // An exported game's program (games exported before gex-game, or when it's missing): the

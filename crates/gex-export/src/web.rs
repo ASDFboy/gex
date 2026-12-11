@@ -10,18 +10,18 @@ use std::path::Path;
 
 /// `player`: the web player's folder (gex_web.js, gex_web_bg.wasm, index.html).
 pub fn export(dest: &Path, player: &Path, game: &crate::Game, app: bool) -> Result<(), String> {
-    std::fs::create_dir_all(dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+    gex_core::disk::create_dir_all(dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
     for f in ["gex_web.js", "gex_web_bg.wasm"] {
-        std::fs::copy(player.join(f), dest.join(f)).map_err(|e| format!("the web player's {}: {}", f, e))?;
+        gex_core::disk::copy(player.join(f), dest.join(f)).map_err(|e| format!("the web player's {}: {}", f, e))?;
     }
-    let page = std::fs::read_to_string(player.join("index.html")).map_err(|e| format!("the web player's page: {}", e))?;
+    let page = gex_core::disk::read_to_string(player.join("index.html")).map_err(|e| format!("the web player's page: {}", e))?;
     let name = game.name.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let mut page = page.replace("GEX_GAME_NAME", &name);
-    std::fs::write(dest.join(gex_player::pack::FILE), &game.pack).map_err(|e| e.to_string())?;
-    std::fs::write(dest.join("favicon.png"), game.icon_png(64, &[])).map_err(|e| e.to_string())?;
+    gex_core::disk::write(dest.join(gex_player::pack::FILE), &game.pack).map_err(|e| e.to_string())?;
+    gex_core::disk::write(dest.join("favicon.png"), game.icon_png(64, &[])).map_err(|e| e.to_string())?;
     if app {
-        std::fs::write(dest.join("icon-192.png"), game.icon_png(192, &[])).map_err(|e| e.to_string())?;
-        std::fs::write(dest.join("icon-512.png"), game.icon_png(512, &[])).map_err(|e| e.to_string())?;
+        gex_core::disk::write(dest.join("icon-192.png"), game.icon_png(192, &[])).map_err(|e| e.to_string())?;
+        gex_core::disk::write(dest.join("icon-512.png"), game.icon_png(512, &[])).map_err(|e| e.to_string())?;
         let manifest = serde_json::json!({
             "name": game.name,
             "short_name": game.name,
@@ -38,16 +38,16 @@ pub fn export(dest: &Path, player: &Path, game: &crate::Game, app: bool) -> Resu
                 {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
             ]
         });
-        std::fs::write(dest.join("manifest.webmanifest"), serde_json::to_string_pretty(&manifest).unwrap()).map_err(|e| e.to_string())?;
+        gex_core::disk::write(dest.join("manifest.webmanifest"), serde_json::to_string_pretty(&manifest).unwrap()).map_err(|e| e.to_string())?;
         // Every file, kept by the browser on the first visit; a new export (a new list, under a
         // new name) replaces the old one the next time the game is opened online.
         let files = ["./", "index.html", "gex_web.js", "gex_web_bg.wasm", gex_player::pack::FILE, "favicon.png", "icon-192.png", "icon-512.png", "manifest.webmanifest"];
         let sw = SERVICE_WORKER.replace("GEX_CACHE", &format!("{}-{}", game.app_id(), crate::build_number())).replace("GEX_FILES", &serde_json::to_string(&files).unwrap());
-        std::fs::write(dest.join("sw.js"), sw).map_err(|e| e.to_string())?;
+        gex_core::disk::write(dest.join("sw.js"), sw).map_err(|e| e.to_string())?;
         let head = "<link rel=\"manifest\" href=\"manifest.webmanifest\">\n<link rel=\"apple-touch-icon\" href=\"icon-192.png\">\n<meta name=\"apple-mobile-web-app-capable\" content=\"yes\">\n<meta name=\"mobile-web-app-capable\" content=\"yes\">\n<script>if (\"serviceWorker\" in navigator && location.protocol !== \"file:\") navigator.serviceWorker.register(\"sw.js\");</script>\n</head>";
         page = page.replacen("</head>", head, 1);
     }
-    std::fs::write(dest.join("index.html"), page).map_err(|e| e.to_string())?;
+    gex_core::disk::write(dest.join("index.html"), page).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -69,25 +69,26 @@ self.addEventListener("fetch", e => {
 
 #[cfg(test)]
 mod tests {
+    use gex_core::disk::PathExt as _;
     #[test]
     fn web_app_files() {
         let dir = std::env::temp_dir().join(format!("gex-web-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("player")).unwrap();
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        gex_core::disk::create_dir_all(dir.join("player")).unwrap();
         for f in ["gex_web.js", "gex_web_bg.wasm"] {
-            std::fs::write(dir.join("player").join(f), "x").unwrap();
+            gex_core::disk::write(dir.join("player").join(f), "x").unwrap();
         }
-        std::fs::write(dir.join("player/index.html"), "<head><title>GEX_GAME_NAME</title></head>").unwrap();
+        gex_core::disk::write(dir.join("player/index.html"), "<head><title>GEX_GAME_NAME</title></head>").unwrap();
         let game = crate::Game { name: "Dash & Co".into(), pack: b"pack".to_vec(), icon: None, landscape: true, play_games: None };
         super::export(&dir.join("page"), &dir.join("player"), &game, false).unwrap();
-        assert!(!dir.join("page/sw.js").exists());
+        assert!(!dir.join("page/sw.js").fs_exists());
         super::export(&dir.join("app"), &dir.join("player"), &game, true).unwrap();
-        let page = std::fs::read_to_string(dir.join("app/index.html")).unwrap();
+        let page = gex_core::disk::read_to_string(dir.join("app/index.html")).unwrap();
         assert!(page.contains("Dash &amp; Co") && page.contains("manifest.webmanifest") && page.contains("serviceWorker"));
-        let m: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("app/manifest.webmanifest")).unwrap()).unwrap();
+        let m: serde_json::Value = serde_json::from_str(&gex_core::disk::read_to_string(dir.join("app/manifest.webmanifest")).unwrap()).unwrap();
         assert_eq!(m["orientation"], "landscape");
-        let sw = std::fs::read_to_string(dir.join("app/sw.js")).unwrap();
+        let sw = gex_core::disk::read_to_string(dir.join("app/sw.js")).unwrap();
         assert!(sw.contains("\"gex_web_bg.wasm\"") && sw.contains("gex.game.dashco-"));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

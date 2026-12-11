@@ -4,12 +4,17 @@
 pub mod anim;
 pub mod sfx;
 pub mod fs;
+pub mod disk;
 pub mod time;
 pub mod input;
 
 /// Where GEX keeps things for this user (saves, logs, caches): %APPDATA% on Windows,
 /// $XDG_DATA_HOME or ~/.local/share elsewhere, then GEX/ inside it.
 pub fn user_data_dir() -> std::path::PathBuf {
+    // In a browser: the page's own files.
+    if cfg!(target_arch = "wasm32") {
+        return std::path::PathBuf::from("/gex/data");
+    }
     let base = std::env::var_os("APPDATA")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from))

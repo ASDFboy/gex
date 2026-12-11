@@ -43,7 +43,7 @@ pub fn pkg(app: &Path, exe: &str, name: &str, id: &str, version: &str, out: &Pat
     let mut size = 0u64;
     let mut datas = Vec::new();
     for rel in &files {
-        let data = std::fs::read(app.join(rel)).map_err(|e| format!("{}: {}", rel, e))?;
+        let data = gex_core::disk::read(app.join(rel)).map_err(|e| format!("{}: {}", rel, e))?;
         size += data.len() as u64;
         let mode = if runnable(rel) { 0o100755 } else { 0o100644 };
         put(&mut cpio, &format!("./{}/{}", app_name, rel), mode, &data)?;
@@ -105,7 +105,7 @@ pub fn pkg(app: &Path, exe: &str, name: &str, id: &str, version: &str, out: &Pat
         },
     ];
     let bytes = xar(&entries)?;
-    std::fs::write(out, bytes).map_err(|e| format!("{}: {}", out.display(), e))
+    gex_core::disk::write(out, bytes).map_err(|e| format!("{}: {}", out.display(), e))
 }
 
 enum Entry {
@@ -173,16 +173,16 @@ mod tests {
     #[test]
     fn makes_a_pkg() {
         let dir = std::env::temp_dir().join(format!("gex-pkg-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("Dash.app/Contents/MacOS")).unwrap();
-        std::fs::create_dir_all(dir.join("Dash.app/Contents/Resources/game")).unwrap();
-        std::fs::write(dir.join("Dash.app/Contents/MacOS/Dash"), "program").unwrap();
-        std::fs::write(dir.join("Dash.app/Contents/Info.plist"), "plist").unwrap();
-        std::fs::write(dir.join("Dash.app/Contents/Resources/game/project.jproj"), "p").unwrap();
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        gex_core::disk::create_dir_all(dir.join("Dash.app/Contents/MacOS")).unwrap();
+        gex_core::disk::create_dir_all(dir.join("Dash.app/Contents/Resources/game")).unwrap();
+        gex_core::disk::write(dir.join("Dash.app/Contents/MacOS/Dash"), "program").unwrap();
+        gex_core::disk::write(dir.join("Dash.app/Contents/Info.plist"), "plist").unwrap();
+        gex_core::disk::write(dir.join("Dash.app/Contents/Resources/game/project.jproj"), "p").unwrap();
         let out = dir.join("Dash.pkg");
         super::pkg(&dir.join("Dash.app"), "Contents/MacOS/Dash", "Dash", "gex.game.dash", "1.0", &out).unwrap();
         // Read the table of contents back.
-        let b = std::fs::read(&out).unwrap();
+        let b = gex_core::disk::read(&out).unwrap();
         assert_eq!(&b[..4], b"xar!");
         let zlen = u64::from_be_bytes(b[8..16].try_into().unwrap()) as usize;
         let mut toc = String::new();
@@ -209,6 +209,6 @@ mod tests {
             let list = String::from_utf8_lossy(&o.stdout);
             assert!(list.contains("rwxr-xr-x") && list.contains("./Dash.app/Contents/Resources/game/project.jproj"), "{}", list);
         }
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

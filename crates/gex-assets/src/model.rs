@@ -989,9 +989,9 @@ mod tests {
     #[test]
     fn gltf_skin_and_animation() {
         let dir = std::env::temp_dir().join(format!("gex-model-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("t.glb"), tiny_skinned_glb()).unwrap();
-        std::fs::write(dir.join("q.obj"), "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n").unwrap();
+        gex_core::disk::create_dir_all(&dir).unwrap();
+        gex_core::disk::write(dir.join("t.glb"), tiny_skinned_glb()).unwrap();
+        gex_core::disk::write(dir.join("q.obj"), "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n").unwrap();
         let vfs = Vfs::new(&dir, &Default::default());
         let m = load(&vfs, "res://t.glb").unwrap();
         assert_eq!(m.parts.len(), 1);

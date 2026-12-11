@@ -1,3 +1,4 @@
+use gex_core::disk::PathExt as _;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -8,13 +9,13 @@ use crate::world::{Game, LogKind};
 
 fn project(name: &str, files: &[(&str, &str)]) -> Project {
     let dir = std::env::temp_dir().join(format!("gex-script-test-{}-{}", name, std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = gex_core::disk::remove_dir_all(&dir);
     for (p, text) in files {
         let path: PathBuf = dir.join(p);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
+        gex_core::disk::create_dir_all(path.parent().unwrap()).unwrap();
+        gex_core::disk::write(path, text).unwrap();
     }
-    std::fs::write(dir.join("project.jproj"), "(name: \"test\")").unwrap();
+    gex_core::disk::write(dir.join("project.jproj"), "(name: \"test\")").unwrap();
     Project::open(&dir).unwrap()
 }
 
@@ -313,7 +314,7 @@ fn sounds_play_or_report_problems() {
     let s = "DEF on_create() {\n    PLAY_SOUND(\"res://beep.wav\", 0.5)\n    PLAY(\"Beep\")\n    MUSIC(\"res://beep.wav\")\n    MUSIC(\"\")\n    TRY { PLAY_SOUND(\"res://bad.wav\") } FAIL e { PRINT(\"bad sound\") }\n}\n";
     let p = project("audio", &[("main.jblueprint", blueprint), ("s.jlb", s), ("bad.wav", "not a sound")]);
     // The WAV has bytes >= 0x80, so write it as raw bytes.
-    std::fs::write(p.dir.join("beep.wav"), w.chars().map(|c| c as u8).collect::<Vec<u8>>()).unwrap();
+    gex_core::disk::write(p.dir.join("beep.wav"), w.chars().map(|c| c as u8).collect::<Vec<u8>>()).unwrap();
     let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
     g.frame(0.016, HashSet::new(), [0.0; 2], HashSet::new());
     let logs = g.take_logs();
@@ -373,8 +374,8 @@ fn model_animation_and_mesh_collision() {
     let r = "ended = \"\"\nDEF on_create() {\n    names = ANIMATIONS(\"Guy\")\n    self.count = LEN(names)\n    ANIMATE(\"Guy\", names[1])\n}\n";
     let guy = "";
     let p = project("model", &[("main.jblueprint", blueprint), ("r.jlb", r), ("guy.jlb", guy)]);
-    std::fs::write(p.dir.join("guy.glb"), gex_assets::model::tiny_skinned_glb()).unwrap();
-    std::fs::write(p.dir.join("end.jlb"), "DEF on_animation_end(name) {\n    self.done = name\n}\n").unwrap();
+    gex_core::disk::write(p.dir.join("guy.glb"), gex_assets::model::tiny_skinned_glb()).unwrap();
+    gex_core::disk::write(p.dir.join("end.jlb"), "DEF on_animation_end(name) {\n    self.done = name\n}\n").unwrap();
     // Attach the end-of-animation handler to Guy.
     let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
     {
@@ -448,7 +449,7 @@ fn breakpoints_pause_and_scripts_reload() {
     for _ in 0..3 {
         g.frame(0.016, HashSet::new(), [0.0; 2], HashSet::new());
     }
-    std::fs::write(p.dir.join("s.jlb"), "count = 0\nDEF on_step(dt) {\n    GLOBAL count += 10\n    self.seen = count\n}\n").unwrap();
+    gex_core::disk::write(p.dir.join("s.jlb"), "count = 0\nDEF on_step(dt) {\n    GLOBAL count += 10\n    self.seen = count\n}\n").unwrap();
     assert_eq!(g.reload_script("res://s.jlb"), 1);
     g.frame(0.016, HashSet::new(), [0.0; 2], HashSet::new());
     let t = g.tree();
@@ -860,9 +861,9 @@ fn real_map_entities_and_props() {
     let blueprint = format!(r#"(root: (name: "Root", kind: Some(Object3D), scripts: ["res://probe.jlb"], children: [
         (name: "Map", kind: Some(Mesh3D), props: {{"mesh": Text("res://{}"), "collision": Bool(true)}}),
     ]))"#, name);
-    std::fs::write(dir.join("main.jblueprint"), blueprint).unwrap();
-    std::fs::write(dir.join("probe.jlb"), "DEF on_create() {\n\tall = MAP_ENTITIES(\"Map\")\n\tspawns = MAP_ENTITIES(\"Map\", \"info_player*\")\n\tPRINT(LEN(all) + \" entities, \" + LEN(spawns) + \" spawns\")\n\ts = spawns[1]\n\tPRINT(s.classname + \" at \" + ROUND(s.x, 2) + \" \" + ROUND(s.y, 2) + \" \" + ROUND(s.z, 2) + \" facing \" + ROUND(s.rotation_y))\n}\n").unwrap();
-    std::fs::write(dir.join("project.jproj"), "(name: \"maptest\")").unwrap();
+    gex_core::disk::write(dir.join("main.jblueprint"), blueprint).unwrap();
+    gex_core::disk::write(dir.join("probe.jlb"), "DEF on_create() {\n\tall = MAP_ENTITIES(\"Map\")\n\tspawns = MAP_ENTITIES(\"Map\", \"info_player*\")\n\tPRINT(LEN(all) + \" entities, \" + LEN(spawns) + \" spawns\")\n\ts = spawns[1]\n\tPRINT(s.classname + \" at \" + ROUND(s.x, 2) + \" \" + ROUND(s.y, 2) + \" \" + ROUND(s.z, 2) + \" facing \" + ROUND(s.rotation_y))\n}\n").unwrap();
+    gex_core::disk::write(dir.join("project.jproj"), "(name: \"maptest\")").unwrap();
     let p = gex_core::project::Project::open(dir).unwrap();
     let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
     for _ in 0..3 {
@@ -878,7 +879,7 @@ fn real_map_entities_and_props() {
     if let Some(d) = doors.first().copied() {
         let before = g.tree().objects[d].transform;
         let root = g.tree().root.unwrap();
-        std::fs::write(dir.join("probe.jlb"), "DEF on_press_o() {\n\tUSE_DOOR(OBJECTS(\"map_doors\")[1])\n}\n").unwrap();
+        gex_core::disk::write(dir.join("probe.jlb"), "DEF on_press_o() {\n\tUSE_DOOR(OBJECTS(\"map_doors\")[1])\n}\n").unwrap();
         g.reload_script("res://probe.jlb");
         let _ = root;
         g.frame(1.0 / 60.0, ["o".to_string()].into(), [0.0; 2], HashSet::new());
@@ -907,9 +908,9 @@ fn ragdoll_falls() {
         (name: "Floor", kind: Some(Mesh3D), props: {{"mesh": Text("plane"), "collision": Bool(true)}}, transform: Some((scale: (40.0, 1.0, 40.0)))),
         (name: "Guy", kind: Some(Mesh3D), transform: Some((position: (0.0, 1.0, 0.0), scale: (0.02, 0.02, 0.02))), props: {{"mesh": Text("res://{}")}}, scripts: ["res://drop.jlb"]),
     ]))"#, name);
-    std::fs::write(dir.join("main.jblueprint"), blueprint).unwrap();
-    std::fs::write(dir.join("drop.jlb"), "DEF on_create() {\n\tRAGDOLL(NULL, 0, 0, 2)\n}\n").unwrap();
-    std::fs::write(dir.join("project.jproj"), "(name: \"ragdolltest\")").unwrap();
+    gex_core::disk::write(dir.join("main.jblueprint"), blueprint).unwrap();
+    gex_core::disk::write(dir.join("drop.jlb"), "DEF on_create() {\n\tRAGDOLL(NULL, 0, 0, 2)\n}\n").unwrap();
+    gex_core::disk::write(dir.join("project.jproj"), "(name: \"ragdolltest\")").unwrap();
     let p = gex_core::project::Project::open(dir).unwrap();
     let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
     g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
@@ -1174,7 +1175,7 @@ fn projects_from_before_the_renaming_still_run() {
     let main = r#"(root: (name: "Root", kind: Some(Node2D), children: [(name: "A", kind: Some(Node), scripts: ["res://a.jlb"])]))"#;
     let script = "DEF on_create() {\n    PRINT(NAME_OF(NODE(\"..\")))\n    PRINT(\"res://scenes/other.jscene\")\n}\n";
     let p = project("old", &[("scenes/main.jscene", main), ("a.jlb", script)]);
-    assert!(p.dir.join("scenes/main.jblueprint").is_file() && !p.dir.join("scenes/main.jscene").exists());
+    assert!(p.dir.join("scenes/main.jblueprint").fs_is_file() && !p.dir.join("scenes/main.jscene").fs_exists());
     let mut g = Game::from_blueprint(p, "res://scenes/main.jblueprint", None).unwrap();
     g.frame(1.0 / 60.0, HashSet::new(), [0.0, 0.0], HashSet::new());
     let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
@@ -1220,9 +1221,9 @@ fn sweep_project_blueprints() {
     let mut stack = vec![p.dir.clone()];
     let mut files = Vec::new();
     while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).unwrap().flatten() {
+        for e in gex_core::disk::read_dir(&d).unwrap().flatten() {
             let path = e.path();
-            if path.is_dir() && !e.file_name().to_string_lossy().starts_with('.') {
+            if path.fs_is_dir() && !e.file_name().to_string_lossy().starts_with('.') {
                 stack.push(path);
             } else if path.extension().is_some_and(|x| x == "jblueprint") {
                 files.push(path);
@@ -1575,7 +1576,7 @@ fn kept_lookups_follow_changes() {
     step(&mut g, [100.0, 100.0]);
     assert_eq!(prop_of(&g, "Thing", "seen_mark"), Some(Variant::Num(1.3)), "a changed value reaches self");
     // A script reloaded with an event it didn't have.
-    std::fs::write(p.dir.join("t.jlb"), format!("{}DEF on_draw() {{\n    self.drew = TRUE\n}}\n", t)).unwrap();
+    gex_core::disk::write(p.dir.join("t.jlb"), format!("{}DEF on_draw() {{\n    self.drew = TRUE\n}}\n", t)).unwrap();
     assert_eq!(g.reload_script("res://t.jlb"), 1);
     step(&mut g, [0.0, 0.0]);
     assert_eq!(prop_of(&g, "Thing", "pings"), Some(Variant::Num(1.0)), "only the living Thing got it");
@@ -1612,7 +1613,7 @@ fn new_drawing_and_queries_work() {
     let p = project("drawing", &[("main.jblueprint", main), ("thing.jblueprint", thing), ("next.jblueprint", next), ("m.jlb", m), ("t.jlb", t), ("hud.jlb", hud), ("n.jlb", n), ("d.json", r#"{"speed": 0.3}"#), ("note.txt", "hi")]);
     // A 32×16 sheet of two frames, its origin at the middle of the bottom.
     gex_assets::image_load::save_png(&p.dir.join("sheet.png"), 32, 16, &vec![255u8; 32 * 16 * 4]).unwrap();
-    std::fs::write(p.dir.join("sheet.png.sprite"), gex_core::render::PictureSettings { hframes: 2, origin: [8.0, 16.0], fps: 10.0, ..Default::default() }.to_text()).unwrap();
+    gex_core::disk::write(p.dir.join("sheet.png.sprite"), gex_core::render::PictureSettings { hframes: 2, origin: [8.0, 16.0], fps: 10.0, ..Default::default() }.to_text()).unwrap();
     let mut g = Game::from_blueprint(p.clone(), "res://main.jblueprint", None).unwrap();
     g.frame(1.0 / 60.0, HashSet::new(), [0.0, 0.0], HashSet::new());
     let e = errors_of(&mut g);
@@ -1664,7 +1665,7 @@ fn new_drawing_and_queries_work() {
 #[test]
 fn sprite_videos_play_pause_and_end() {
     let name = if cfg!(windows) { "test_b.mp4" } else { "test.mp4" };
-    let video = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(name)).unwrap();
+    let video = gex_core::disk::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(name)).unwrap();
     let p = project(
         "video",
         &[
@@ -1672,7 +1673,7 @@ fn sprite_videos_play_pause_and_end() {
             ("screen.jlb", "DEF on_video_end() {\n\tPRINT(\"ended at \" + STR(ROUND(VIDEO_TIME(NULL) * 10)))\n}\n"),
         ],
     );
-    std::fs::write(p.dir.join("clip.mp4"), video).unwrap();
+    gex_core::disk::write(p.dir.join("clip.mp4"), video).unwrap();
     let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
     let step = |g: &mut Game, n: usize| {
         for _ in 0..n {

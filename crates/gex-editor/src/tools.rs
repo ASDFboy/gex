@@ -1,5 +1,6 @@
 //! Editor tool panels: the profiler and find-in-files.
 
+use gex_core::disk::PathExt as _;
 use crate::docs::Tip as _;
 use eframe::egui::{self, Color32, RichText};
 
@@ -9,7 +10,7 @@ use crate::theme;
 /// How the running game spends its time.
 pub fn profiler(ui: &mut egui::Ui, st: &mut EditorState) {
     if let Some(p) = &mut st.playing {
-        p.profiled = Some(std::time::Instant::now());
+        p.profiled = Some(gex_core::time::Instant::now());
     }
     let Some(p) = &st.playing else {
         ui.label(RichText::new("Press Play: frame times, script and physics costs, and the slowest event handlers show here.").color(theme::text_dim()));
@@ -210,12 +211,12 @@ pub fn search(ui: &mut egui::Ui, st: &mut EditorState) {
 
 pub fn find_in_files(dir: &std::path::Path, query: &str, case: bool) -> Vec<(String, usize, String)> {
     fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        for e in gex_core::disk::read_dir(d).into_iter().flatten().flatten() {
             let p = e.path();
             if e.file_name().to_string_lossy().starts_with('.') || e.file_name() == "target" {
                 continue;
             }
-            if p.is_dir() {
+            if p.fs_is_dir() {
                 walk(&p, out);
             } else if matches!(p.extension().and_then(|x| x.to_str()), Some("jlb" | "neo" | "jblueprint" | "jproj" | "txt" | "wgsl" | "json" | "md")) {
                 out.push(p);
@@ -228,7 +229,7 @@ pub fn find_in_files(dir: &std::path::Path, query: &str, case: bool) -> Vec<(Str
     let q = if case { query.to_string() } else { query.to_lowercase() };
     let mut out = Vec::new();
     for f in files {
-        let Ok(text) = std::fs::read_to_string(&f) else { continue };
+        let Ok(text) = gex_core::disk::read_to_string(&f) else { continue };
         let res = format!("res://{}", f.strip_prefix(dir).unwrap_or(&f).to_string_lossy().replace('\\', "/"));
         for (i, l) in text.lines().enumerate() {
             let hay = if case { l.to_string() } else { l.to_lowercase() };
@@ -402,7 +403,7 @@ mod tests {
     #[test]
     fn finds_across_files() {
         let dir = std::env::temp_dir().join(format!("gex-find-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         crate::templates::create_demo(&dir).unwrap();
         let r = super::find_in_files(&dir, "change_blueprint", false);
         assert!(r.iter().any(|(f, _, _)| f == "res://scripts/menu.jlb"));

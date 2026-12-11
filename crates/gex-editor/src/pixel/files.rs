@@ -1,5 +1,6 @@
 //! Opening and saving pictures (PNG, GIF, Aseprite) and exporting a GIF.
 
+use gex_core::disk::PathExt as _;
 use super::*;
 
 /// A picture read into the Sprite editor (as the text it's kept in while open): frames from
@@ -7,10 +8,10 @@ use super::*;
 pub fn load_text(st: &EditorState, res: &str) -> Result<String, String> {
     let path = st.project.res_to_path(res).ok_or("not in the project")?;
     let mut doc = if is_aseprite(res) {
-        Doc::from_aseprite(&std::fs::read(&path).map_err(|e| e.to_string())?)?
+        Doc::from_aseprite(&gex_core::disk::read(&path).map_err(|e| e.to_string())?)?
     } else {
         let settings = st.picture_meta(res).map(|(m, _)| (*m).clone());
-        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        let bytes = gex_core::disk::read(&path).map_err(|e| e.to_string())?;
         let animated = if ext_of(res) == "gif" && settings.as_ref().is_none_or(|s| s.hframes * s.vframes <= 1) { gif_frames(&bytes) } else { None };
         match animated {
             Some(d) => d,
@@ -104,7 +105,7 @@ pub fn save_picture(st: &mut EditorState, res: &str) -> Result<(), String> {
     img.write_to(&mut bytes, fmt).map_err(|e| format!("couldn't write {}: {}", sheet, e))?;
     gex_core::project::write_if_changed(&path, bytes.get_ref()).map_err(|e| e.to_string())?;
     let settings_res = gex_core::render::PictureSettings::file_for(&sheet);
-    let had = st.project.res_to_path(&settings_res).is_some_and(|p| p.is_file());
+    let had = st.project.res_to_path(&settings_res).is_some_and(|p| p.fs_is_file());
     let mut s = st.project.read_text(&settings_res).ok().and_then(|t| gex_core::render::PictureSettings::parse(&t)).unwrap_or_default();
     let (across, down) = doc.sheet_grid();
     s.hframes = across;
@@ -149,7 +150,7 @@ pub fn new_png(w: u32, h: u32) -> Vec<u8> {
 pub(super) fn export_gif(st: &EditorState, res: &str, doc: &Doc) -> String {
     let out = if ext_of(res) == "gif" { format!("{}_animated.gif", stem_of(res)) } else { format!("{}.gif", stem_of(res)) };
     let Some(path) = st.project.res_to_path(&out) else { return "couldn't export".into() };
-    let r = gif(doc).and_then(|b| std::fs::write(&path, b).map_err(|e| e.to_string()));
+    let r = gif(doc).and_then(|b| gex_core::disk::write(&path, b).map_err(|e| e.to_string()));
     match r {
         Ok(()) => format!("saved {}", out),
         Err(e) => format!("couldn't save {}: {}", out, e),

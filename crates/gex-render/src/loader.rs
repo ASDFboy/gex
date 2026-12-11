@@ -284,14 +284,14 @@ fn cache_file(c: &Compress, file: &std::path::Path, mips: bool) -> PathBuf {
 
 /// What the cache file says about the picture it was made from: its size and when it changed.
 fn stamp(file: &std::path::Path) -> Option<(u64, u64)> {
-    let m = std::fs::metadata(file).ok()?;
+    let m = gex_core::disk::metadata(file).ok()?;
     let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos() as u64;
     Some((m.len(), t))
 }
 
 fn cache_read(c: &Compress, file: &std::path::Path, mips: bool) -> Option<Decoded> {
     let (len, time) = stamp(file)?;
-    let b = std::fs::read(cache_file(c, file, mips)).ok()?;
+    let b = gex_core::disk::read(cache_file(c, file, mips)).ok()?;
     let mut at = 0usize;
     let mut take = |n: usize| -> Option<&[u8]> {
         let s = b.get(at..at + n)?;
@@ -332,11 +332,11 @@ fn cache_write(c: &Compress, file: &std::path::Path, d: &Decoded, mips: bool) {
         b.extend_from_slice(l);
     }
     let path = cache_file(c, file, mips);
-    let _ = std::fs::create_dir_all(&c.dir);
+    let _ = gex_core::disk::create_dir_all(&c.dir);
     // Written beside it first, so a half-written file is never read.
     let tmp = path.with_extension(format!("tmp{}", if cfg!(target_arch = "wasm32") { 0 } else { std::process::id() }));
-    if std::fs::write(&tmp, &b).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-        let _ = std::fs::remove_file(&tmp);
+    if gex_core::disk::write(&tmp, &b).is_ok() && gex_core::disk::rename(&tmp, &path).is_err() {
+        let _ = gex_core::disk::remove_file(&tmp);
     }
 }
 
@@ -345,7 +345,7 @@ fn cache_later((file, path, mips, c): (PathBuf, String, bool, Arc<Compress>)) {
     if cache_read(&c, &file, mips).is_some() {
         return;
     }
-    let Ok(bytes) = std::fs::read(&file) else { return };
+    let Ok(bytes) = gex_core::disk::read(&file) else { return };
     let Ok(img) = gex_assets::decode_image(&path, &bytes) else { return };
     cache_write(&c, &file, &bc7(img.width, img.height, img.pixels, mips), mips);
 }
@@ -393,9 +393,9 @@ mod tests {
             assert_eq!(data.len(), (lw.div_ceil(4) * lh.div_ceil(4) * 16) as usize, "level {}", l);
         }
         let dir = std::env::temp_dir().join(format!("gex-bc7-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let _ = gex_core::disk::create_dir_all(&dir);
         let file = dir.join("p.png");
-        std::fs::write(&file, b"stand-in").unwrap();
+        gex_core::disk::write(&file, b"stand-in").unwrap();
         let c = Compress { dir: dir.join("cache"), min_pixels: 0 };
         assert!(cache_read(&c, &file, true).is_none());
         cache_write(&c, &file, &d, true);
@@ -404,9 +404,9 @@ mod tests {
         assert_eq!(back.levels, d.levels);
         assert!(cache_read(&c, &file, false).is_none(), "without mips is another file");
         // The picture changed: the cached copy is old.
-        std::fs::write(&file, b"changed!!").unwrap();
+        gex_core::disk::write(&file, b"changed!!").unwrap();
         assert!(cache_read(&c, &file, true).is_none());
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 
     #[test]

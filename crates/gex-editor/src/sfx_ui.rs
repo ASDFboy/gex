@@ -26,7 +26,7 @@ fn play(p: &Params) {
 }
 
 fn seed() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7)
+    gex_core::time::system_now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7)
 }
 
 pub fn new_sound_text() -> String {
@@ -70,7 +70,7 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         if ui.button("Export .wav").tip("Saves the sound as a .wav next to this file (for other programs)").clicked() {
             let wav_res = format!("{}.wav", res.trim_end_matches(sfx::EXT));
             if let Some(path) = st.project.res_to_path(&wav_res) {
-                match std::fs::write(&path, p.wav()) {
+                match gex_core::disk::write(&path, p.wav()) {
                     Ok(()) => st.status = format!("saved {}", wav_res),
                     Err(e) => st.status = format!("couldn't save {}: {}", wav_res, e),
                 }

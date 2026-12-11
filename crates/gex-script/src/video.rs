@@ -574,7 +574,7 @@ mod h264 {
     use std::io::BufReader;
 
     pub struct Reader {
-        mp4: mp4::Mp4Reader<BufReader<std::fs::File>>,
+        mp4: mp4::Mp4Reader<BufReader<gex_core::disk::File>>,
         track: u32,
         samples: u32,
         /// The next sample to read (from 1).
@@ -592,7 +592,7 @@ mod h264 {
     impl Reader {
         pub fn open(path: &std::path::Path) -> Result<Reader, String> {
             let e = |e: String| format!("{}: {}", path.display(), e);
-            let f = std::fs::File::open(path).map_err(|x| e(x.to_string()))?;
+            let f = gex_core::disk::File::open(path).map_err(|x| e(x.to_string()))?;
             let size = f.metadata().map_err(|x| e(x.to_string()))?.len();
             let mp4 = mp4::Mp4Reader::read_header(BufReader::new(f), size).map_err(|x| e(x.to_string()))?;
             let (track, t) = mp4.tracks().iter().find(|(_, t)| t.media_type().ok() == Some(mp4::MediaType::H264)).map(|(i, t)| (*i, t)).ok_or_else(|| e("no H.264 video in it".into()))?;

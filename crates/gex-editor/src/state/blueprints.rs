@@ -193,7 +193,7 @@ impl EditorState {
             // Not changed since it was opened or saved: the file is left exactly as it is (even
             // when it's laid out differently from how GEX would write it, or was changed by
             // something else meanwhile).
-            if text == self.blueprint_saved && p.is_file() {
+            if text == self.blueprint_saved && p.fs_is_file() {
                 return Ok((text, false));
             }
             crate::backups::keep(&self.project.dir, &res, &p, text.as_bytes());

@@ -6,6 +6,7 @@
 //! window is open: lists come a page at a time, thumbnails only for what's on screen (cached on
 //! disk), and their textures are let go when the window closes.
 
+use gex_core::disk::PathExt as _;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -165,7 +166,7 @@ fn get_json(url: &str) -> Result<Value, String> {
 
 fn get_to(url: &str, to: &Path) -> Result<(), String> {
     if let Some(d) = to.parent() {
-        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        gex_core::disk::create_dir_all(d).map_err(|e| e.to_string())?;
     }
     let part = to.with_extension("part");
     let out = crate::update::curl_cmd()
@@ -175,10 +176,10 @@ fn get_to(url: &str, to: &Path) -> Result<(), String> {
         .output()
         .map_err(|e| format!("couldn't run curl: {}", e))?;
     if !out.status.success() {
-        let _ = std::fs::remove_file(&part);
+        let _ = gex_core::disk::remove_file(&part);
         return Err(format!("{}: {}", url, String::from_utf8_lossy(&out.stderr).trim()));
     }
-    std::fs::rename(&part, to).map_err(|e| e.to_string())
+    gex_core::disk::rename(&part, to).map_err(|e| e.to_string())
 }
 
 fn text(v: &Value) -> String {
@@ -263,12 +264,12 @@ fn thumb_cache() -> PathBuf {
 
 fn load_thumb(key: &str, url: &str) -> Option<egui::ColorImage> {
     let file = thumb_cache().join(format!("{}.png", key.replace(['/', '\\', ':'], "_")));
-    let bytes = match std::fs::read(&file) {
+    let bytes = match gex_core::disk::read(&file) {
         Ok(b) => b,
         Err(_) => {
             let b = get(url).ok()?;
-            let _ = std::fs::create_dir_all(thumb_cache());
-            let _ = std::fs::write(&file, &b);
+            let _ = gex_core::disk::create_dir_all(thumb_cache());
+            let _ = gex_core::disk::write(&file, &b);
             b
         }
     };
@@ -362,7 +363,7 @@ fn ambient_get(kind: Kind, id: &str, res: &str, dir: &Path, tx: &Sender<Msg>) ->
     get_to(url, &zip)?;
     let _ = tx.send(Msg::Step("unpacking".into()));
     let r = crate::files::unzip(&zip, dir);
-    let _ = std::fs::remove_file(&zip);
+    let _ = gex_core::disk::remove_file(&zip);
     r
 }
 
@@ -386,7 +387,7 @@ impl Store {
         list.query = query.clone();
         let offset = list.items.len();
         let (tx, ctx) = (self.tx.clone(), ctx.clone());
-        std::thread::spawn(move || {
+        crate::bg::spawn(move || {
             let page = match key.0 {
                 Source::PolyHaven => poly_haven_list(key.1),
                 _ => ambient_list(key.1, &query, offset),
@@ -450,7 +451,7 @@ impl Store {
             let Some((key, url)) = self.waiting.pop() else { break };
             self.jobs += 1;
             let (tx, ctx) = (self.tx.clone(), ctx.clone());
-            std::thread::spawn(move || {
+            crate::bg::spawn(move || {
                 let img = load_thumb(&key, &url);
                 let _ = tx.send(Msg::Thumb(key, img));
                 ctx.request_repaint();
@@ -466,11 +467,11 @@ impl Store {
         };
         let res_dir = format!("res://assets/{}/{}", folder, item.id);
         let Some(dir) = st.project.res_to_path(&res_dir) else { return };
-        let new = !dir.exists();
+        let new = !dir.fs_exists();
         let (tx, ctx, item) = (self.tx.clone(), ctx.clone(), item.clone());
         self.busy = Some(item.name.clone());
         self.note = format!("Downloading {}…", item.name);
-        std::thread::spawn(move || {
+        crate::bg::spawn(move || {
             let r = match source {
                 Source::PolyHaven => poly_haven_get(kind, &item.id, res, &dir, &tx),
                 _ => ambient_get(kind, &item.id, res, &dir, &tx),
@@ -481,11 +482,11 @@ impl Store {
                     _ => ("ambientCG", format!("https://ambientcg.com/a/{}", item.id)),
                 };
                 let credit = format!("{} from {}\n{}\nLicense: CC0 1.0 (public domain). Credit is welcome but not required.\n", item.name, site, page);
-                let _ = std::fs::write(dir.join("CREDITS.txt"), credit);
+                let _ = gex_core::disk::write(dir.join("CREDITS.txt"), credit);
                 (res_dir, new, item.name.clone())
             });
             if r.is_err() && new {
-                let _ = std::fs::remove_dir_all(&dir);
+                let _ = gex_core::disk::remove_dir_all(&dir);
             }
             let _ = tx.send(Msg::Done(r));
             ctx.request_repaint();

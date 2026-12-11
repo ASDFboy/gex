@@ -116,14 +116,14 @@ impl HitchLog {
     }
 
     fn write(&mut self, line: &str) {
-        let _ = std::fs::create_dir_all(self.path.parent().unwrap_or(&self.path));
+        let _ = gex_core::disk::create_dir_all(self.path.parent().unwrap_or(&self.path));
         if !self.started_file {
             self.started_file = true;
-            if std::fs::metadata(&self.path).is_ok_and(|m| m.len() > MAX_BYTES) {
-                let _ = std::fs::rename(&self.path, self.path.with_extension("old.log"));
+            if gex_core::disk::metadata(&self.path).is_ok_and(|m| m.len() > MAX_BYTES) {
+                let _ = gex_core::disk::rename(&self.path, self.path.with_extension("old.log"));
             }
         }
-        let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&self.path) else { return };
+        let Ok(mut f) = gex_core::disk::OpenOptions::new().create(true).append(true).open(&self.path) else { return };
         if self.lines == 1 {
             let _ = writeln!(f, "\n==== {} UTC  {} on GEX {}  {}", utc_now(), self.game, env!("CARGO_PKG_VERSION"), self.gpu);
         }
@@ -150,6 +150,7 @@ fn utc_now() -> String {
 
 #[cfg(test)]
 mod tests {
+    use gex_core::disk::PathExt as _;
     use super::*;
 
     #[test]
@@ -163,17 +164,17 @@ mod tests {
             h.last = Some(Instant::now() - std::time::Duration::from_millis(16));
             h.frame(Some(&g), Some(&r), "", true);
         }
-        assert!(!h.path.exists(), "steady frames write nothing");
+        assert!(!h.path.fs_exists(), "steady frames write nothing");
         h.last = Some(Instant::now() - std::time::Duration::from_millis(90));
         let r = RenderStats { ms: 70.0, uploaded: 8 << 20, shaders: 1, ..Default::default() };
         h.frame(Some(&g), Some(&r), "res://menu.jblueprint", true);
-        let text = std::fs::read_to_string(&h.path).unwrap();
+        let text = gex_core::disk::read_to_string(&h.path).unwrap();
         assert!(text.contains("==== ") && text.contains("uploaded 8.0 MB") && text.contains("built 1 shaders") && text.contains("menu.jblueprint"), "{}", text);
         // Not focused (the window was being dragged, or another program was in front): not counted.
         h.last = Some(Instant::now() - std::time::Duration::from_millis(500));
         h.frame(Some(&g), Some(&r), "", false);
-        assert_eq!(std::fs::read_to_string(&h.path).unwrap().lines().count(), text.lines().count());
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(gex_core::disk::read_to_string(&h.path).unwrap().lines().count(), text.lines().count());
+        let _ = gex_core::disk::remove_dir_all(&dir);
         assert_eq!(utc_now().len(), 19);
     }
 }

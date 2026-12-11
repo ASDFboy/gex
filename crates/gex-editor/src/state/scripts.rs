@@ -55,7 +55,7 @@ impl EditorState {
         let Some(s) = self.scripts.get_mut(res) else { return };
         let Some(p) = self.project.res_to_path(res) else { return };
         // Not changed since it was opened or saved: left as it is.
-        if !s.dirty() && p.is_file() {
+        if !s.dirty() && p.fs_is_file() {
             self.status = format!("{} has no changes to save", res);
             return;
         }
@@ -146,18 +146,18 @@ impl EditorState {
         }
         self.save_script(res);
         let path = self.project.res_to_path(res).ok_or("not a project file")?;
-        let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let text = gex_core::disk::read_to_string(&path).map_err(|e| e.to_string())?;
+        let stamp = gex_core::time::system_now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let kept = self.project.dir.join(".trash").join(stamp.to_string()).join(res.trim_start_matches("res://"));
-        let _ = std::fs::create_dir_all(kept.parent().unwrap());
-        std::fs::write(&kept, &text).map_err(|e| e.to_string())?;
+        let _ = gex_core::disk::create_dir_all(kept.parent().unwrap());
+        gex_core::disk::write(&kept, &text).map_err(|e| e.to_string())?;
         let jlb = gex_core::neo::source(res, text);
         let jlb = jlb.replacen(">> Made from a neoScript: change the sheet, not this.", &format!(">> Made from the neoScript {}.", gex_core::neo::script_name(res)), 1);
         let dir = res.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_else(|| "res:/".into());
         let dir = if dir.ends_with(':') { format!("{}/", dir) } else { dir };
         let name = crate::files::free_name(&self.project, &dir, &format!("{}.jlb", gex_core::neo::script_name(res))).ok_or("no free name")?;
         let new_name = name.rsplit('/').next().unwrap_or(&name).to_string();
-        std::fs::write(&path, jlb).map_err(|e| e.to_string())?;
+        gex_core::disk::write(&path, jlb).map_err(|e| e.to_string())?;
         self.scripts.remove(res);
         let new = self.rename_asset(res, &new_name)?;
         self.open_script(&new, None);
@@ -197,7 +197,7 @@ impl EditorState {
         let dir = self.script_dir();
         let mut name = base.clone();
         let mut i = 2;
-        while self.project.res_to_path(&format!("{}/{}.{}", dir, name, ext)).is_some_and(|p| p.exists()) {
+        while self.project.res_to_path(&format!("{}/{}.{}", dir, name, ext)).is_some_and(|p| p.fs_exists()) {
             name = format!("{}_{}", base, i);
             i += 1;
         }
@@ -219,12 +219,12 @@ impl EditorState {
         }
         let res = format!("{}/{}.{}", self.script_dir(), clean, ext);
         let p = self.project.res_to_path(&res).ok_or("not a project folder")?;
-        if p.exists() {
+        if p.fs_exists() {
             return Err(format!("there's already a {}.{} here", clean, ext));
         }
         let text = if neo { gex_core::neo::to_text(&gex_core::neo::new_sheet()) } else { format!(">> {}'s script. `self` is the object.\n", self.tree.objects[id].name) };
-        let _ = std::fs::create_dir_all(p.parent().ok_or("no folder")?);
-        std::fs::write(&p, text).map_err(|e| format!("couldn't make {}: {}", res, e))?;
+        let _ = gex_core::disk::create_dir_all(p.parent().ok_or("no folder")?);
+        gex_core::disk::write(&p, text).map_err(|e| format!("couldn't make {}: {}", res, e))?;
         self.will_change("script");
         self.tree.objects[id].scripts.push(res.clone());
         self.open_script(&res, None);
@@ -242,14 +242,14 @@ impl EditorState {
         let dir = self.blueprint_res.as_deref().and_then(|r| r.rsplit_once('/')).map(|(d, _)| d.trim_end_matches('/').to_string()).filter(|d| d.len() > "res:/".len()).unwrap_or_else(|| "res:/".into());
         let mut res = format!("{}/{}.{}", dir, base, ext);
         let mut i = 2;
-        while self.project.res_to_path(&res).is_some_and(|p| p.exists()) {
+        while self.project.res_to_path(&res).is_some_and(|p| p.fs_exists()) {
             res = format!("{}/{}_{}.{}", dir, base, i, ext);
             i += 1;
         }
         let text = if neo { gex_core::neo::to_text(&gex_core::neo::new_sheet()) } else { format!(">> {}'s script. `self` is the object.\n", self.tree.objects[id].name) };
         let p = self.project.res_to_path(&res)?;
-        let _ = std::fs::create_dir_all(p.parent()?);
-        if let Err(e) = std::fs::write(&p, text) {
+        let _ = gex_core::disk::create_dir_all(p.parent()?);
+        if let Err(e) = gex_core::disk::write(&p, text) {
             self.log(LogKind::Error, format!("couldn't make {}: {}", res, e));
             return None;
         }

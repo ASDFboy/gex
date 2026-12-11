@@ -1,5 +1,6 @@
 //! The first screen: your projects (open, rename, delete) and making a new one.
 
+use gex_core::disk::PathExt as _;
 use crate::docs::Tip as _;
 use std::path::{Path, PathBuf};
 
@@ -32,7 +33,7 @@ pub struct Launcher {
     pub location: String,
     /// Keep the new project on GitHub (when signed in).
     on_github: Option<bool>,
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(any(windows, target_arch = "wasm32"), allow(dead_code))]
     open_path: String,
     dialog: Option<Dialog>,
     focus_name: bool,
@@ -49,15 +50,15 @@ pub struct Launcher {
 
 impl Default for Launcher {
     fn default() -> Self {
-        let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default();
+        let home = if cfg!(target_arch = "wasm32") { PathBuf::from("/") } else { std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default() };
         // Where the last project was made, or a "GEX Projects" folder.
-        let location = std::fs::read_to_string(state::config_dir().join("projects_dir.txt")).ok().map(|s| s.trim().to_string()).filter(|s| Path::new(s).is_dir()).unwrap_or_else(|| home.join("GEX Projects").to_string_lossy().into_owned());
+        let location = gex_core::disk::read_to_string(state::config_dir().join("projects_dir.txt")).ok().map(|s| s.trim().to_string()).filter(|s| Path::new(s).fs_is_dir()).unwrap_or_else(|| home.join("GEX Projects").to_string_lossy().into_owned());
         Launcher { entries: None, filter: String::new(), name: "My Game".into(), location, on_github: None, open_path: String::new(), dialog: None, focus_name: true, error: String::new(), join: false, settings: false, link: None, tutorial: None }
     }
 }
 
 /// A folder name for a project name: "My Game!" → "my-game".
-fn slug(name: &str) -> String {
+pub(crate) fn slug(name: &str) -> String {
     let mut s = String::new();
     for c in name.trim().chars() {
         if c.is_alphanumeric() {
@@ -72,7 +73,7 @@ fn slug(name: &str) -> String {
 
 /// "today", "3 days ago", or the date.
 fn ago(t: std::time::SystemTime) -> String {
-    let days = t.elapsed().map(|d| d.as_secs() / 86400).unwrap_or(0);
+    let days = gex_core::time::system_now().duration_since(t).map(|d| d.as_secs() / 86400).unwrap_or(0);
     match days {
         0 => "today".into(),
         1 => "yesterday".into(),
@@ -87,7 +88,7 @@ fn load() -> Vec<Entry> {
     let mut v: Vec<Entry> = state::recent_projects()
         .into_iter()
         .map(|dir| {
-            let used = [dir.join(".gex").join("layout.ron"), dir.join(PROJECT_FILE)].iter().filter_map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok()).max();
+            let used = [dir.join(".gex").join("layout.ron"), dir.join(PROJECT_FILE)].iter().filter_map(|f| gex_core::disk::metadata(f).and_then(|m| m.modified()).ok()).max();
             let repo = crate::github::link_of(&dir).map(|l| format!("{}/{}", l.owner, l.repo).to_lowercase());
             Entry { name: Project::peek(&dir).map(|c| c.name), dir, used, repo }
         })
@@ -118,7 +119,7 @@ impl Launcher {
     /// The folder a new project with the typed name would get (never one that's taken).
     fn new_dir(&self) -> PathBuf {
         let base = Path::new(&self.location).join(slug(&self.name));
-        (1..1000).map(|i| if i == 1 { base.clone() } else { PathBuf::from(format!("{}-{}", base.display(), i)) }).find(|p| !p.exists()).unwrap_or(base)
+        (1..1000).map(|i| if i == 1 { base.clone() } else { PathBuf::from(format!("{}-{}", base.display(), i)) }).find(|p| !p.fs_exists()).unwrap_or(base)
     }
 
     fn create(&mut self, on_github: bool) -> Option<PathBuf> {
@@ -129,8 +130,8 @@ impl Launcher {
                 if on_github {
                     self.link = Some((p.dir.clone(), name));
                 }
-                let _ = std::fs::create_dir_all(state::config_dir());
-                let _ = std::fs::write(state::config_dir().join("projects_dir.txt"), &self.location);
+                let _ = gex_core::disk::create_dir_all(state::config_dir());
+                let _ = gex_core::disk::write(state::config_dir().join("projects_dir.txt"), &self.location);
                 Some(p.dir)
             }
             Err(e) => {
@@ -145,10 +146,23 @@ impl Launcher {
         let mut open: Option<PathBuf> = None;
         gh.keep_listing(ui.ctx());
         let mut get: Option<crate::github::Repo> = None;
+        // In a browser: a project picked from the computer, or a zipped one dropped on the page.
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Some(f) = ui.input(|i| i.raw.dropped_files.first().cloned()) {
+                crate::web::import_dropped(ui.ctx(), f, PathBuf::from(&self.location));
+            }
+            match crate::web::take_picked() {
+                Some(Ok(p)) => open = Some(p),
+                Some(Err(e)) => self.error = e,
+                None => {}
+            }
+        }
         // A project folder dropped on the window opens.
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(p) = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).find(|p| !p.as_os_str().is_empty())) {
-            let dir = if p.is_dir() { p } else { p.parent().map(Path::to_path_buf).unwrap_or(p) };
-            if dir.join(PROJECT_FILE).is_file() {
+            let dir = if p.fs_is_dir() { p } else { p.parent().map(Path::to_path_buf).unwrap_or(p) };
+            if dir.join(PROJECT_FILE).fs_is_file() {
                 open = Some(dir);
             } else {
                 self.error = format!("{} isn't a GEX project (there's no {} in it)", dir.display(), PROJECT_FILE);
@@ -372,13 +386,26 @@ impl Launcher {
                             open = Some(p);
                         }
                     }
-                    #[cfg(not(windows))]
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        ui.horizontal(|ui| {
+                            if crate::web::can_pick_folder() && ui.button("Choose a folder…").tip(format!("The folder with {} in it. What you change in GEX is saved back to it", PROJECT_FILE)).clicked() {
+                                crate::web::pick_folder(ui.ctx());
+                            }
+                            if ui.button("Import a .zip…").tip("A zipped project: it's kept in this browser").clicked() {
+                                crate::web::pick_zip(ui.ctx(), PathBuf::from(&self.location));
+                            }
+                        });
+                        ui.label(RichText::new("Or drop a project's .zip on this page.").small().color(theme::text_dim()));
+                    }
+                    #[cfg(not(any(windows, target_arch = "wasm32")))]
                     ui.horizontal(|ui| {
                         let r = ui.add(egui::TextEdit::singleline(&mut self.open_path).hint_text("project folder").desired_width(ui.available_width() - 60.0));
                         if ui.button("Open").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                             open = Some(PathBuf::from(self.open_path.trim()));
                         }
                     });
+                    #[cfg(not(target_arch = "wasm32"))]
                     ui.label(RichText::new("Or drop a project folder on this window.").small().color(theme::text_dim()));
                     ui.add_space(18.0);
                     theme::title(ui, "Learn GEX");
@@ -474,7 +501,12 @@ impl Launcher {
                     done = true;
                 }
                 if a == theme::Answer::Yes {
-                    match trash::delete(&*dir) {
+                    // (A browser has no trash: the project's files go.)
+                    #[cfg(target_arch = "wasm32")]
+                    let gone = gex_core::disk::remove_dir_all(&*dir).map_err(|e| e.to_string());
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let gone = trash::delete(&*dir);
+                    match gone {
                         Ok(()) => {
                             state::forget_project(dir);
                             done = true;
@@ -502,10 +534,10 @@ fn rename(dir: &Path, name: &str, folder_too: bool) -> Result<(), String> {
     if folder_too {
         let to = dir.with_file_name(slug(name));
         if to != dir {
-            if to.exists() {
+            if to.fs_exists() {
                 return Err(format!("{} already exists, so the folder kept its name", to.display()));
             }
-            std::fs::rename(dir, &to).map_err(|e| format!("the name changed, but the folder couldn't be renamed: {}", e))?;
+            gex_core::disk::rename(dir, &to).map_err(|e| format!("the name changed, but the folder couldn't be renamed: {}", e))?;
             state::replace_project(dir, &to);
         }
     }
@@ -514,17 +546,18 @@ fn rename(dir: &Path, name: &str, folder_too: bool) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use gex_core::disk::PathExt as _;
     #[test]
     fn folder_names_and_renaming() {
         assert_eq!(super::slug("  My Game! 2 "), "my-game-2");
         assert_eq!(super::slug("???"), "project");
         let dir = std::env::temp_dir().join(format!("gex-launcher-{}", std::process::id())).join("old-name");
-        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        let _ = gex_core::disk::remove_dir_all(dir.parent().unwrap());
         crate::templates::create_project(&dir, "Old").unwrap();
         super::rename(&dir, "New Name", true).unwrap();
         let moved = dir.with_file_name("new-name");
         assert_eq!(gex_core::project::Project::peek(&moved).unwrap().name, "New Name");
-        assert!(!dir.exists());
-        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        assert!(!dir.fs_exists());
+        let _ = gex_core::disk::remove_dir_all(dir.parent().unwrap());
     }
 }

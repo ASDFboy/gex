@@ -131,7 +131,7 @@ pub(crate) fn fnv(bytes: &[u8]) -> u64 {
     h
 }
 
-pub(crate) fn modified(m: &std::fs::Metadata) -> u128 {
+pub(crate) fn modified(m: &gex_core::disk::Metadata) -> u128 {
     m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0)
 }
 
@@ -141,7 +141,7 @@ pub(crate) fn walk(dir: &Path) -> Vec<(String, u64, u128)> {
     let mut out = Vec::new();
     let mut stack = vec![(dir.to_path_buf(), String::new())];
     while let Some((d, rel)) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = gex_core::disk::read_dir(&d) else { continue };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.starts_with('.') || name == "target" || name.ends_with(".part") {

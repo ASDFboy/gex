@@ -19,11 +19,12 @@
 //! Everything goes through the host. Connections sleep on threads of their own and wake the
 //! window when something arrives (gex_script::wire::Link), so a quiet session costs nothing.
 
+use gex_core::disk::PathExt as _;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
+use std::time::Duration; use gex_core::time::Instant;
 
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
@@ -406,7 +407,7 @@ pub fn default_name() -> String {
 /// Where joined projects go by default: where new projects are made.
 pub fn default_folder() -> PathBuf {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    std::fs::read_to_string(crate::state::config_dir().join("projects_dir.txt")).ok().map(|s| PathBuf::from(s.trim())).filter(|p| p.is_dir()).unwrap_or_else(|| home.join("GEX Projects"))
+    gex_core::disk::read_to_string(crate::state::config_dir().join("projects_dir.txt")).ok().map(|s| PathBuf::from(s.trim())).filter(|p| p.fs_is_dir()).unwrap_or_else(|| home.join("GEX Projects"))
 }
 
 pub fn color(id: u32) -> Color32 {
@@ -423,12 +424,12 @@ fn sanitize(name: &str) -> String {
 /// The project's id for sharing: made the first time it's shared, the same after.
 fn share_id(dir: &Path) -> String {
     let f = dir.join(".gex").join("share_id");
-    if let Some(t) = std::fs::read_to_string(&f).ok().map(|t| t.trim().to_string()).filter(|t| t.len() == 16 && t.chars().all(|c| c.is_ascii_hexdigit())) {
+    if let Some(t) = gex_core::disk::read_to_string(&f).ok().map(|t| t.trim().to_string()).filter(|t| t.len() == 16 && t.chars().all(|c| c.is_ascii_hexdigit())) {
         return t;
     }
     let t: String = random::<8>().iter().map(|b| format!("{:02x}", b)).collect();
-    let _ = std::fs::create_dir_all(dir.join(".gex"));
-    let _ = std::fs::write(&f, &t);
+    let _ = gex_core::disk::create_dir_all(dir.join(".gex"));
+    let _ = gex_core::disk::write(&f, &t);
     t
 }
 
@@ -446,14 +447,14 @@ fn copy_file(dir: &Path) -> PathBuf {
 }
 
 fn read_copy(dir: &Path) -> Option<Copy> {
-    serde_json::from_slice(&std::fs::read(copy_file(dir)).ok()?).ok()
+    serde_json::from_slice(&gex_core::disk::read(copy_file(dir)).ok()?).ok()
 }
 
 /// Where a joined project goes: its own folder, or the copy made of it before; never over
 /// another project of the same name (or the shared one itself, joining from the same computer).
 fn copy_dir(base: &Path, project: &str, id: &str) -> PathBuf {
     let name = sanitize(project);
-    let free = |d: &Path| std::fs::read_dir(d).map(|mut r| r.next().is_none()).unwrap_or(true) || read_copy(d).is_some_and(|c| !id.is_empty() && c.id == id);
+    let free = |d: &Path| gex_core::disk::read_dir(d).map(|mut r| r.next().is_none()).unwrap_or(true) || read_copy(d).is_some_and(|c| !id.is_empty() && c.id == id);
     for n in 0..100 {
         let d = base.join(match n {
             0 => name.clone(),
@@ -643,7 +644,7 @@ impl Session {
             if known.is_some_and(|k| k.len == len && k.modified == m) {
                 continue;
             }
-            let Ok(bytes) = std::fs::read(self.dir.join(&rel)) else { continue };
+            let Ok(bytes) = gex_core::disk::read(self.dir.join(&rel)) else { continue };
             let hash = fnv(&bytes);
             self.files.insert(rel.clone(), FileInfo { len, modified: m, hash });
             if known.is_some_and(|k| k.hash == hash) {
@@ -684,7 +685,7 @@ impl Session {
             let res = format!("res://{}", rel);
             if gex_core::neo::is_script(rel) && !st.scripts.contains_key(&res) {
                 let Some(d) = self.scripts.get_mut(&res) else { continue };
-                let Ok(text) = std::fs::read_to_string(self.dir.join(rel)) else { continue };
+                let Ok(text) = gex_core::disk::read_to_string(self.dir.join(rel)) else { continue };
                 if text != d.text {
                     d.text = text.clone();
                     d.rev += 1;
@@ -714,16 +715,16 @@ impl Session {
         } else {
             bytes
         };
-        if p.is_file() && std::fs::read(&p).map(|b| fnv(&b) == fnv(bytes)).unwrap_or(false) {
+        if p.fs_is_file() && gex_core::disk::read(&p).map(|b| fnv(&b) == fnv(bytes)).unwrap_or(false) {
             return false;
         }
         if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
+            let _ = gex_core::disk::create_dir_all(d);
         }
-        if std::fs::write(&p, bytes).is_err() {
+        if gex_core::disk::write(&p, bytes).is_err() {
             return false;
         }
-        if let Ok(m) = std::fs::metadata(&p) {
+        if let Ok(m) = gex_core::disk::metadata(&p) {
             self.files.insert(rel.to_string(), FileInfo { len: m.len(), modified: modified(&m), hash: fnv(bytes) });
         }
         if let Some(st) = st {
@@ -736,7 +737,7 @@ impl Session {
     /// goes beside the project, in "<project> (your changes)".
     fn back_up(&self, rel: &str, bytes: &[u8]) -> bool {
         let Some(p) = safe_path(Path::new(&format!("{} (your changes)", self.dir.display())), rel) else { return false };
-        p.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(p, bytes).is_ok()
+        p.parent().is_some_and(|d| gex_core::disk::create_dir_all(d).is_ok()) && gex_core::disk::write(p, bytes).is_ok()
     }
 
     /// Joined: notes what this copy has of the project, for next time.
@@ -746,18 +747,18 @@ impl Session {
         }
         let c = Copy { id: self.token.clone(), files: self.files.iter().map(|(k, f)| (k.clone(), f.hash)).collect() };
         if let Ok(b) = serde_json::to_vec(&c) {
-            let _ = std::fs::create_dir_all(self.dir.join(".gex"));
-            let _ = std::fs::write(copy_file(&self.dir), b);
+            let _ = gex_core::disk::create_dir_all(self.dir.join(".gex"));
+            let _ = gex_core::disk::write(copy_file(&self.dir), b);
         }
     }
 
     fn remove_file(&mut self, rel: &str) {
         if let Some(p) = safe_path(&self.dir, rel) {
-            let _ = std::fs::remove_file(&p);
+            let _ = gex_core::disk::remove_file(&p);
             // Folders left empty go too.
             let mut d = p.parent().map(Path::to_path_buf);
             while let Some(x) = d.filter(|x| x.starts_with(&self.dir) && *x != self.dir) {
-                if std::fs::remove_dir(&x).is_err() {
+                if gex_core::disk::remove_dir(&x).is_err() {
                     break;
                 }
                 d = x.parent().map(Path::to_path_buf);
@@ -1119,7 +1120,7 @@ impl Session {
             for p in &mut self.peers {
                 while p.link.backlog() < (8 << 20) {
                     let Some(rel) = p.queue.pop_front() else { break };
-                    if let Ok(bytes) = std::fs::read(dir.join(&rel)) {
+                    if let Ok(bytes) = gex_core::disk::read(dir.join(&rel)) {
                         p.send_file(&rel, &bytes);
                     }
                 }

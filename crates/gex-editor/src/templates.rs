@@ -1,5 +1,6 @@
 //! New projects, and (for tests only: it isn't part of GEX) a project with a few small games.
 
+use gex_core::disk::PathExt as _;
 use std::path::Path;
 
 use gex_core::project::{Project, ProjectConfig, PROJECT_FILE};
@@ -39,10 +40,10 @@ fn write_all<T: AsRef<[u8]>>(dir: &Path, files: &[(&str, T)]) -> Result<(), Stri
     for (p, text) in files {
         let path = dir.join(p);
         if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d).map_err(|e| format!("{}: {}", d.display(), e))?;
+            gex_core::disk::create_dir_all(d).map_err(|e| format!("{}: {}", d.display(), e))?;
         }
-        if !path.exists() {
-            std::fs::write(&path, text).map_err(|e| format!("{}: {}", path.display(), e))?;
+        if !path.fs_exists() {
+            gex_core::disk::write(&path, text).map_err(|e| format!("{}: {}", path.display(), e))?;
         }
     }
     Ok(())
@@ -57,10 +58,10 @@ pub fn create_demo(dir: &Path) -> Result<Project, String> {
 
 /// An empty project: one 2D blueprint with a root object.
 pub fn create_project(dir: &Path, name: &str) -> Result<Project, String> {
-    if dir.join(PROJECT_FILE).exists() {
+    if dir.join(PROJECT_FILE).fs_exists() {
         return Project::open(dir);
     }
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    gex_core::disk::create_dir_all(dir).map_err(|e| e.to_string())?;
     let p = Project { dir: dir.to_path_buf(), config: ProjectConfig { name: name.to_string(), ..Default::default() } };
     p.save()?;
     Ok(p)
@@ -68,6 +69,7 @@ pub fn create_project(dir: &Path, name: &str) -> Result<Project, String> {
 
 #[cfg(test)]
 mod tests {
+    use gex_core::disk::PathExt as _;
     use std::collections::HashSet;
 
     use gex_script::{Game, LogKind};
@@ -76,7 +78,7 @@ mod tests {
     #[test]
     fn demo_plays() {
         let dir = std::env::temp_dir().join(format!("gex-demo-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         let p = super::create_demo(&dir).unwrap();
         let mut g = Game::from_blueprint(p.clone(), "res://blueprints/main.jblueprint", None).unwrap();
         // From (640, 360): up to y = 250, then left onto the first coin at (300, 250).
@@ -173,12 +175,12 @@ mod tests {
     fn export_makes_a_runnable_folder_without_mounted_files() {
         let dir = std::env::temp_dir().join(format!("gex-export-src-{}", std::process::id()));
         let out = std::env::temp_dir().join(format!("gex-export-out-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(&out);
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&out);
         let mut p = super::create_demo(&dir).unwrap();
         p.config.mounts.push(gex_core::project::MountConfig { scheme: "hl2".into(), kind: gex_core::project::MountKind::Folder(dir.join("nowhere")) });
         p.save().unwrap();
-        std::fs::write(dir.join("scripts/uses_hl2.jlb"), "x = \"hl2://sound/a.wav\"\n").unwrap();
+        gex_core::disk::write(dir.join("scripts/uses_hl2.jlb"), "x = \"hl2://sound/a.wav\"\n").unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         let warnings = st.export_game(&out).unwrap();
         assert!(warnings.iter().any(|w| w.contains("uses_hl2.jlb")), "{:?}", warnings);
@@ -186,8 +188,8 @@ mod tests {
         let (_, game) = crate::export::layout(&out, crate::export::Platform::current(), "GEX Demo");
         let cfg = gex_core::project::Project::open(&game).unwrap().config;
         assert!(cfg.mounts.is_empty(), "mounts are stripped");
-        assert!(game.join("blueprints/main.jblueprint").is_file());
-        assert!(std::fs::read_dir(&out).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("GEX Demo")));
+        assert!(game.join("blueprints/main.jblueprint").fs_is_file());
+        assert!(gex_core::disk::read_dir(&out).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("GEX Demo")));
     }
 
     /// Every kind of export, with stand-in players (the real ones are built by CI and tried
@@ -196,33 +198,33 @@ mod tests {
     fn every_kind_of_export() {
         use crate::export::{Kind, Platform};
         let dir = std::env::temp_dir().join(format!("gex-pexport-src-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         let mut p = super::create_demo(&dir).unwrap();
         p.config.mounts.push(gex_core::project::MountConfig { scheme: "hl2".into(), kind: gex_core::project::MountKind::Folder(dir.join("nowhere")) });
         p.save().unwrap();
         // A font by name, when this computer has one to find.
         let font = gex_assets::text::system_font("DejaVu Sans").or_else(|| gex_assets::text::system_font("Arial")).map(|_| if gex_assets::text::system_font("DejaVu Sans").is_some() { "DejaVu Sans" } else { "Arial" });
         if let Some(f) = font {
-            std::fs::write(dir.join("scripts/font.jlb"), format!("DEF on_draw() {{\n\tDRAW_TEXT(10, 10, \"hi\", 16, \"white\", [font: \"{}\"])\n}}\n", f)).unwrap();
+            gex_core::disk::write(dir.join("scripts/font.jlb"), format!("DEF on_draw() {{\n\tDRAW_TEXT(10, 10, \"hi\", 16, \"white\", [font: \"{}\"])\n}}\n", f)).unwrap();
         }
         let out = dir.join("export"); // inside the project: not packed into itself
         let players = std::env::temp_dir().join(format!("gex-pexport-players-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&players);
-        std::fs::create_dir_all(players.join("web")).unwrap();
+        let _ = gex_core::disk::remove_dir_all(&players);
+        gex_core::disk::create_dir_all(players.join("web")).unwrap();
         for f in ["gex_web.js", "gex_web_bg.wasm"] {
-            std::fs::write(players.join("web").join(f), "x").unwrap();
+            gex_core::disk::write(players.join("web").join(f), "x").unwrap();
         }
-        std::fs::write(players.join("web/index.html"), "<head><title>GEX_GAME_NAME</title></head>").unwrap();
-        std::fs::create_dir_all(players.join("android/lib/arm64-v8a")).unwrap();
-        std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../gex-export/tests/libstub-aarch64.so"), players.join("android/lib/arm64-v8a/libgex_android.so")).unwrap();
-        std::fs::create_dir_all(players.join("ios/GEX.app")).unwrap();
-        std::fs::write(players.join("ios/GEX.app/Info.plist"), "<string>GEX_GAME_ID</string>").unwrap();
-        std::fs::write(players.join("ios/GEX.app/gex-ios"), "exe").unwrap();
+        gex_core::disk::write(players.join("web/index.html"), "<head><title>GEX_GAME_NAME</title></head>").unwrap();
+        gex_core::disk::create_dir_all(players.join("android/lib/arm64-v8a")).unwrap();
+        gex_core::disk::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../gex-export/tests/libstub-aarch64.so"), players.join("android/lib/arm64-v8a/libgex_android.so")).unwrap();
+        gex_core::disk::create_dir_all(players.join("ios/GEX.app")).unwrap();
+        gex_core::disk::write(players.join("ios/GEX.app/Info.plist"), "<string>GEX_GAME_ID</string>").unwrap();
+        gex_core::disk::write(players.join("ios/GEX.app/gex-ios"), "exe").unwrap();
         let program = players.join("program");
-        std::fs::write(&program, &std::fs::read(std::env::current_exe().unwrap()).unwrap()[..4096]).unwrap();
+        gex_core::disk::write(&program, &gex_core::disk::read(std::env::current_exe().unwrap()).unwrap()[..4096]).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         let zip_names = |f: &std::path::Path| -> Vec<String> {
-            let z = zip::ZipArchive::new(std::fs::File::open(f).unwrap()).unwrap();
+            let z = zip::ZipArchive::new(gex_core::disk::File::open(f).unwrap()).unwrap();
             z.file_names().map(String::from).collect()
         };
         // The web page and the installable web app.
@@ -230,7 +232,7 @@ mod tests {
         assert!(web.ends_with("Demo (web).zip"), "{}", web.display());
         let names = zip_names(&web);
         assert!(names.contains(&"index.html".to_string()) && names.contains(&gex_player::pack::FILE.to_string()) && !names.contains(&"sw.js".to_string()), "{:?}", names);
-        let mut z = zip::ZipArchive::new(std::fs::File::open(&web).unwrap()).unwrap();
+        let mut z = zip::ZipArchive::new(gex_core::disk::File::open(&web).unwrap()).unwrap();
         let mut pack = Vec::new();
         std::io::Read::read_to_end(&mut z.by_name(gex_player::pack::FILE).unwrap(), &mut pack).unwrap();
         let files = gex_player::pack::files(&pack).unwrap();
@@ -247,7 +249,7 @@ mod tests {
         assert!(zip_names(&app).contains(&"sw.js".to_string()));
         // Android and iOS.
         let (apk, _) = st.export(&out, Platform::Android, Kind::Installer, &players.join("android"), "Demo").unwrap();
-        assert!(apk.extension().unwrap() == "apk" && std::fs::metadata(&apk).unwrap().len() > 1000);
+        assert!(apk.extension().unwrap() == "apk" && gex_core::disk::metadata(&apk).unwrap().len() > 1000);
         let (aab, _) = st.export(&out, Platform::Android, Kind::Store, &players.join("android"), "Demo").unwrap();
         assert!(zip_names(&aab).contains(&"base/manifest/AndroidManifest.xml".to_string()));
         let (ipa, _) = st.export(&out, Platform::Ios, Kind::Installer, &players.join("ios"), "Demo").unwrap();
@@ -258,23 +260,23 @@ mod tests {
         let (wzip, _) = st.export(&out, Platform::Windows, Kind::Portable, &program, "Demo").unwrap();
         assert!(zip_names(&wzip).contains(&"Demo/Demo.exe".to_string()) && zip_names(&wzip).contains(&"Demo/game/project.jproj".to_string()));
         let (pkg, _) = st.export(&out, Platform::MacOs, Kind::Installer, &program, "Demo").unwrap();
-        assert_eq!(&std::fs::read(&pkg).unwrap()[..4], b"xar!");
+        assert_eq!(&gex_core::disk::read(&pkg).unwrap()[..4], b"xar!");
         let (mzip, _) = st.export(&out, Platform::MacOs, Kind::Portable, &program, "Demo").unwrap();
         assert!(zip_names(&mzip).contains(&"Demo.app/Contents/MacOS/Demo".to_string()));
         let (deb, _) = st.export(&out, Platform::Linux, Kind::Installer, &program, "Demo").unwrap();
-        assert!(deb.file_name().unwrap().to_string_lossy().starts_with("demo_1.0.") && std::fs::read(&deb).unwrap().starts_with(b"!<arch>"));
+        assert!(deb.file_name().unwrap().to_string_lossy().starts_with("demo_1.0.") && gex_core::disk::read(&deb).unwrap().starts_with(b"!<arch>"));
         let (lzip, _) = st.export(&out, Platform::Linux, Kind::Portable, &program, "Demo").unwrap();
-        let z = zip::ZipArchive::new(std::fs::File::open(&lzip).unwrap()).unwrap();
+        let z = zip::ZipArchive::new(gex_core::disk::File::open(&lzip).unwrap()).unwrap();
         let i = z.index_for_name("Demo/Demo").unwrap();
         let mut z = z;
         assert_eq!(z.by_index(i).unwrap().unix_mode().unwrap() & 0o777, 0o755, "the program stays runnable");
         // A kind a platform doesn't have.
         assert!(st.export(&out, Platform::Ios, Kind::Portable, &players.join("ios"), "Demo").is_err());
         // Nothing is left behind but what was made.
-        let left: Vec<String> = std::fs::read_dir(&out).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let left: Vec<String> = gex_core::disk::read_dir(&out).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert!(!left.iter().any(|n| n.starts_with(".gex-export")), "{:?}", left);
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(&players);
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&players);
     }
 
     /// Exports the demo for Windows and macOS with an icon. Needs a Windows GEX:
@@ -286,8 +288,8 @@ mod tests {
         let exe = std::path::PathBuf::from(std::env::var("GEX_TEST_WINEXE").expect("GEX_TEST_WINEXE"));
         let dir = std::env::temp_dir().join(format!("gex-xexport-src-{}", std::process::id()));
         let out = std::env::var("GEX_TEST_EXPORT_TO").map(std::path::PathBuf::from).unwrap_or_else(|_| std::env::temp_dir().join(format!("gex-xexport-{}", std::process::id())));
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(&out);
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&out);
         let mut p = super::create_demo(&dir).unwrap();
         // A 32×32 icon: an orange disc.
         let mut img = image::RgbaImage::new(32, 32);
@@ -301,21 +303,21 @@ mod tests {
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         let w = st.export_game_for(&out.join("windows"), Platform::Windows, &exe, "Demo Game").unwrap();
         assert!(w.is_empty(), "{:?}", w);
-        let made = std::fs::read(out.join("windows/Demo Game.exe")).unwrap();
+        let made = gex_core::disk::read(out.join("windows/Demo Game.exe")).unwrap();
         let pe = editpe::Image::parse(made.as_slice()).unwrap();
         assert!(pe.resource_directory().unwrap().get_main_icon().unwrap().is_some());
-        assert!(out.join("windows/game/blueprints/menu.jblueprint").is_file());
+        assert!(out.join("windows/game/blueprints/menu.jblueprint").fs_is_file());
         let me = std::env::current_exe().unwrap();
         st.export_game_for(&out.join("mac"), Platform::MacOs, &me, "Demo Game").unwrap();
-        assert!(out.join("mac/Demo Game.app/Contents/MacOS/Demo Game").is_file());
-        assert!(out.join("mac/Demo Game.app/Contents/Info.plist").is_file());
-        assert!(out.join("mac/Demo Game.app/Contents/Resources/game/project.jproj").is_file());
+        assert!(out.join("mac/Demo Game.app/Contents/MacOS/Demo Game").fs_is_file());
+        assert!(out.join("mac/Demo Game.app/Contents/Info.plist").fs_is_file());
+        assert!(out.join("mac/Demo Game.app/Contents/Resources/game/project.jproj").fs_is_file());
     }
 
     #[test]
     fn events_get_their_own_scripts_and_new_things_start_at_zero() {
         let dir = std::env::temp_dir().join(format!("gex-events-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         st.open_blueprint("res://blueprints/main.jblueprint");
@@ -330,7 +332,7 @@ mod tests {
         st.add_event_script(id, "on_step(dt)");
         let names: Vec<&str> = st.tree.objects[id].scripts.iter().map(|s| s.rsplit('/').next().unwrap()).collect();
         assert_eq!(names, ["bullet_step.jlb", "bullet_create.jlb"]);
-        assert!(dir.join("blueprints/bullet_step.jlb").is_file());
+        assert!(dir.join("blueprints/bullet_step.jlb").fs_is_file());
         assert_eq!(st.scripts["res://blueprints/bullet_step.jlb"].text.matches("DEF on_step").count(), 1);
         // An instance is named after its blueprint.
         st.selected = None;
@@ -344,13 +346,13 @@ mod tests {
         assert_eq!(st.asset_color("res://scripts/player.jlb"), None);
         st.rename_asset("res://blueprints", "levels").unwrap();
         assert_eq!(st.asset_color("res://levels/coin.jblueprint"), Some("#a6e22e"));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 
     #[test]
     fn save_branch_as_blueprint_and_make_local() {
         let dir = std::env::temp_dir().join(format!("gex-branch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         st.open_blueprint("res://blueprints/main.jblueprint");
@@ -359,7 +361,7 @@ mod tests {
         let kids = st.tree.objects[player].children.len();
         let res = st.save_branch_as_blueprint(player).expect("saved");
         assert_eq!(res, "res://blueprints/player.jblueprint");
-        assert!(dir.join("blueprints/player.jblueprint").is_file());
+        assert!(dir.join("blueprints/player.jblueprint").fs_is_file());
         let p2 = st.tree.find_path(None, "Level/Player").unwrap();
         let n = &st.tree.objects[p2];
         assert_eq!(n.instance_of.as_deref(), Some("res://blueprints/player.jblueprint"));
@@ -379,7 +381,7 @@ mod tests {
     #[test]
     fn saving_a_blueprint_updates_its_copies_in_other_open_blueprints() {
         let dir = std::env::temp_dir().join(format!("gex-copies-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         st.open_blueprint("res://blueprints/main.jblueprint");
@@ -403,26 +405,26 @@ mod tests {
     #[test]
     fn saving_everything_writes_only_what_changed() {
         let dir = std::env::temp_dir().join(format!("gex-only-changed-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
         // Laid out differently from how GEX writes it (by hand, another version, another computer).
         let main = dir.join("blueprints/main.jblueprint");
-        let hand = format!("{}\n\n", std::fs::read_to_string(&main).unwrap().replace('\n', "\r\n"));
-        std::fs::write(&main, &hand).unwrap();
+        let hand = format!("{}\n\n", gex_core::disk::read_to_string(&main).unwrap().replace('\n', "\r\n"));
+        gex_core::disk::write(&main, &hand).unwrap();
         let snapshot = |d: &std::path::Path| {
             let mut out = std::collections::BTreeMap::new();
             let mut stack = vec![d.to_path_buf()];
             while let Some(x) = stack.pop() {
-                for e in std::fs::read_dir(&x).unwrap().flatten() {
+                for e in gex_core::disk::read_dir(&x).unwrap().flatten() {
                     let name = e.file_name().to_string_lossy().into_owned();
                     if name.starts_with('.') {
                         continue;
                     }
-                    if e.path().is_dir() {
+                    if e.path().fs_is_dir() {
                         stack.push(e.path());
                     } else {
                         let m = e.metadata().unwrap().modified().unwrap();
-                        out.insert(e.path(), (std::fs::read(e.path()).unwrap(), m));
+                        out.insert(e.path(), (gex_core::disk::read(e.path()).unwrap(), m));
                     }
                 }
             }
@@ -440,7 +442,7 @@ mod tests {
         let now = snapshot(&dir);
         let touched: Vec<_> = now.iter().filter(|(p, v)| before.get(*p) != Some(v)).map(|(p, _)| p.clone()).collect();
         assert!(touched.is_empty() && now.len() == before.len(), "saving with nothing changed rewrote {:?}", touched);
-        assert_eq!(std::fs::read_to_string(&main).unwrap(), hand);
+        assert_eq!(gex_core::disk::read_to_string(&main).unwrap(), hand);
 
         // One change: only that file is written.
         let root = st.tree.root.unwrap();
@@ -454,16 +456,16 @@ mod tests {
         // Saving again: nothing more.
         st.save_all();
         assert!(after == snapshot(&dir));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 
     #[test]
     fn saving_a_blueprint_updates_the_tabs_that_use_it() {
         let dir = std::env::temp_dir().join(format!("gex-inst-tabs-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
-        std::fs::write(dir.join("blueprints/area.jblueprint"), r#"(root: (name: "area", kind: Some(Object2D), children: [(name: "Map", kind: Some(TileMap2D), props: {"tileset": Res("res://a.png")})]))"#).unwrap();
-        std::fs::write(dir.join("blueprints/top.jblueprint"), r#"(root: (name: "top", kind: Some(Object2D), children: [(name: "area", instance: Some("res://blueprints/area.jblueprint"))]))"#).unwrap();
+        gex_core::disk::write(dir.join("blueprints/area.jblueprint"), r#"(root: (name: "area", kind: Some(Object2D), children: [(name: "Map", kind: Some(TileMap2D), props: {"tileset": Res("res://a.png")})]))"#).unwrap();
+        gex_core::disk::write(dir.join("blueprints/top.jblueprint"), r#"(root: (name: "top", kind: Some(Object2D), children: [(name: "area", instance: Some("res://blueprints/area.jblueprint"))]))"#).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         let tileset = |t: &gex_core::BlueprintTree| t.objects[t.find_path(None, "top/area/Map").unwrap()].text("tileset").to_string();
         for edited_last in [false, true] {
@@ -487,35 +489,35 @@ mod tests {
             assert_eq!(uids(&before.unwrap()), uids(&top));
             st.open_blueprint("res://blueprints/top.jblueprint");
             st.save_all();
-            let text = std::fs::read_to_string(dir.join("blueprints/top.jblueprint")).unwrap();
+            let text = gex_core::disk::read_to_string(dir.join("blueprints/top.jblueprint")).unwrap();
             assert!(!text.contains("overrides"), "no old values written down as changes: {}", text);
         }
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 
     #[test]
     fn files_changed_outside_are_noticed_not_overwritten() {
         let dir = std::env::temp_dir().join(format!("gex-outside-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         st.open_script("res://scripts/player.jlb", None);
         let f = dir.join("scripts/player.jlb");
         // Changed by another program, no unsaved edits here: read again, and saving keeps it.
-        std::fs::write(&f, "DEF on_step(dt) { }\n>> from outside\n").unwrap();
+        gex_core::disk::write(&f, "DEF on_step(dt) { }\n>> from outside\n").unwrap();
         st.check_outside_changes();
         assert!(st.scripts["res://scripts/player.jlb"].text.contains("from outside"));
         st.save_all();
-        assert!(std::fs::read_to_string(&f).unwrap().contains("from outside"));
+        assert!(gex_core::disk::read_to_string(&f).unwrap().contains("from outside"));
         // Changed outside while edited here: the edits stay (and save), the other version is kept.
         st.scripts.get_mut("res://scripts/player.jlb").unwrap().text.push_str(">> mine\n");
-        std::fs::write(&f, "DEF on_step(dt) { }\n>> second outside\n").unwrap();
+        gex_core::disk::write(&f, "DEF on_step(dt) { }\n>> second outside\n").unwrap();
         st.outside_checked = None;
         st.check_outside_changes();
         st.save_all();
-        assert!(std::fs::read_to_string(&f).unwrap().contains(">> mine"));
-        let kept = std::fs::read_dir(dir.join(".trash")).unwrap().flatten().any(|d| std::fs::read_to_string(d.path().join("scripts/player.jlb")).is_ok_and(|t| t.contains("second outside")));
+        assert!(gex_core::disk::read_to_string(&f).unwrap().contains(">> mine"));
+        let kept = gex_core::disk::read_dir(dir.join(".trash")).unwrap().flatten().any(|d| gex_core::disk::read_to_string(d.path().join("scripts/player.jlb")).is_ok_and(|t| t.contains("second outside")));
         assert!(kept, "the other program's version is kept in .trash");
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

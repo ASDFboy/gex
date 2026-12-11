@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GEX</title>
+<link rel="icon" href="icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #16181d; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; outline: none; }
+  #gex-status { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px;
+    color: #c9ced8; font: 16px system-ui, sans-serif; background: #16181d; z-index: 3; }
+  #gex-status:empty { display: none; }
+  #gex-status.shown { inset: auto 0 0 0; background: #5a1e1e; color: #fff; padding: 10px; }
+</style>
+</head>
+<body>
+<canvas id="gex-canvas" tabindex="0"></canvas>
+<div id="gex-status">Loading GEX…</div>
+<script>
+  // The editor's files, kept in the browser (IndexedDB): path → bytes ("dir/" → a folder).
+  // Writes are gathered and stored together a moment later, so a burst of saves costs one.
+  window.gexStore = (() => {
+    const open = new Promise((ok, fail) => {
+      const r = indexedDB.open("gex-files", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("files");
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => fail(r.error);
+    });
+    const waiting = new Map();
+    let timer = 0;
+    async function flush() {
+      timer = 0;
+      if (!waiting.size) return;
+      const batch = [...waiting];
+      waiting.clear();
+      const db = await open;
+      const tx = db.transaction("files", "readwrite");
+      const s = tx.objectStore("files");
+      for (const [p, b] of batch) {
+        b === null ? s.delete(p) : s.put([b, Date.now()], p);
+        gexPage.mirror(p, b);
+      }
+    }
+    function later() { if (!timer) timer = setTimeout(flush, 400); }
+    addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
+    addEventListener("pagehide", flush);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    return {
+      async load() {
+        const db = await open;
+        return new Promise((ok, fail) => {
+          const out = [];
+          const r = db.transaction("files").objectStore("files").openCursor();
+          r.onsuccess = () => {
+            const c = r.result;
+            if (!c) return ok(out);
+            const v = c.value;
+            out.push(Array.isArray(v) ? [c.key, v[0], v[1]] : [c.key, v, 0]);
+            c.continue();
+          };
+          r.onerror = () => fail(r.error);
+        });
+      },
+      put(p, b) { waiting.set(p, b.slice()); later(); },
+      del(p) { waiting.set(p, null); later(); },
+      flush,
+    };
+  })();
+
+  // Files to and from the computer: zips in and out, and (Chrome, Edge) a real folder, whose
+  // files GEX keeps under /Disk/<name> and whose changes are written back to it.
+  window.gexPage = (() => {
+    const found = new Map(), mounted = new Map();
+    function pick(accept) {
+      return new Promise(ok => {
+        const i = document.createElement("input");
+        i.type = "file"; i.accept = accept;
+        i.onchange = async () => { const f = i.files[0]; ok(f ? [f.name, new Uint8Array(await f.arrayBuffer())] : null); };
+        i.oncancel = () => ok(null);
+        i.click();
+      });
+    }
+    async function walk(dir, at, out) {
+      for await (const [name, h] of dir.entries()) {
+        if (h.kind === "directory") { out.push([at + name + "/", new Uint8Array()]); await walk(h, at + name + "/", out); }
+        else out.push([at + name, new Uint8Array(await (await h.getFile()).arrayBuffer())]);
+      }
+    }
+    async function place(root, rel, make) {
+      const parts = rel.split("/").filter(Boolean);
+      let d = root;
+      for (const part of parts.slice(0, -1)) d = await d.getDirectoryHandle(part, { create: make });
+      return [d, parts[parts.length - 1]];
+    }
+    let chain = Promise.resolve();
+    return {
+      // (Not inside another site's frame: browsers don't allow folder pickers there.)
+      canPickFolder: () => "showDirectoryPicker" in window && window.self === window.top,
+      pickZip: () => pick(".zip,application/zip"),
+      async pickFolder() {
+        try {
+          const h = await showDirectoryPicker({ mode: "readwrite" });
+          const out = [];
+          await walk(h, "", out);
+          found.set(h.name, h);
+          return [h.name, out];
+        } catch (e) { return null; }
+      },
+      mount(name) { if (found.has(name)) mounted.set(name, found.get(name)); },
+      mirror(path, bytes) {
+        const m = /^\/Disk\/([^/]+)\/(.+)$/.exec(path);
+        if (!m || !mounted.has(m[1])) return;
+        const root = mounted.get(m[1]), rel = m[2];
+        chain = chain.then(async () => {
+          if (rel.endsWith("/")) {
+            if (bytes === null) { const [d, n] = await place(root, rel, false); await d.removeEntry(n, { recursive: true }); }
+            else await place(root, rel + "x", true);
+            return;
+          }
+          const [d, n] = await place(root, rel, bytes !== null);
+          if (bytes === null) return d.removeEntry(n);
+          const w = await (await d.getFileHandle(n, { create: true })).createWritable();
+          await w.write(bytes); await w.close();
+        }).catch(e => console.warn("couldn't write back " + path + ": " + e));
+      },
+      download(name, bytes) {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([bytes.slice()]));
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      },
+    };
+  })();
+</script>
+<script type="module">
+  import init, { start } from "./gex.js";
+  const status = document.getElementById("gex-status");
+  if (location.protocol === "file:") {
+    status.textContent = "Open this page from a web server: browsers don't run it straight from a file.";
+  } else {
+    try {
+      await init();
+      await start("gex-canvas");
+      document.getElementById("gex-canvas").focus();
+    } catch (e) {
+      status.className = "shown";
+      status.textContent = "GEX couldn't start: " + e;
+    }
+  }
+</script>
+</body>
+</html>

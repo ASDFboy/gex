@@ -46,10 +46,10 @@ impl EditorState {
                 sc.text = disk.clone();
                 notes.push(format!("{} changed outside GEX: read again", res));
             } else {
-                let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                let stamp = gex_core::time::system_now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                 let to = self.project.dir.join(".trash").join(stamp.to_string()).join(res.trim_start_matches("res://"));
-                let _ = std::fs::create_dir_all(to.parent().unwrap());
-                let _ = std::fs::write(&to, &disk);
+                let _ = gex_core::disk::create_dir_all(to.parent().unwrap());
+                let _ = gex_core::disk::write(&to, &disk);
                 notes.push(format!("{} changed outside GEX while you had unsaved changes: yours are kept, the other version is in {}", res, to.display()));
             }
             sc.saved = disk;
@@ -110,7 +110,7 @@ impl EditorState {
     }
 
     pub(super) fn picture_stamp(&self, res: &str) -> Option<(u64, u128)> {
-        let m = std::fs::metadata(self.project.res_to_path(res)?).ok()?;
+        let m = gex_core::disk::metadata(self.project.res_to_path(res)?).ok()?;
         Some((m.len(), m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos()))
     }
 

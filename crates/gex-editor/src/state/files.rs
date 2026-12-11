@@ -14,8 +14,8 @@ impl EditorState {
         // A picture's sprite settings go with it.
         let (os, ns) = (gex_core::render::PictureSettings::file_for(old), gex_core::render::PictureSettings::file_for(&new));
         if let (Some(a), Some(b)) = (self.project.res_to_path(&os), self.project.res_to_path(&ns)) {
-            if a.is_file() && !b.exists() {
-                let _ = std::fs::rename(&a, &b);
+            if a.fs_is_file() && !b.fs_exists() {
+                let _ = gex_core::disk::rename(&a, &b);
                 self.forget_picture_meta(&os);
                 self.forget_picture_meta(&ns);
             }
@@ -110,10 +110,10 @@ impl EditorState {
                     self.save_blueprint();
                 }
             } else if let Some(path) = self.project.res_to_path(&new) {
-                if let Ok(text) = std::fs::read_to_string(&path) {
+                if let Ok(text) = gex_core::disk::read_to_string(&path) {
                     let first = format!("name: \"{}\"", a);
                     if text.find("name: \"") == text.find(&first) && text.contains(&first) {
-                        let _ = std::fs::write(&path, text.replacen(&first, &format!("name: \"{}\"", b), 1));
+                        let _ = gex_core::disk::write(&path, text.replacen(&first, &format!("name: \"{}\"", b), 1));
                     }
                 }
             }
@@ -140,7 +140,7 @@ impl EditorState {
         let to = crate::files::trash(&self.project, res)?;
         // Its sprite settings go too.
         let side = gex_core::render::PictureSettings::file_for(res);
-        if self.project.res_to_path(&side).is_some_and(|p| p.is_file()) {
+        if self.project.res_to_path(&side).is_some_and(|p| p.fs_is_file()) {
             let _ = crate::files::trash(&self.project, &side);
             self.forget_picture_meta(&side);
         }
@@ -207,9 +207,9 @@ impl EditorState {
             if self.project.path_to_res(&path).is_some_and(|r| open.contains(&r)) {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let Ok(text) = gex_core::disk::read_to_string(&path) else { continue };
             let Ok(mut file) = blueprint::parse(&text) else { continue };
-            if blueprint::remove_refs(&mut file, &gone) && std::fs::write(&path, blueprint::to_text(&file)).is_ok() {
+            if blueprint::remove_refs(&mut file, &gone) && gex_core::disk::write(&path, blueprint::to_text(&file)).is_ok() {
                 fixed.push((path, text));
             }
         }
@@ -234,12 +234,12 @@ impl EditorState {
     }
 
     pub fn load_asset_colors(&mut self) {
-        self.asset_colors = std::fs::read_to_string(self.asset_colors_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        self.asset_colors = gex_core::disk::read_to_string(self.asset_colors_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     }
 
     pub(crate) fn save_asset_colors(&self) {
         let f = self.asset_colors_file();
-        let _ = std::fs::create_dir_all(f.parent().unwrap());
+        let _ = gex_core::disk::create_dir_all(f.parent().unwrap());
         if let Ok(t) = serde_json::to_string_pretty(&self.asset_colors) {
             let _ = gex_core::project::write_if_changed(&f, t.as_bytes());
         }
@@ -288,7 +288,7 @@ impl EditorState {
     pub fn import_files(&mut self, files: &[PathBuf]) {
         let dir = if self.asset_dir.starts_with("res://") { self.asset_dir.clone() } else { "res://".to_string() };
         if let Some(p) = self.project.res_to_path(&dir) {
-            let _ = std::fs::create_dir_all(p);
+            let _ = gex_core::disk::create_dir_all(p);
         }
         match crate::files::import(&self.project, &dir, files) {
             Ok(made) => {
@@ -305,10 +305,10 @@ impl EditorState {
 
     /// A new empty blueprint file in a folder, opened in a tab.
     pub fn new_blueprint_file(&mut self, dir: &str, kind: gex_core::ObjectKind) -> Option<String> {
-        let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
+        let _ = gex_core::disk::create_dir_all(self.project.res_to_path(dir)?);
         // The first blueprint is where the game starts.
         let main = self.project.config.main_blueprint.clone();
-        let first = !self.project.res_to_path(&main).is_some_and(|p| p.is_file());
+        let first = !self.project.res_to_path(&main).is_some_and(|p| p.fs_is_file());
         let res = crate::files::free_name(&self.project, dir, if first { "main.jblueprint" } else { "new_blueprint.jblueprint" })?;
         let path = self.project.res_to_path(&res)?;
         // The blueprint's main object is called what the blueprint is.
@@ -318,7 +318,7 @@ impl EditorState {
             self.project.config.main_blueprint = res.clone();
             let _ = self.project.save();
         }
-        if let Err(e) = std::fs::write(&path, gex_core::blueprint::new_blueprint_text(root, kind)) {
+        if let Err(e) = gex_core::disk::write(&path, gex_core::blueprint::new_blueprint_text(root, kind)) {
             self.log(LogKind::Error, e.to_string());
             return None;
         }
@@ -329,11 +329,11 @@ impl EditorState {
 
     /// A new script file in a folder (a neoScript, or typed JLB), opened in a tab.
     pub fn new_script_file(&mut self, dir: &str, neo: bool) -> Option<String> {
-        let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
+        let _ = gex_core::disk::create_dir_all(self.project.res_to_path(dir)?);
         let res = crate::files::free_name(&self.project, dir, if neo { "new_script.neo" } else { "new_script.jlb" })?;
         let path = self.project.res_to_path(&res)?;
         let text = if neo { gex_core::neo::to_text(&gex_core::neo::new_sheet()) } else { ">> Attach this to an object in the Events panel.\n\nDEF on_create() {\n\t\n}\n".to_string() };
-        if let Err(e) = std::fs::write(&path, text) {
+        if let Err(e) = gex_core::disk::write(&path, text) {
             self.log(LogKind::Error, e.to_string());
             return None;
         }
@@ -344,10 +344,10 @@ impl EditorState {
 
     /// A new sprite (a 32×32 see-through .png) in `dir`, opened in the Sprite editor.
     pub fn new_pixel_file(&mut self, dir: &str) -> Option<String> {
-        let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
+        let _ = gex_core::disk::create_dir_all(self.project.res_to_path(dir)?);
         let res = crate::files::free_name(&self.project, dir, "new_sprite.png")?;
         let path = self.project.res_to_path(&res)?;
-        if let Err(e) = std::fs::write(&path, crate::pixel::new_png(32, 32)) {
+        if let Err(e) = gex_core::disk::write(&path, crate::pixel::new_png(32, 32)) {
             self.log(LogKind::Error, e.to_string());
             return None;
         }
@@ -358,10 +358,10 @@ impl EditorState {
 
     /// A new sound effect (.sfx) in `dir`, opened in the Sound maker.
     pub fn new_sound_file(&mut self, dir: &str) -> Option<String> {
-        let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
+        let _ = gex_core::disk::create_dir_all(self.project.res_to_path(dir)?);
         let res = crate::files::free_name(&self.project, dir, "new_sound.sfx")?;
         let path = self.project.res_to_path(&res)?;
-        if let Err(e) = std::fs::write(&path, crate::sfx_ui::new_sound_text()) {
+        if let Err(e) = gex_core::disk::write(&path, crate::sfx_ui::new_sound_text()) {
             self.log(LogKind::Error, e.to_string());
             return None;
         }
@@ -371,10 +371,10 @@ impl EditorState {
     }
 
     pub fn new_shader_file(&mut self, dir: &str) -> Option<String> {
-        let _ = std::fs::create_dir_all(self.project.res_to_path(dir)?);
+        let _ = gex_core::disk::create_dir_all(self.project.res_to_path(dir)?);
         let res = crate::files::free_name(&self.project, dir, "new_shader.jshader")?;
         let path = self.project.res_to_path(&res)?;
-        if let Err(e) = std::fs::write(&path, crate::shader_ui::new_shader_text()) {
+        if let Err(e) = gex_core::disk::write(&path, crate::shader_ui::new_shader_text()) {
             self.log(LogKind::Error, e.to_string());
             return None;
         }
@@ -393,8 +393,8 @@ impl EditorState {
         let r = (|| -> Result<(), String> {
             let bytes = self.vfs.read(path)?;
             let to = self.project.res_to_path(&res).ok_or("not a project path")?;
-            std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::write(&to, bytes).map_err(|e| e.to_string())
+            gex_core::disk::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
+            gex_core::disk::write(&to, bytes).map_err(|e| e.to_string())
         })();
         match r {
             Ok(()) => {
@@ -416,14 +416,14 @@ impl EditorState {
                 self.rename_asset(new, old).map(|_| ())
             }
             FileOp::Trashed { res, at, fixed, open } => match self.project.res_to_path(res) {
-                Some(to) if to.exists() => Err(format!("{} exists again, so it wasn't put back", res)),
+                Some(to) if to.fs_exists() => Err(format!("{} exists again, so it wasn't put back", res)),
                 Some(to) => {
-                    let _ = std::fs::create_dir_all(to.parent().unwrap());
-                    std::fs::rename(at, &to).map_err(|e| e.to_string()).map(|_| {
+                    let _ = gex_core::disk::create_dir_all(to.parent().unwrap());
+                    gex_core::disk::rename(at, &to).map_err(|e| e.to_string()).map(|_| {
                         // The blueprints that used it get it back: files on disk, and open blueprints
                         // that haven't been changed since.
                         for (path, text) in fixed {
-                            let _ = std::fs::write(path, text);
+                            let _ = gex_core::disk::write(path, text);
                         }
                         for (blueprint, depth) in open {
                             self.with_blueprint(blueprint, |st| {

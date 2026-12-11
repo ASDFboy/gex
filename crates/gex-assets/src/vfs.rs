@@ -1,5 +1,6 @@
 //! One place to read any asset path from.
 
+use gex_core::disk::PathExt as _;
 use std::path::{Path, PathBuf};
 
 use gex_core::project::{MountKind, ProjectConfig};
@@ -103,7 +104,7 @@ impl Vfs {
             Some(m) => match &m.imp {
                 MountImpl::Folder(base) => {
                     let p = safe_join(base, rel).ok_or("paths can't leave the mount")?;
-                    std::fs::read(&p).map_err(|e| format!("{}: {}", path, e))
+                    gex_core::disk::read(&p).map_err(|e| format!("{}: {}", path, e))
                 }
                 MountImpl::Source(g) => g.read(rel).unwrap_or_else(|| Err(format!("{} isn't in the game files", path))),
             },
@@ -112,7 +113,7 @@ impl Vfs {
             return r;
         }
         // Not here: maybe fetched from someone working on the project with this computer.
-        if let Some(b) = self.remote_path(scheme, rel).and_then(|p| std::fs::read(p).ok()) {
+        if let Some(b) = self.remote_path(scheme, rel).and_then(|p| gex_core::disk::read(p).ok()) {
             return Ok(b);
         }
         missed(&self.project_dir, path);
@@ -153,7 +154,7 @@ impl Vfs {
         if scheme == "res" {
             return safe_join(&self.project_dir, rel).filter(|p| gex_core::fs::is_file(p));
         }
-        self.folder_file(path).filter(|p| p.is_file())
+        self.folder_file(path).filter(|p| p.fs_is_file())
     }
 
     /// Where a fetched copy of a mounted file goes.
@@ -182,7 +183,7 @@ impl Vfs {
         let Some((scheme, rel)) = split(path) else { return false };
         let Some(m) = self.mounts.iter().find(|m| m.scheme == scheme) else { return false };
         match &m.imp {
-            MountImpl::Folder(base) => safe_join(base, rel).is_some_and(|p| p.is_file()),
+            MountImpl::Folder(base) => safe_join(base, rel).is_some_and(|p| p.fs_is_file()),
             MountImpl::Source(g) => g.has(rel),
         }
     }
@@ -208,9 +209,9 @@ impl Vfs {
             r.push(Entry { name: format!("{}://", m.scheme), path: format!("{}://", m.scheme), is_dir: true });
         }
         // Mounts only another computer has: what was fetched from them.
-        for e in std::fs::read_dir(self.project_dir.join(REMOTE_DIR)).into_iter().flatten().flatten() {
+        for e in gex_core::disk::read_dir(self.project_dir.join(REMOTE_DIR)).into_iter().flatten().flatten() {
             let scheme = e.file_name().to_string_lossy().into_owned();
-            if e.path().is_dir() && !self.mounts.iter().any(|m| m.scheme == scheme) {
+            if e.path().fs_is_dir() && !self.mounts.iter().any(|m| m.scheme == scheme) {
                 r.push(Entry { name: format!("{}:// (from others)", scheme), path: format!("{}://", scheme), is_dir: true });
             }
         }

@@ -1,5 +1,6 @@
 //! The Assets panel: the project's files, and the small windows it asks things in.
 
+use gex_core::disk::PathExt as _;
 use super::*;
 
 // ---------------------------------------------------------------- assets
@@ -83,7 +84,7 @@ fn earlier_versions_menu(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 for (path, when) in &versions {
                     if ui.button(when).tip("Puts this version back (the file as it is now is kept as a version too)").clicked() {
                         let Some(target) = st.project.res_to_path(res) else { continue };
-                        match std::fs::read(path) {
+                        match gex_core::disk::read(path) {
                             Ok(bytes) => {
                                 crate::backups::keep(&dir, res, &target, &bytes);
                                 match gex_core::project::write_if_changed(&target, &bytes) {
@@ -188,7 +189,7 @@ pub(crate) fn project_files(ui: &egui::Ui, st: &EditorState) -> std::sync::Arc<V
         let open_docs: Vec<&String> = st.docs.iter().filter_map(|d| d.blueprint_res.as_ref()).collect();
         let blueprints: Vec<&String> = out.iter().filter(|(p, d)| !d && p.ends_with(".jblueprint") && Some(p) != st.blueprint_res.as_ref() && !open_docs.contains(&p)).map(|(p, _)| p).collect();
         let stamp = blueprints.iter().fold(blueprints.len() as u64, |h, p| {
-            let m = st.project.res_to_path(p).and_then(|f| std::fs::metadata(f).ok());
+            let m = st.project.res_to_path(p).and_then(|f| gex_core::disk::metadata(f).ok());
             let t = m.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64);
             h.wrapping_mul(31).wrapping_add(t ^ m.map_or(0, |m| m.len()))
         });
@@ -568,7 +569,7 @@ pub(crate) fn sprite_settings_window(ui: &mut egui::Ui, st: &mut EditorState) {
         let file = gex_core::render::PictureSettings::file_for(&path);
         let old = st.picture_meta(&path);
         if let Some(f) = st.project.res_to_path(&file) {
-            let r = if save { gex_core::project::write_if_changed(&f, p.to_text().as_bytes()).map(|_| ()) } else { std::fs::remove_file(&f) };
+            let r = if save { gex_core::project::write_if_changed(&f, p.to_text().as_bytes()).map(|_| ()) } else { gex_core::disk::remove_file(&f) };
             match r {
                 Ok(()) => {
                     st.forget_picture_meta(&file);
@@ -637,7 +638,7 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
     crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:assets");
     let filter_id = egui::Id::new("assets filter");
     let mut filter: String = ui.data(|d| d.get_temp(filter_id).unwrap_or_default());
-    if !st.asset_dir.starts_with("res://") || (st.asset_dir != "res://" && !st.project.res_to_path(&st.asset_dir).is_some_and(|p| p.is_dir())) {
+    if !st.asset_dir.starts_with("res://") || (st.asset_dir != "res://" && !st.project.res_to_path(&st.asset_dir).is_some_and(|p| p.fs_is_dir())) {
         st.asset_dir = "res://".into();
     }
     ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Search").desired_width(f32::INFINITY));

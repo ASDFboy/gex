@@ -1,0 +1,247 @@
+//! The editor in a web page (wasm32). The editor itself is the same as on Windows; what's
+//! different is only around it: files live in memory (gex_core::disk) and the page keeps them
+//! in the browser's storage (IndexedDB, through `gexStore` in index.html), the canvas is the
+//! window, and a crash is shown on the page.
+
+use std::path::Path;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    /// The page's file keeper (index.html): every file kept, as [path, bytes] pairs (a path
+    /// ending in "/" is a folder).
+    #[wasm_bindgen(js_namespace = gexStore, js_name = load)]
+    async fn store_load() -> JsValue;
+    #[wasm_bindgen(js_namespace = gexStore, js_name = put)]
+    fn store_put(path: &str, bytes: &[u8]);
+    #[wasm_bindgen(js_namespace = gexStore, js_name = del)]
+    fn store_del(path: &str);
+
+    /// The page's file pickers (index.html): a .zip as [name, bytes]; a folder (Chrome, Edge)
+    /// as [name, [[path in it, bytes]...]], kept in step with the files under /Disk/<name>.
+    #[wasm_bindgen(js_namespace = gexPage, js_name = pickZip)]
+    async fn page_pick_zip() -> JsValue;
+    #[wasm_bindgen(js_namespace = gexPage, js_name = pickFolder)]
+    async fn page_pick_folder() -> JsValue;
+    #[wasm_bindgen(js_namespace = gexPage, js_name = mount)]
+    fn page_mount(name: &str);
+    #[wasm_bindgen(js_namespace = gexPage, js_name = canPickFolder)]
+    fn page_can_pick_folder() -> bool;
+    #[wasm_bindgen(js_namespace = gexPage, js_name = download)]
+    fn page_download(name: &str, bytes: &[u8]);
+}
+
+/// Where projects opened from a folder on the computer are (Chrome, Edge).
+pub const DISK: &str = "/Disk";
+
+/// Can this browser open a folder on the computer?
+pub fn can_pick_folder() -> bool {
+    page_can_pick_folder()
+}
+
+/// A project picked from the computer, once it's in: its folder, or what went wrong.
+static PICKED: std::sync::Mutex<Option<Result<std::path::PathBuf, String>>> = std::sync::Mutex::new(None);
+
+pub fn take_picked() -> Option<Result<std::path::PathBuf, String>> {
+    PICKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
+}
+
+fn picked(r: Result<std::path::PathBuf, String>, ctx: &eframe::egui::Context) {
+    *PICKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(r);
+    ctx.request_repaint();
+}
+
+/// The project in these files: the folder (under `root`) with the project file nearest the top.
+fn project_in(root: &Path, files: &[(String, Vec<u8>)]) -> Result<std::path::PathBuf, String> {
+    let pf = gex_core::project::PROJECT_FILE;
+    let top = files
+        .iter()
+        .map(|(p, _)| p.as_str())
+        .filter(|p| *p == pf || p.ends_with(&format!("/{}", pf)))
+        .min_by_key(|p| p.matches('/').count())
+        .ok_or_else(|| format!("there's no GEX project in it (no {})", pf))?;
+    Ok(root.join(top.trim_end_matches(pf).trim_end_matches('/')))
+}
+
+/// Puts files in at `root` (its old files go).
+fn put_files(root: &Path, files: &[(String, Vec<u8>)]) -> Result<(), String> {
+    let _ = gex_core::disk::remove_dir_all(root);
+    gex_core::disk::create_dir_all(root).map_err(|e| e.to_string())?;
+    for (rel, bytes) in files {
+        if rel.split('/').any(|c| c == "..") {
+            continue;
+        }
+        let p = root.join(rel);
+        if rel.ends_with('/') {
+            gex_core::disk::create_dir_all(&p).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(up) = p.parent() {
+            gex_core::disk::create_dir_all(up).map_err(|e| e.to_string())?;
+        }
+        gex_core::disk::write(&p, bytes).map_err(|e| format!("{}: {}", rel, e))?;
+    }
+    Ok(())
+}
+
+/// A free folder name in `dir` for `name`.
+fn free(dir: &Path, name: &str) -> std::path::PathBuf {
+    use gex_core::disk::PathExt as _;
+    let base = crate::launcher::slug(name);
+    let base = if base.is_empty() { "project".to_string() } else { base };
+    let mut p = dir.join(&base);
+    let mut n = 2;
+    while p.fs_exists() {
+        p = dir.join(format!("{}-{}", base, n));
+        n += 1;
+    }
+    p
+}
+
+/// A zip's files, (path, bytes).
+pub fn unzip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    use std::io::Read;
+    let mut a = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("not a zip file ({})", e))?;
+    let mut out = Vec::new();
+    for i in 0..a.len() {
+        let mut f = a.by_index(i).map_err(|e| e.to_string())?;
+        let Some(name) = f.enclosed_name().map(|p| p.to_string_lossy().replace('\\', "/")) else { continue };
+        if f.is_dir() {
+            out.push((format!("{}/", name.trim_end_matches('/')), Vec::new()));
+            continue;
+        }
+        let mut b = Vec::new();
+        f.read_to_end(&mut b).map_err(|e| e.to_string())?;
+        out.push((name, b));
+    }
+    Ok(out)
+}
+
+/// Brings in a zipped project (from the picker, or dropped on the page): it goes in the
+/// projects folder. Gives its folder.
+pub fn import_zip(name: &str, bytes: &[u8], projects: &Path) -> Result<std::path::PathBuf, String> {
+    let files = unzip(bytes)?;
+    project_in(Path::new("/"), &files)?;
+    let root = free(projects, name.trim_end_matches(".zip"));
+    put_files(&root, &files)?;
+    project_in(&root, &files)
+}
+
+/// A zipped project dropped on the page.
+pub fn import_dropped(ctx: &eframe::egui::Context, f: std::sync::Arc<dyn eframe::egui::DroppedFile + Send + Sync>, projects: std::path::PathBuf) {
+    let ctx = ctx.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        let name = f.path().to_string_lossy().into_owned();
+        let r = f.bytes_async().await.and_then(|b| import_zip(&name, &b, &projects)).map_err(|e| format!("{}: {}", name, e));
+        picked(r, &ctx);
+    });
+}
+
+/// Asks for a zipped project (File → Import a project).
+pub fn pick_zip(ctx: &eframe::egui::Context, projects: std::path::PathBuf) {
+    let ctx = ctx.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        let v = page_pick_zip().await;
+        let Ok(pair) = v.dyn_into::<js_sys::Array>() else { return };
+        let name = pair.get(0).as_string().unwrap_or_default();
+        let bytes = js_sys::Uint8Array::new(&pair.get(1)).to_vec();
+        picked(import_zip(&name, &bytes, &projects), &ctx);
+    });
+}
+
+/// Asks for a project folder on the computer (Chrome, Edge): its files come in under
+/// /Disk/<name>, and what GEX changes there goes back to the folder.
+pub fn pick_folder(ctx: &eframe::egui::Context) {
+    let ctx = ctx.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        let v = page_pick_folder().await;
+        let Ok(pair) = v.dyn_into::<js_sys::Array>() else { return };
+        let name = pair.get(0).as_string().unwrap_or_default();
+        let list: js_sys::Array = pair.get(1).dyn_into().unwrap_or_default();
+        let files: Vec<(String, Vec<u8>)> = list
+            .iter()
+            .filter_map(|e| {
+                let e: js_sys::Array = e.dyn_into().ok()?;
+                Some((e.get(0).as_string()?, js_sys::Uint8Array::new(&e.get(1)).to_vec()))
+            })
+            .collect();
+        let root = Path::new(DISK).join(&name);
+        let r = project_in(&root, &files).and_then(|dir| put_files(&root, &files).map(|_| dir));
+        // From now on what changes there goes back to the folder (coming in wasn't a change).
+        if r.is_ok() {
+            page_mount(&name);
+        }
+        picked(r, &ctx);
+    });
+}
+
+/// Hands the browser a file to save (into the computer's Downloads).
+pub fn download(name: &str, bytes: &[u8]) {
+    page_download(name, bytes);
+}
+
+/// Hands the browser a folder, zipped, to save.
+pub fn download_folder(dir: &Path, name: &str) -> Result<(), String> {
+    let tmp = Path::new("/tmp").join(format!("{}.zip", name));
+    let _ = gex_core::disk::create_dir_all("/tmp");
+    gex_export::archive::zip_folder(dir, "", &tmp, &|_| false)?;
+    let bytes = gex_core::disk::read(&tmp).map_err(|e| e.to_string())?;
+    let _ = gex_core::disk::remove_file(&tmp);
+    download(&format!("{}.zip", name), &bytes);
+    Ok(())
+}
+
+fn keep(path: &Path, bytes: Option<&[u8]>) {
+    let p = path.to_string_lossy();
+    match bytes {
+        Some(b) => store_put(&p, b),
+        None => store_del(&p),
+    }
+}
+
+fn say(msg: &str) {
+    web_sys::console::error_1(&msg.into());
+    if let Some(e) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("gex-status")) {
+        e.set_text_content(Some(msg));
+        let _ = e.set_attribute("class", "shown");
+    }
+}
+
+/// GEX crashed: the page says so (the log is kept, and shown as a crash report next time).
+pub fn crashed(what: &str) {
+    say(&format!("GEX crashed: {}. Reload the page to go on; your saved work is kept.", what));
+}
+
+#[wasm_bindgen]
+pub async fn start(canvas_id: String) -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or("no window")?;
+    let kept = store_load().await;
+    let kept: js_sys::Array = kept.dyn_into().unwrap_or_default();
+    for pair in kept.iter() {
+        let pair: js_sys::Array = pair.dyn_into()?;
+        let path = pair.get(0).as_string().unwrap_or_default();
+        let bytes = js_sys::Uint8Array::new(&pair.get(1)).to_vec();
+        let when = pair.get(2).as_f64().unwrap_or(0.0) as u64;
+        gex_core::fs::add_at(Path::new(&path), bytes, when);
+    }
+    gex_core::fs::on_write(keep);
+    crate::startup::init();
+    let canvas: web_sys::HtmlCanvasElement = window.document().ok_or("no document")?.get_element_by_id(&canvas_id).ok_or("no canvas")?.dyn_into()?;
+    let mut opts = eframe::WebOptions::default();
+    opts.wgpu_options = gex_player::wgpu_configuration();
+    let r = eframe::WebRunner::new().start(canvas, opts, Box::new(move |cc| Ok(Box::new(crate::app::EditorApp::new(cc, None))))).await;
+    match &r {
+        Err(e) => say(&format!("GEX couldn't start: {:?}", e)),
+        Ok(()) => {
+            if let Some(e) = window.document().and_then(|d| d.get_element_by_id("gex-status")) {
+                e.set_text_content(None);
+                let _ = e.set_attribute("class", "");
+            }
+        }
+    }
+    r
+}
+
+// The browser's random numbers for every getrandom version in the build.
+use getrandom_02 as _;
+use getrandom_03 as _;

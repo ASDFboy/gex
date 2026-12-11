@@ -3,6 +3,7 @@
 //! in the middle; scripts open as small windows floating over the view, wired to the object
 //! they belong to. The assets and the console sit beside every tab.
 
+use gex_core::disk::PathExt as _;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -128,7 +129,7 @@ fn file(dir: &Path) -> PathBuf {
 impl Layout {
     /// The project's saved layout (each project remembers its own), or a fresh one.
     pub fn load(dir: &Path) -> Layout {
-        let mut l: Layout = std::fs::read_to_string(file(dir)).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default();
+        let mut l: Layout = gex_core::disk::read_to_string(file(dir)).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default();
         l.active = l.active.min(l.tabs.len().saturating_sub(1));
         l.saved_text = ron::to_string(&l).unwrap_or_default();
         l
@@ -143,9 +144,9 @@ impl Layout {
         }
         let f = file(dir);
         if let Some(d) = f.parent() {
-            let _ = std::fs::create_dir_all(d);
+            let _ = gex_core::disk::create_dir_all(d);
         }
-        if std::fs::write(&f, text).is_ok() {
+        if gex_core::disk::write(&f, text).is_ok() {
             self.saved_text = compact;
         }
     }
@@ -213,7 +214,7 @@ fn follow_files(l: &mut Layout, st: &EditorState) {
             _ => r.to_string(),
         }
     };
-    let gone = |r: &str| r.starts_with("res://") && !st.project.res_to_path(r).is_some_and(|p| p.is_file());
+    let gone = |r: &str| r.starts_with("res://") && !st.project.res_to_path(r).is_some_and(|p| p.fs_is_file());
     let fix_tab = |t: &str| match script_of_tab(t) {
         Some(r) => format!("{}{}", SCRIPT_TAB, fix(r)),
         None => fix(t),
@@ -626,7 +627,7 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
 fn nothing_open(ui: &mut egui::Ui, st: &mut EditorState) -> egui::Rect {
     let rect = ui.available_rect_before_wrap();
     ui.painter().add(crate::effects::paint(ui.ctx(), crate::effects::Kind::Start, crate::effects::surf(rect, 0.0, 0), theme::vgradient(rect, crate::themes::palette().start_top.c(), crate::themes::palette().start_bottom.c())));
-    let has_any = st.project.res_to_path(&st.project.config.main_blueprint).is_some_and(|p| p.is_file());
+    let has_any = st.project.res_to_path(&st.project.config.main_blueprint).is_some_and(|p| p.fs_is_file());
     let r = egui::Rect::from_center_size(rect.center(), Vec2::new(380.0, 80.0));
     let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::top_down(egui::Align::Center)));
     if has_any {
@@ -765,7 +766,7 @@ fn script_windows(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, tab: 
     let focus = l.script_focus.take();
     let list = l.scripts.entry(tab.to_string()).or_default();
     // Scripts remembered from last time are loaded again; those whose file is gone close.
-    list.retain(|r| st.scripts.contains_key(r) || st.project.res_to_path(r).is_some_and(|p| p.is_file()));
+    list.retain(|r| st.scripts.contains_key(r) || st.project.res_to_path(r).is_some_and(|p| p.fs_is_file()));
     for r in list.iter() {
         if !st.scripts.contains_key(r) {
             st.open_script(r, None);
@@ -1000,7 +1001,7 @@ mod tests {
     #[test]
     fn tabs_and_scripts_follow_renames_and_save() {
         let dir = std::env::temp_dir().join(format!("gex-layout-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         crate::templates::create_demo(&dir).unwrap();
         let mut st = EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         let mut l = Layout::default();
@@ -1016,6 +1017,6 @@ mod tests {
         l.save(&dir);
         let back = Layout::load(&dir);
         assert_eq!(back.tabs, l.tabs);
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

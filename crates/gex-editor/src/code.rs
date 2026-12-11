@@ -1374,9 +1374,9 @@ mod tests {
         assert_eq!(found.iter().map(|(l, _)| *l).collect::<Vec<_>>(), vec![4, 9], "{:?}", found);
         // GEX's own scripts are fine.
         let demo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/demo/scripts");
-        for f in std::fs::read_dir(demo).unwrap() {
+        for f in gex_core::disk::read_dir(demo).unwrap() {
             let f = f.unwrap().path();
-            assert_eq!(super::outside_names_set(&std::fs::read_to_string(&f).unwrap()), vec![], "{}", f.display());
+            assert_eq!(super::outside_names_set(&gex_core::disk::read_to_string(&f).unwrap()), vec![], "{}", f.display());
         }
         for (_, text) in crate::tutorial::scripts_for_tests() {
             assert_eq!(super::outside_names_set(text), vec![], "{}", text);

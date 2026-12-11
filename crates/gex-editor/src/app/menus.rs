@@ -1,5 +1,6 @@
 //! The menu bar and the command line.
 
+use gex_core::disk::PathExt as _;
 use super::*;
 
 impl EditorApp {
@@ -32,13 +33,13 @@ impl EditorApp {
                         if ui.button(format!("{} root", k.name())).clicked() {
                             let mut res = "res://blueprints/new_blueprint.jblueprint".to_string();
                             let mut i = 2;
-                            while st.project.res_to_path(&res).is_some_and(|p| p.exists()) {
+                            while st.project.res_to_path(&res).is_some_and(|p| p.fs_exists()) {
                                 res = format!("res://blueprints/new_blueprint_{}.jblueprint", i);
                                 i += 1;
                             }
                             if let Some(p) = st.project.res_to_path(&res) {
-                                let _ = std::fs::create_dir_all(p.parent().unwrap());
-                                let _ = std::fs::write(&p, gex_core::blueprint::new_blueprint_text("Root", k));
+                                let _ = gex_core::disk::create_dir_all(p.parent().unwrap());
+                                let _ = gex_core::disk::write(&p, gex_core::blueprint::new_blueprint_text("Root", k));
                                 st.open_blueprint(&res);
                             }
                             ui.close();
@@ -48,7 +49,7 @@ impl EditorApp {
                 ui.separator();
                 crate::docs::menu_icon(ui, "folder", "Open project", |ui| { crate::theme::fade_in(ui);
                     let here = st.project.dir.clone();
-                    let recent: Vec<std::path::PathBuf> = state::recent_projects().into_iter().filter(|d| *d != here && d.join(gex_core::project::PROJECT_FILE).is_file()).take(10).collect();
+                    let recent: Vec<std::path::PathBuf> = state::recent_projects().into_iter().filter(|d| *d != here && d.join(gex_core::project::PROJECT_FILE).fs_is_file()).take(10).collect();
                     for d in &recent {
                         let name = Project::peek(d).map(|c| c.name).unwrap_or_else(|_| d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
                         if ui.button(&name).tip(d.to_string_lossy()).clicked() {
@@ -93,6 +94,14 @@ impl EditorApp {
                 if crate::icons::menu_item(ui, "drive_web", if self.syncer.is_some() { "Kept on GitHub…" } else { "Keep on GitHub…" }, "").tip("Keep this project the same on all your computers, through a private repository on your GitHub account (Project settings → GitHub)").clicked() {
                     { st.show_settings = true; crate::docks::focus(crate::docks::Pane::ProjectSettings); }
                     self.settings.tab = GITHUB_TAB;
+                    ui.close();
+                }
+                #[cfg(target_arch = "wasm32")]
+                if crate::icons::menu_item(ui, "compress", "Download project (.zip)", "").tip("The whole project as a .zip, saved to your computer (open it in GEX on Windows, or bring it back here)").clicked() {
+                    st.save_all();
+                    if let Err(e) = crate::web::download_folder(&st.project.dir, &crate::launcher::slug(&st.project.config.name)) {
+                        log::error!(target: "gex", "couldn't download the project: {}", e);
+                    }
                     ui.close();
                 }
                 if crate::icons::menu_item(ui, "package_go", "Export game…", "").tip("A folder with the game, ready to run or share").clicked() {

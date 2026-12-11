@@ -911,7 +911,7 @@ fn drop_asset(st: &mut EditorState, path: &str, at: Vec3) {
 
 /// Particles2D objects play in the editor too, so their look can be tuned without running the game.
 fn preview_particles(ctx: &egui::Context, st: &mut EditorState, list: &mut gex_core::render::RenderList) {
-    let now = std::time::Instant::now();
+    let now = gex_core::time::Instant::now();
     // Held still: no time passes for them.
     let dt = if st.animate_particles { now.duration_since(st.particle_clock).as_secs_f32().min(0.1) } else { 0.0 };
     st.particle_clock = now;

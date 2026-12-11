@@ -506,7 +506,7 @@ mod format_tests {
     #[ignore]
     fn audio_corpus() {
         let Ok(dir) = std::env::var("GEX_AUDIO") else { return };
-        let mut names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).collect();
+        let mut names: Vec<_> = gex_core::disk::read_dir(&dir).unwrap().flatten().map(|e| e.path()).collect();
         names.sort();
         for p in names {
             let name = p.file_name().unwrap().to_string_lossy().to_string();
@@ -514,7 +514,7 @@ mod format_tests {
                 println!("skip {} (not a sound GEX knows)", name);
                 continue;
             }
-            let bytes = std::sync::Arc::new(std::fs::read(&p).unwrap());
+            let bytes = std::sync::Arc::new(gex_core::disk::read(&p).unwrap());
             match super::decode(bytes, &name, false) {
                 Ok(src) => {
                     let (rate, ch) = (src.sample_rate().get(), src.channels().get());
@@ -539,12 +539,12 @@ mod format_tests {
             seed
         };
         let (mut tries, mut panics) = (0, 0);
-        for p in std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()) {
+        for p in gex_core::disk::read_dir(&dir).unwrap().flatten().map(|e| e.path()) {
             let name = p.file_name().unwrap().to_string_lossy().to_string();
             if !gex_assets::formats::is_audio(&name) {
                 continue;
             }
-            let bytes = std::fs::read(&p).unwrap();
+            let bytes = gex_core::disk::read(&p).unwrap();
             let mut variants: Vec<Vec<u8>> = [0.0, 0.05, 0.2, 0.5, 0.9].iter().map(|k| bytes[..(bytes.len() as f64 * k) as usize].to_vec()).collect();
             for _ in 0..15 {
                 let mut b = bytes.clone();

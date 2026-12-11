@@ -33,13 +33,13 @@ pub struct EditorApp {
     cursor_locked: bool,
     /// The layout (a tab per open blueprint) of the open project.
     ws: crate::workspace::Layout,
-    ws_saved_at: std::time::Instant,
+    ws_saved_at: gex_core::time::Instant,
     /// "GEX closed unexpectedly last time": shown at the top until it's looked at or dismissed.
     crash_notice: Option<String>,
     /// A tutorial under way (Help, or the start screen).
     tutorial: Option<crate::tutorial::Run>,
     /// When changed files were last autosaved (or autosave last looked).
-    autosaved_at: std::time::Instant,
+    autosaved_at: gex_core::time::Instant,
     /// Errors in the console that have been seen (by closing the console or clearing it);
     /// while there are more, the window shows the error icon.
     errors_seen: usize,
@@ -76,7 +76,7 @@ impl EditorApp {
         gex_script::commands::register();
         // Left over from the assistant GEX used to have.
         for f in ["rex_context.md", "claude_path.txt"] {
-            let _ = std::fs::remove_file(state::config_dir().join(f));
+            let _ = gex_core::disk::remove_file(state::config_dir().join(f));
         }
         let mut app = EditorApp {
             st: None,
@@ -87,10 +87,10 @@ impl EditorApp {
             pads: crate::gamepad::Pads::new(),
             cursor_locked: false,
             ws: Default::default(),
-            ws_saved_at: std::time::Instant::now(),
+            ws_saved_at: gex_core::time::Instant::now(),
             crash_notice: crate::logs::unseen_crash(),
             tutorial: None,
-            autosaved_at: std::time::Instant::now(),
+            autosaved_at: gex_core::time::Instant::now(),
             errors_seen: 0,
             error_icon: false,
             updater: crate::update::Updater::start(),
@@ -170,8 +170,8 @@ fn run_command(st: &mut EditorState, c: &str, ws: &mut crate::workspace::Layout)
         }
         "vim" => {
             st.vim_enabled = !st.vim_enabled;
-            let _ = std::fs::create_dir_all(state::config_dir());
-            let _ = std::fs::write(state::config_dir().join("vim"), if st.vim_enabled { "on" } else { "off" });
+            let _ = gex_core::disk::create_dir_all(state::config_dir());
+            let _ = gex_core::disk::write(state::config_dir().join("vim"), if st.vim_enabled { "on" } else { "off" });
             st.status = format!("Vim keys {}", if st.vim_enabled { "on" } else { "off" });
         }
         "branch" => {
@@ -208,7 +208,7 @@ impl eframe::App for EditorApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // The theme's effects go on every surface once the frame is drawn (however it ends).
         let _effects = crate::effects::AtEnd(ui.ctx().clone());
-        let frame_start = std::time::Instant::now();
+        let frame_start = gex_core::time::Instant::now();
         crate::startup::mark_running();
         let ctx = ui.ctx().clone();
         theme::backdrop(&ctx);
@@ -304,7 +304,7 @@ impl eframe::App for EditorApp {
         let Some(st) = self.st.as_mut() else { return };
         if self.ws_saved_at.elapsed().as_secs_f32() > 2.0 {
             self.ws.save(&st.project.dir);
-            self.ws_saved_at = std::time::Instant::now();
+            self.ws_saved_at = gex_core::time::Instant::now();
         }
         // Autosave (GEX settings → Editor), not in the middle of a drag; the versions written
         // over are kept. One wake-up at the time it's due, no redrawing meanwhile.
@@ -315,7 +315,7 @@ impl eframe::App for EditorApp {
             if since >= due {
                 if !ctx.input(|i| i.pointer.any_down()) {
                     st.autosave();
-                    self.autosaved_at = std::time::Instant::now();
+                    self.autosaved_at = gex_core::time::Instant::now();
                 }
             } else {
                 ctx.request_repaint_after(due - since);
@@ -341,7 +341,7 @@ impl eframe::App for EditorApp {
         // wgpu's OpenGL backend panics on Windows ("The handle is invalid").
         self.st = None;
         crate::shader_ui::release_gpu();
-        gex_player::startup::CLOSING.store(true, std::sync::atomic::Ordering::Relaxed);
+        crate::startup::CLOSING.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 

@@ -23,25 +23,25 @@ impl EditorState {
         self.save_all();
         // Like Play, it starts from the project's main blueprint (as players get it).
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!("gex-build-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = gex_core::disk::temp_dir().join(format!("gex-build-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let _ = gex_core::disk::remove_dir_all(&dir);
         let run = || -> Result<Build, String> {
             let mut stack = vec![self.project.dir.clone()];
             while let Some(d) = stack.pop() {
                 let out = dir.join(d.strip_prefix(&self.project.dir).unwrap());
-                std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+                gex_core::disk::create_dir_all(&out).map_err(|e| e.to_string())?;
                 let top = d == self.project.dir;
-                for e in std::fs::read_dir(&d).map_err(|e| e.to_string())?.flatten() {
+                for e in gex_core::disk::read_dir(&d).map_err(|e| e.to_string())?.flatten() {
                     let name = e.file_name();
                     let n = name.to_string_lossy();
                     // Not the game's: hidden folders, and exports and builds (kept off GitHub too).
                     if n.starts_with('.') || (top && (n == "export" || n == "target")) {
                         continue;
                     }
-                    if e.path().is_dir() {
+                    if e.path().fs_is_dir() {
                         stack.push(e.path());
                     } else {
-                        std::fs::copy(e.path(), out.join(&name)).map_err(|x| format!("{}: {}", e.path().display(), x))?;
+                        gex_core::disk::copy(e.path(), out.join(&name)).map_err(|x| format!("{}: {}", e.path().display(), x))?;
                     }
                 }
             }
@@ -49,7 +49,7 @@ impl EditorState {
                 // This computer's mounts too (they're kept apart from the project file).
                 let cfg = self.project.config.clone();
                 let text = ron::ser::to_string_pretty(&cfg, ron::ser::PrettyConfig::new().struct_names(false)).map_err(|e| e.to_string())?;
-                std::fs::write(dir.join(gex_core::project::PROJECT_FILE), text).map_err(|e| e.to_string())?;
+                gex_core::disk::write(dir.join(gex_core::project::PROJECT_FILE), text).map_err(|e| e.to_string())?;
             }
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let mut child = std::process::Command::new(exe)
@@ -64,7 +64,7 @@ impl EditorState {
             // What the game prints comes back to the console.
             let (tx, lines) = std::sync::mpsc::channel();
             if let Some(err) = child.stderr.take() {
-                std::thread::spawn(move || {
+                crate::bg::spawn(move || {
                     use std::io::BufRead;
                     for l in std::io::BufReader::new(err).lines().map_while(Result::ok) {
                         if tx.send(l).is_err() {
@@ -81,7 +81,7 @@ impl EditorState {
                 self.status = "Built. The game is running in its own window.".into();
             }
             Err(e) => {
-                let _ = std::fs::remove_dir_all(&dir);
+                let _ = gex_core::disk::remove_dir_all(&dir);
                 self.log(LogKind::Error, format!("Build: {}", e));
             }
         }
@@ -161,8 +161,8 @@ impl EditorState {
         use crate::export::Platform;
         let name = crate::export::program_name(name);
         let (target, game_dir) = crate::export::layout(dest, platform, &name);
-        std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
-        let mut program = std::fs::read(player).map_err(|e| format!("reading the player {}: {}", player.display(), e))?;
+        gex_core::disk::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
+        let mut program = gex_core::disk::read(player).map_err(|e| format!("reading the player {}: {}", player.display(), e))?;
         let mut warnings = Vec::new();
         if platform == Platform::Windows {
             let icon = self.export_icon(&mut warnings);
@@ -171,16 +171,16 @@ impl EditorState {
                 Err(e) => warnings.push(format!("the program keeps the GEX icon: {}", e)),
             }
         }
-        std::fs::write(&target, &program).map_err(|e| format!("writing the program: {}", e))?;
+        gex_core::disk::write(&target, &program).map_err(|e| format!("writing the program: {}", e))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755));
+            let _ = gex_core::disk::set_permissions(&target, gex_core::disk::Permissions::from_mode(0o755));
         }
         if platform == Platform::MacOs {
             // Finder wants an .icns; the window and Dock icon is set when the game runs.
             let contents = target.parent().and_then(|p| p.parent()).unwrap();
-            std::fs::write(contents.join("Info.plist"), crate::export::info_plist(&name)).map_err(|e| e.to_string())?;
+            gex_core::disk::write(contents.join("Info.plist"), crate::export::info_plist(&name)).map_err(|e| e.to_string())?;
         }
         let (files, w) = self.stage_game(&game_dir, skip)?;
         warnings.extend(w);
@@ -196,7 +196,7 @@ impl EditorState {
             match find_file(Path::new(online.steam_lib_dir.trim()), want, 4) {
                 Some(f) => {
                     if let Some(dir) = target.parent() {
-                        std::fs::copy(&f, dir.join(want)).map_err(|e| format!("couldn't copy {}: {}", want, e))?;
+                        gex_core::disk::copy(&f, dir.join(want)).map_err(|e| format!("couldn't copy {}: {}", want, e))?;
                     }
                 }
                 None => warnings.push(format!("Steam: {} isn't in {} (Project settings → Online), so achievements won't reach Steam", want, online.steam_lib_dir)),
@@ -214,13 +214,13 @@ impl EditorState {
         if !crate::export::kinds(platform).contains(&kind) {
             return Err(format!("{} games can't be exported as {}", platform.label(), kind.label(platform)));
         }
-        std::fs::create_dir_all(dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+        gex_core::disk::create_dir_all(dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
         let file_name = crate::export::program_name(name);
         let title = name.trim().to_string();
         let title = if title.is_empty() { self.project.config.name.clone() } else { title };
         // Everything is put together in a hidden folder first, then packed into what's made.
         let stage = dest.join(format!(".gex-export-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&stage);
+        let _ = gex_core::disk::remove_dir_all(&stage);
         let r = (|| -> Result<(PathBuf, Vec<String>), String> {
             let version = format!("1.0.{}", gex_export::build_number());
             let id = gex_export::Game { name: title.clone(), pack: Vec::new(), icon: None, landscape: true, play_games: None }.app_id();
@@ -229,7 +229,7 @@ impl EditorState {
                 let out = match (platform, kind) {
                     (Platform::Windows, Kind::Installer) => {
                         let out = dest.join(format!("{} Setup.exe", file_name));
-                        let program = std::fs::read(stage.join(format!("{}.exe", file_name))).map_err(|e| e.to_string())?;
+                        let program = gex_core::disk::read(stage.join(format!("{}.exe", file_name))).map_err(|e| e.to_string())?;
                         let info = gex_export::windows::SetupInfo { name: title.clone(), id, version, exe: format!("{}.exe", file_name), options: self.project.config.installer.clone() };
                         let icon = self.export_icon(&mut warnings);
                         let icon = gex_export::Game { name: String::new(), pack: Vec::new(), icon: Some(icon), landscape: true, play_games: None }.icon_png(128, &[]);
@@ -269,7 +269,7 @@ impl EditorState {
             // The web, Android and iOS: the game packed into the player made for it.
             let game_dir = stage.join("game");
             let (_, mut warnings) = self.stage_game(&game_dir, dest)?;
-            let project_text = std::fs::read_to_string(game_dir.join(gex_core::project::PROJECT_FILE)).map_err(|e| e.to_string())?;
+            let project_text = gex_core::disk::read_to_string(game_dir.join(gex_core::project::PROJECT_FILE)).map_err(|e| e.to_string())?;
             let pack = gex_player::pack::pack(&game_dir, &project_text)?;
             let icon = Some(self.export_icon(&mut warnings));
             let d = &self.project.config.display;
@@ -310,7 +310,7 @@ impl EditorState {
             };
             Ok((out, warnings))
         })();
-        let _ = std::fs::remove_dir_all(&stage);
+        let _ = gex_core::disk::remove_dir_all(&stage);
         let (out, warnings) = r?;
         self.status = format!("exported {}", out.display());
         Ok((out, warnings))

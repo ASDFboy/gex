@@ -1,5 +1,6 @@
 //! A project: a folder with a `project.jproj` file. `res://` paths point inside it.
 
+use crate::disk::PathExt as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -297,8 +298,8 @@ impl Project {
             // From before mounts were kept per computer: the ones the file names that are on
             // this computer (another computer's folders aren't).
             None => config.mounts.retain(|m| match &m.kind {
-                MountKind::Folder(p) => p.is_dir(),
-                MountKind::SourceGame { install, .. } => install.is_dir(),
+                MountKind::Folder(p) => p.fs_is_dir(),
+                MountKind::SourceGame { install, .. } => install.fs_is_dir(),
             }),
         }
         Ok(config)
@@ -321,7 +322,7 @@ impl Project {
     pub fn save(&self) -> Result<(), String> {
         let pretty = |c: &ProjectConfig| ron::ser::to_string_pretty(c, ron::ser::PrettyConfig::new().struct_names(false)).map_err(|e| e.to_string());
         let mf = self.dir.join(MOUNTS_FILE);
-        if !self.config.mounts.is_empty() || mf.is_file() {
+        if !self.config.mounts.is_empty() || mf.fs_is_file() {
             let m = ron::ser::to_string_pretty(&self.config.mounts, ron::ser::PrettyConfig::new().struct_names(false)).map_err(|e| e.to_string())?;
             write_if_changed(&mf, m.as_bytes()).map_err(|e| e.to_string())?;
         }
@@ -361,34 +362,34 @@ impl Project {
 /// ".<name>.part" file beside it first, then replace it in one step, so nothing (a sync, the
 /// game) ever reads a half-written file.
 pub fn write_if_changed(path: &Path, bytes: &[u8]) -> std::io::Result<bool> {
-    if std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64) && std::fs::read(path).is_ok_and(|b| b == bytes) {
+    if crate::disk::metadata(path).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64) && crate::disk::read(path).is_ok_and(|b| b == bytes) {
         return Ok(false);
     }
     if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
+        crate::disk::create_dir_all(d)?;
     }
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = path.with_file_name(format!(".{}.part", name));
-    if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, path).is_ok() {
+    if crate::disk::write(&tmp, bytes).is_ok() && crate::disk::rename(&tmp, path).is_ok() {
         return Ok(true);
     }
     // Couldn't replace it in one step (another program has it open): written in place.
-    let _ = std::fs::remove_file(&tmp);
-    std::fs::write(path, bytes).map(|_| true)
+    let _ = crate::disk::remove_file(&tmp);
+    crate::disk::write(path, bytes).map(|_| true)
 }
 
 /// Projects from before scenes were called blueprints: `.jscene` files become `.jblueprint`,
 /// and scripts, blueprints and the project file that name them are fixed to match.
 fn rename_old_files(dir: &Path) {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = crate::disk::read_dir(dir) else { return };
         for e in rd.flatten() {
             let p = e.path();
             let name = e.file_name().to_string_lossy().to_string();
             if name.starts_with('.') && name != ".gex" {
                 continue;
             }
-            if p.is_dir() {
+            if p.fs_is_dir() {
                 walk(&p, out);
             } else {
                 out.push(p);
@@ -403,14 +404,14 @@ fn rename_old_files(dir: &Path) {
     for f in &files {
         let ext = f.extension().and_then(|e| e.to_str()).unwrap_or("");
         if matches!(ext, "jscene" | "jlb" | "neo" | "jproj" | "ron" | "janim" | "txt" | "json") {
-            if let Ok(text) = std::fs::read_to_string(f) {
+            if let Ok(text) = crate::disk::read_to_string(f) {
                 if text.contains(".jscene") {
-                    let _ = std::fs::write(f, text.replace(".jscene", ".jblueprint"));
+                    let _ = crate::disk::write(f, text.replace(".jscene", ".jblueprint"));
                 }
             }
         }
         if ext == "jscene" {
-            let _ = std::fs::rename(f, f.with_extension("jblueprint"));
+            let _ = crate::disk::rename(f, f.with_extension("jblueprint"));
         }
     }
 }

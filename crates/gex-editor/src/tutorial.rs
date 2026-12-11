@@ -7,6 +7,7 @@
 //! 3: the harder parts: blueprints and instances, objects talking, timers, the origin, solids
 //!    and colliders, data that lasts; kept as a project too, if you like.
 
+use gex_core::disk::PathExt as _;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -269,7 +270,7 @@ pub fn make(which: usize) -> Result<Run, String> {
 }
 
 fn make_in(dir: PathBuf, which: usize) -> Result<Run, String> {
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = gex_core::disk::remove_dir_all(&dir);
     let name = format!("Tutorial {}: {}", which + 1, TITLES[which].0);
     let p = crate::templates::create_project(&dir, &name)?;
     let mut files: Vec<(&str, &[u8])> = vec![("assets/ball.png", BALL)];
@@ -285,8 +286,8 @@ fn make_in(dir: PathBuf, which: usize) -> Result<Run, String> {
     }
     for (path, bytes) in files {
         let full = dir.join(path);
-        let _ = std::fs::create_dir_all(full.parent().unwrap_or(&dir));
-        std::fs::write(&full, bytes).map_err(|e| format!("{}: {}", full.display(), e))?;
+        let _ = gex_core::disk::create_dir_all(full.parent().unwrap_or(&dir));
+        gex_core::disk::write(&full, bytes).map_err(|e| format!("{}: {}", full.display(), e))?;
     }
     let mut p = p;
     p.config.main_blueprint = "res://blueprints/main.jblueprint".into();
@@ -302,7 +303,7 @@ pub fn keep(run: &Run, into: &Path) -> Result<PathBuf, String> {
     };
     let mut dir = into.join(base);
     let mut n = 2;
-    while dir.exists() {
+    while dir.fs_exists() {
         dir = into.join(format!("{} {}", base, n));
         n += 1;
     }
@@ -314,14 +315,14 @@ pub fn keep(run: &Run, into: &Path) -> Result<PathBuf, String> {
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for e in std::fs::read_dir(from)? {
+    gex_core::disk::create_dir_all(to)?;
+    for e in gex_core::disk::read_dir(from)? {
         let e = e?;
         let t = to.join(e.file_name());
         if e.file_type()?.is_dir() {
             copy_dir(&e.path(), &t)?;
         } else {
-            std::fs::copy(e.path(), t)?;
+            gex_core::disk::copy(e.path(), t)?;
         }
     }
     Ok(())
@@ -501,12 +502,12 @@ mod tests {
         let dir = base.join("2");
         super::make_in(dir.clone(), 1).unwrap();
         let bp = dir.join("blueprints/main.jblueprint");
-        let text = std::fs::read_to_string(&bp).unwrap()
+        let text = gex_core::disk::read_to_string(&bp).unwrap()
             .replace(r#""texture": Res("res://assets/ball.png")}),"#, r#""texture": Res("res://assets/ball.png")}, scripts: ["res://blueprints/player_step.jlb", "res://blueprints/player_collide_start.jlb"], children: [(name: "Collider2D", kind: Some(Collider2D), props: {"width": Num(48.0), "height": Num(48.0)})]),"#)
             .replace(r#""color": Color((0.95, 0.78, 0.2, 1.0))}),"#, r#""color": Color((0.95, 0.78, 0.2, 1.0))}, children: [(name: "Collider2D", kind: Some(Collider2D), props: {"width": Num(24.0), "height": Num(24.0)})]),"#);
-        std::fs::write(&bp, text).unwrap();
-        std::fs::write(dir.join("blueprints/player_step.jlb"), "DEF on_step(dt) {\n\tx += AXIS(\"left\", \"right\") * 300 * dt\ny += AXIS(\"up\", \"down\") * 300 * dt\n}\n").unwrap();
-        std::fs::write(dir.join("blueprints/player_collide_start.jlb"), "DEF on_collide_start(other) {\n\tPRINT(\"got a coin\")\n\tDESTROY(other)\n}\n").unwrap();
+        gex_core::disk::write(&bp, text).unwrap();
+        gex_core::disk::write(dir.join("blueprints/player_step.jlb"), "DEF on_step(dt) {\n\tx += AXIS(\"left\", \"right\") * 300 * dt\ny += AXIS(\"up\", \"down\") * 300 * dt\n}\n").unwrap();
+        gex_core::disk::write(dir.join("blueprints/player_collide_start.jlb"), "DEF on_collide_start(other) {\n\tPRINT(\"got a coin\")\n\tDESTROY(other)\n}\n").unwrap();
         let g = run_right(&dir, 150);
         let t = g.tree();
         assert!(t.find_path(None, "Main/Coin").is_none(), "the coin was picked up");
@@ -515,18 +516,18 @@ mod tests {
         let dir = base.join("3");
         super::make_in(dir.clone(), 2).unwrap();
         let bp = dir.join("blueprints/main.jblueprint");
-        let text = std::fs::read_to_string(&bp).unwrap().replacen(r#"kind: Some(Object2D),"#, r#"kind: Some(Object2D), scripts: ["res://blueprints/main_coin_taken.jlb"],"#, 1);
-        std::fs::write(&bp, text).unwrap();
-        std::fs::write(dir.join("blueprints/main_coin_taken.jlb"), super::COIN_TAKEN_3).unwrap();
+        let text = gex_core::disk::read_to_string(&bp).unwrap().replacen(r#"kind: Some(Object2D),"#, r#"kind: Some(Object2D), scripts: ["res://blueprints/main_coin_taken.jlb"],"#, 1);
+        gex_core::disk::write(&bp, text).unwrap();
+        gex_core::disk::write(dir.join("blueprints/main_coin_taken.jlb"), super::COIN_TAKEN_3).unwrap();
         let touch = dir.join("blueprints/player_collide_start.jlb");
-        let t = std::fs::read_to_string(&touch).unwrap().replace("DESTROY(other)", "DESTROY(other)\n\tEMIT(\"coin_taken\")");
-        std::fs::write(&touch, t).unwrap();
+        let t = gex_core::disk::read_to_string(&touch).unwrap().replace("DESTROY(other)", "DESTROY(other)\n\tEMIT(\"coin_taken\")");
+        gex_core::disk::write(&touch, t).unwrap();
         let g = run_right(&dir, 200);
         let t = g.tree();
         let score = t.find_path(None, "Main/Score").unwrap();
         assert_eq!(t.objects[score].text("text"), "Score: 1");
         assert!(t.objects.values().filter(|n| n.name.to_lowercase().starts_with("coin")).count() >= 1, "coins spawn");
         drop(t);
-        let _ = std::fs::remove_dir_all(&base);
+        let _ = gex_core::disk::remove_dir_all(&base);
     }
 }

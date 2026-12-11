@@ -32,7 +32,7 @@ pub fn deb(folder: &Path, exe: &str, name: &str, version: &str, icon: &[u8], out
     for rel in &files {
         let path = format!("{}{}", root, rel);
         add_dirs(&path, &mut data)?;
-        let mut f = std::fs::File::open(folder.join(rel)).map_err(|e| format!("{}: {}", rel, e))?;
+        let mut f = gex_core::disk::File::open(folder.join(rel)).map_err(|e| format!("{}: {}", rel, e))?;
         let len = f.metadata().map_err(|e| e.to_string())?.len();
         size += len;
         let mut h = tar::Header::new_gnu();
@@ -85,7 +85,7 @@ pub fn deb(folder: &Path, exe: &str, name: &str, version: &str, icon: &[u8], out
     let ctl = ctl.into_inner().map_err(|e| e.to_string())?.finish().map_err(|e| e.to_string())?;
 
     // The .deb: an "ar" archive of the three.
-    let mut o = std::io::BufWriter::new(std::fs::File::create(out).map_err(|e| format!("{}: {}", out.display(), e))?);
+    let mut o = std::io::BufWriter::new(gex_core::disk::File::create(out).map_err(|e| format!("{}: {}", out.display(), e))?);
     o.write_all(b"!<arch>\n").map_err(|e| e.to_string())?;
     for (n, b) in [("debian-binary", &b"2.0\n"[..]), ("control.tar.gz", &ctl[..]), ("data.tar.gz", &data[..])] {
         let head = format!("{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n", n, 0, 0, 0, "100644", b.len());
@@ -111,13 +111,13 @@ mod tests {
     #[test]
     fn makes_a_deb() {
         let dir = std::env::temp_dir().join(format!("gex-deb-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("Dash/game")).unwrap();
-        std::fs::write(dir.join("Dash/Dash"), "program").unwrap();
-        std::fs::write(dir.join("Dash/game/project.jproj"), "p").unwrap();
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        gex_core::disk::create_dir_all(dir.join("Dash/game")).unwrap();
+        gex_core::disk::write(dir.join("Dash/Dash"), "program").unwrap();
+        gex_core::disk::write(dir.join("Dash/game/project.jproj"), "p").unwrap();
         let out = dir.join("dash.deb");
         super::deb(&dir.join("Dash"), "Dash", "Dash!", "1.0+5", b"png", &out).unwrap();
-        let b = std::fs::read(&out).unwrap();
+        let b = gex_core::disk::read(&out).unwrap();
         assert!(b.starts_with(b"!<arch>\ndebian-binary"));
         // When dpkg-deb is here, it reads it back.
         if let Ok(o) = std::process::Command::new("dpkg-deb").arg("--contents").arg(&out).output() {
@@ -127,6 +127,6 @@ mod tests {
             let info = std::process::Command::new("dpkg-deb").arg("--info").arg(&out).output().unwrap();
             assert!(String::from_utf8_lossy(&info.stdout).contains("Package: dash"));
         }
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

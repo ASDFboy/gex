@@ -109,16 +109,16 @@ thread_local! {
 
 /// The scheme in use ("" for the GEX theme's own colours).
 pub fn chosen() -> String {
-    CHOSEN.with(|c| c.borrow_mut().get_or_insert_with(|| std::fs::read_to_string(file()).map(|s| s.trim().to_string()).unwrap_or_default()).clone())
+    CHOSEN.with(|c| c.borrow_mut().get_or_insert_with(|| gex_core::disk::read_to_string(file()).map(|s| s.trim().to_string()).unwrap_or_default()).clone())
 }
 
 pub fn choose(name: &str) {
     CHOSEN.with(|c| *c.borrow_mut() = Some(name.to_string()));
     let f = file();
     if let Some(d) = f.parent() {
-        let _ = std::fs::create_dir_all(d);
+        let _ = gex_core::disk::create_dir_all(d);
     }
-    let _ = std::fs::write(f, name);
+    let _ = gex_core::disk::write(f, name);
 }
 
 /// How code looks now: the GEX theme's code look, in the chosen scheme's colours.

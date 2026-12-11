@@ -75,9 +75,9 @@ pub fn export(dest: &Path, libs: &[(String, std::path::PathBuf)], game: &crate::
 /// The Android player's libraries, from its folder (lib/<ABI>/*.so): (ABI, file) for each.
 pub fn player_libs(player: &Path) -> Result<Vec<(String, std::path::PathBuf)>, String> {
     let mut libs = Vec::new();
-    for e in std::fs::read_dir(player.join("lib")).map_err(|e| format!("the Android player: {}", e))?.flatten() {
+    for e in gex_core::disk::read_dir(player.join("lib")).map_err(|e| format!("the Android player: {}", e))?.flatten() {
         let abi = e.file_name().to_string_lossy().into_owned();
-        let mut sos: Vec<std::path::PathBuf> = std::fs::read_dir(e.path()).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|x| x == "so")).collect();
+        let mut sos: Vec<std::path::PathBuf> = gex_core::disk::read_dir(e.path()).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|x| x == "so")).collect();
         sos.sort();
         libs.extend(sos.into_iter().map(|so| (abi.clone(), so)));
     }
@@ -93,14 +93,14 @@ fn text<E: std::fmt::Display>(x: E) -> String {
 
 /// This computer's key for signing Android apps: read from `file`, or made and kept there.
 pub fn signing_key(file: &Path) -> Result<String, String> {
-    if let Ok(k) = std::fs::read_to_string(file) {
+    if let Ok(k) = gex_core::disk::read_to_string(file) {
         return Ok(k);
     }
     let pem = new_key("GEX game")?;
     if let Some(d) = file.parent() {
-        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        gex_core::disk::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    std::fs::write(file, &pem).map_err(|e| format!("keeping the signing key: {}", e))?;
+    gex_core::disk::write(file, &pem).map_err(|e| format!("keeping the signing key: {}", e))?;
     Ok(pem)
 }
 
@@ -165,10 +165,10 @@ mod tests {
         let pem = super::new_key("test").unwrap();
         assert!(apk::sign::SigningIdentity::from_pem(&pem).is_ok(), "the key and certificate go together");
         let dir = std::env::temp_dir().join(format!("gex-apk-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        gex_core::disk::create_dir_all(&dir).unwrap();
         // A no-op library with the activity's entry point (see tests/README.md).
         let so = dir.join("libgex_android.so");
-        std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/libstub-aarch64.so"), &so).unwrap();
+        gex_core::disk::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/libstub-aarch64.so"), &so).unwrap();
         let game = crate::Game { name: "Test Game".into(), pack: gex_player::pack::FILE.as_bytes().to_vec(), icon: Some(image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]))), landscape: true, play_games: None };
         let apk = dir.join("t.apk");
         super::export(&apk, &[("arm64-v8a".into(), so)], &game, &pem).unwrap();
@@ -178,7 +178,7 @@ mod tests {
         let m = a.manifest().unwrap().to_string();
         assert!(m.contains("gex.game.testgame"), "{}", m);
         assert!(a.read("assets/game.gexpack").is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }
 

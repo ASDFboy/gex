@@ -32,7 +32,7 @@ fn name() -> String {
     WHO.get().map(|w| w.0.clone()).unwrap_or_else(|| "GEX".into())
 }
 
-struct FileLog(Mutex<Option<std::fs::File>>);
+struct FileLog(Mutex<Option<gex_core::disk::File>>);
 
 impl log::Log for FileLog {
     fn enabled(&self, m: &log::Metadata) -> bool {
@@ -86,21 +86,21 @@ pub fn crash_dir(log: &std::path::Path) -> PathBuf {
 /// A log that says it crashed is kept in the crash reports folder (named by when it was last
 /// written, as seconds since 1970), the newest KEEP_CRASHES of them.
 fn keep_crash_report(log: &std::path::Path) {
-    let Ok(text) = std::fs::read_to_string(log) else { return };
+    let Ok(text) = gex_core::disk::read_to_string(log) else { return };
     if !text.contains(&format!("gex: {}", CRASH_MARK)) {
         return;
     }
-    let when = std::fs::metadata(log).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    let when = gex_core::disk::metadata(log).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
     let dir = crash_dir(log);
-    if std::fs::create_dir_all(&dir).is_err() {
+    if gex_core::disk::create_dir_all(&dir).is_err() {
         return;
     }
     let stem = log.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "gex".into());
-    let _ = std::fs::write(dir.join(format!("{} {}.log", when, stem)), text);
-    let mut all: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    let _ = gex_core::disk::write(dir.join(format!("{} {}.log", when, stem)), text);
+    let mut all: Vec<PathBuf> = gex_core::disk::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
     all.sort();
     while all.len() > KEEP_CRASHES {
-        let _ = std::fs::remove_file(all.remove(0));
+        let _ = gex_core::disk::remove_file(all.remove(0));
     }
 }
 
@@ -109,7 +109,7 @@ fn keep_crash_report(log: &std::path::Path) {
 pub fn init(who: &str, log: PathBuf) {
     let _ = WHO.set((who.to_string(), log.clone()));
     if let Some(dir) = log.parent() {
-        let _ = std::fs::create_dir_all(dir);
+        let _ = gex_core::disk::create_dir_all(dir);
     }
     // A retry appends to the log of the first attempt.
     let retry = std::env::var_os("GEX_BACKEND_TRY").is_some();
@@ -117,7 +117,7 @@ pub fn init(who: &str, log: PathBuf) {
     if !retry {
         keep_crash_report(&log);
     }
-    let file = std::fs::OpenOptions::new().create(true).write(true).append(retry).truncate(!retry).open(&log).ok();
+    let file = gex_core::disk::OpenOptions::new().create(true).write(true).append(retry).truncate(!retry).open(&log).ok();
     if log::set_boxed_logger(Box::new(FileLog(Mutex::new(file)))).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
     }

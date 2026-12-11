@@ -23,7 +23,7 @@ pub fn pack_except(dir: &Path, project_file: &str, skip: &[std::path::PathBuf]) 
     let mut files = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).map_err(|e| format!("{}: {}", d.display(), e))?.flatten() {
+        for e in gex_core::disk::read_dir(&d).map_err(|e| format!("{}: {}", d.display(), e))?.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.starts_with('.') || skip.iter().any(|s| e.path().canonicalize().is_ok_and(|c| &c == s)) {
                 continue;
@@ -38,7 +38,7 @@ pub fn pack_except(dir: &Path, project_file: &str, skip: &[std::path::PathBuf]) 
     files.sort();
     for f in files {
         let rel = f.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
-        let bytes = if rel == gex_core::project::PROJECT_FILE { project_file.as_bytes().to_vec() } else { std::fs::read(&f).map_err(|e| format!("{}: {}", f.display(), e))? };
+        let bytes = if rel == gex_core::project::PROJECT_FILE { project_file.as_bytes().to_vec() } else { gex_core::disk::read(&f).map_err(|e| format!("{}: {}", f.display(), e))? };
         let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
         let packed = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "ogg" | "mp3" | "opus" | "mp4" | "m4a" | "webm" | "bc7" | "zip");
         zip.start_file(rel.as_str(), if packed { stored } else { deflate }).map_err(|e| e.to_string())?;
@@ -69,9 +69,9 @@ pub fn unpack_to(pack: &[u8], dir: &Path) -> Result<(), String> {
     for (name, bytes) in files(pack)? {
         let p = dir.join(&name);
         if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            gex_core::disk::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&p, bytes).map_err(|e| format!("{}: {}", p.display(), e))?;
+        gex_core::disk::write(&p, bytes).map_err(|e| format!("{}: {}", p.display(), e))?;
     }
     Ok(())
 }
@@ -81,13 +81,13 @@ mod tests {
     #[test]
     fn packs_and_unpacks_a_project() {
         let dir = std::env::temp_dir().join(format!("gex-pack-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("art/.hidden")).unwrap();
-        std::fs::create_dir_all(dir.join(".git")).unwrap();
-        std::fs::write(dir.join("project.jproj"), "(name: \"Local\")").unwrap();
-        std::fs::write(dir.join("art/a.png"), [1, 2, 3]).unwrap();
-        std::fs::write(dir.join("main.jlb"), "PRINT(1)").unwrap();
-        std::fs::write(dir.join(".git/x"), "no").unwrap();
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        gex_core::disk::create_dir_all(dir.join("art/.hidden")).unwrap();
+        gex_core::disk::create_dir_all(dir.join(".git")).unwrap();
+        gex_core::disk::write(dir.join("project.jproj"), "(name: \"Local\")").unwrap();
+        gex_core::disk::write(dir.join("art/a.png"), [1, 2, 3]).unwrap();
+        gex_core::disk::write(dir.join("main.jlb"), "PRINT(1)").unwrap();
+        gex_core::disk::write(dir.join(".git/x"), "no").unwrap();
         let p = super::pack(&dir, "(name: \"Exported\")").unwrap();
         let mut f = super::files(&p).unwrap();
         f.sort();
@@ -96,7 +96,7 @@ mod tests {
         assert_eq!(f[2].1, b"(name: \"Exported\")");
         let out = dir.join("out");
         super::unpack_to(&p, &out).unwrap();
-        assert_eq!(std::fs::read(out.join("art/a.png")).unwrap(), [1, 2, 3]);
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(gex_core::disk::read(out.join("art/a.png")).unwrap(), [1, 2, 3]);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

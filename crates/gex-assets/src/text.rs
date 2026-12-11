@@ -6,6 +6,7 @@
 //! `[size=24]..[/size]`, `[i]..[/i]`, `[u]..[/u]`, `[s]..[/s]`, `[bg=#000000]..[/bg]`.
 //! Anything else in square brackets is shown as written.
 
+use gex_core::disk::PathExt as _;
 use std::collections::HashMap;
 
 use ab_glyph::{Font, FontArc, Glyph, PxScale, ScaleFont};
@@ -545,7 +546,7 @@ pub fn font_bytes(vfs: &crate::Vfs, path: &str) -> Result<Vec<u8>, String> {
             return Ok(b);
         }
     }
-    system_font(path).and_then(|p| std::fs::read(&p).ok()).ok_or_else(|| format!("no font called {} is installed on this computer", path))
+    system_font(path).and_then(|p| gex_core::disk::read(&p).ok()).ok_or_else(|| format!("no font called {} is installed on this computer", path))
 }
 
 /// Font names a game asks for, found in its text files (every quoted string that names a font
@@ -581,10 +582,10 @@ fn installed_families() -> std::collections::HashSet<String> {
     let mut out = std::collections::HashSet::new();
     let mut stack = font_dirs();
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = gex_core::disk::read_dir(&d) else { continue };
         for e in rd.flatten() {
             let p = e.path();
-            if p.is_dir() {
+            if p.fs_is_dir() {
                 stack.push(p);
             } else if matches!(p.extension().and_then(|x| x.to_str()).map(|x| x.to_lowercase()).as_deref(), Some("ttf" | "otf")) {
                 if let Some((fam, _)) = font_names(&p) {
@@ -632,7 +633,7 @@ fn font_dirs() -> Vec<std::path::PathBuf> {
 /// table list and names are read, not the whole file).
 fn font_names(path: &std::path::Path) -> Option<(String, bool)> {
     use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(path).ok()?;
+    let mut f = gex_core::disk::File::open(path).ok()?;
     let mut head = [0u8; 12];
     f.read_exact(&mut head).ok()?;
     let n = u16::from_be_bytes([head[4], head[5]]) as usize;
@@ -666,10 +667,10 @@ pub fn system_font(family: &str) -> Option<std::path::PathBuf> {
     let mut files = Vec::new();
     let mut stack = font_dirs();
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = gex_core::disk::read_dir(&d) else { continue };
         for e in rd.flatten() {
             let p = e.path();
-            if p.is_dir() {
+            if p.fs_is_dir() {
                 stack.push(p);
             } else if matches!(p.extension().and_then(|x| x.to_str()).map(|x| x.to_lowercase()).as_deref(), Some("ttf" | "otf")) {
                 files.push(p);
@@ -728,14 +729,14 @@ mod system_font_tests {
     #[test]
     fn bundled_fonts_come_first() {
         let dir = std::env::temp_dir().join(format!("gex-bundled-font-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join(super::BUNDLED_FONTS)).unwrap();
-        std::fs::write(dir.join(super::BUNDLED_FONTS).join("myoddfont.ttf"), b"font bytes").unwrap();
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        gex_core::disk::create_dir_all(dir.join(super::BUNDLED_FONTS)).unwrap();
+        gex_core::disk::write(dir.join(super::BUNDLED_FONTS).join("myoddfont.ttf"), b"font bytes").unwrap();
         let vfs = crate::Vfs::new(&dir, &Default::default());
         assert_eq!(super::font_bytes(&vfs, "My Odd Font").unwrap(), b"font bytes");
         assert!(super::font_bytes(&vfs, "No Such Font Anywhere 123").is_err());
         let found = super::fonts_named_in(&["x = \"No Such Font Anywhere 123\"".to_string()]);
         assert!(found.is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

@@ -9,9 +9,10 @@
 //! the ones downloaded before; otherwise they're downloaded once, for this version of GEX, from
 //! its GitHub release (checked against the release's SHA256SUMS) and kept.
 
+use gex_core::disk::PathExt as _;
 use std::path::{Path, PathBuf};
 
-pub use gex_player::desktop::program_name;
+pub use gex_player::program_name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -69,6 +70,7 @@ impl Platform {
         matches!(self, Platform::Windows | Platform::Linux | Platform::MacOs)
     }
     /// A name for it in commands (`gex --export`): windows, macos, linux, web, android, ios.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn word(self) -> &'static str {
         match self {
             Platform::Windows => "windows",
@@ -79,6 +81,7 @@ impl Platform {
             Platform::Ios => "ios",
         }
     }
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn from_word(w: &str) -> Option<Platform> {
         Platform::ALL.into_iter().find(|p| p.word() == w.to_lowercase())
     }
@@ -98,6 +101,7 @@ pub enum Kind {
 }
 
 impl Kind {
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn word(self) -> &'static str {
         match self {
             Kind::Installer => "installer",
@@ -105,6 +109,7 @@ impl Kind {
             Kind::Store => "store",
         }
     }
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn from_word(w: &str) -> Option<Kind> {
         [Kind::Installer, Kind::Portable, Kind::Store].into_iter().find(|k| k.word() == w.to_lowercase())
     }
@@ -164,23 +169,23 @@ pub fn local_player(p: Platform) -> Option<PathBuf> {
     let here = exe.parent()?;
     if p == Platform::current() {
         let game = here.join(if cfg!(windows) { "gex-game.exe" } else { "gex-game" });
-        if game.is_file() {
+        if game.fs_is_file() {
             return Some(game);
         }
     }
     if p.is_desktop() {
         for name in p.game_asset().into_iter().chain([p.asset()]) {
             let f = here.join("players").join(name);
-            if f.is_file() {
+            if f.fs_is_file() {
                 return Some(f);
             }
         }
-        if let Some(f) = p.game_asset().map(|a| players_dir().join(a)).filter(|f| f.is_file()) {
+        if let Some(f) = p.game_asset().map(|a| players_dir().join(a)).filter(|f| f.fs_is_file()) {
             return Some(f);
         }
     }
     let f = players_dir().join(p.asset().trim_end_matches(".zip"));
-    let ready = if p.is_desktop() { f.is_file() } else { f.join(READY).is_file() };
+    let ready = if p.is_desktop() { f.fs_is_file() } else { f.join(READY).fs_is_file() };
     ready.then_some(f)
 }
 
@@ -204,13 +209,13 @@ pub fn download_player(p: Platform) -> Result<PathBuf, String> {
 
 fn fetch_player(p: Platform) -> Result<PathBuf, String> {
     let dir = players_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
+    gex_core::disk::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
     let base = format!("https://github.com/{}/releases/download/v{}/", crate::update::REPO, crate::update::VERSION);
     let fail = |e: String| format!("couldn't get the {} player for GEX {}: {}", p.label(), crate::update::VERSION, e);
     let sums_file = dir.join("SHA256SUMS.part");
     crate::update::download(&format!("{}SHA256SUMS", base), &sums_file, 64 << 10).map_err(fail)?;
-    let sums = std::fs::read_to_string(&sums_file).unwrap_or_default();
-    let _ = std::fs::remove_file(&sums_file);
+    let sums = gex_core::disk::read_to_string(&sums_file).unwrap_or_default();
+    let _ = gex_core::disk::remove_file(&sums_file);
     // A desktop game's program alone (gex-game) when the release has it, else the whole of GEX.
     let asset = p.game_asset().filter(|a| crate::update::listed_sum(&sums, a).is_some()).unwrap_or(p.asset());
     let want = crate::update::listed_sum(&sums, asset).ok_or_else(|| fail(format!("this release has no {} player", p.label())))?;
@@ -218,24 +223,24 @@ fn fetch_player(p: Platform) -> Result<PathBuf, String> {
     crate::update::download(&format!("{}{}", base, asset), &part, 1 << 30).map_err(fail)?;
     let got = crate::update::sha256_file(&part)?;
     if got != want {
-        let _ = std::fs::remove_file(&part);
+        let _ = gex_core::disk::remove_file(&part);
         return Err(fail("the download doesn't match the release's checksum".into()));
     }
     let out = dir.join(asset.trim_end_matches(".zip"));
     if p.is_desktop() {
-        std::fs::rename(&part, &out).map_err(|e| e.to_string())?;
+        gex_core::disk::rename(&part, &out).map_err(|e| e.to_string())?;
     } else {
-        let bytes = std::fs::read(&part).map_err(|e| e.to_string())?;
-        let _ = std::fs::remove_file(&part);
-        let _ = std::fs::remove_dir_all(&out);
+        let bytes = gex_core::disk::read(&part).map_err(|e| e.to_string())?;
+        let _ = gex_core::disk::remove_file(&part);
+        let _ = gex_core::disk::remove_dir_all(&out);
         gex_player::pack::unpack_to(&bytes, &out).map_err(fail)?;
-        std::fs::write(out.join(READY), "").map_err(|e| e.to_string())?;
+        gex_core::disk::write(out.join(READY), "").map_err(|e| e.to_string())?;
     }
     // Older versions' players aren't needed any more.
     if let Some(all) = dir.parent() {
-        for e in std::fs::read_dir(all).into_iter().flatten().flatten() {
+        for e in gex_core::disk::read_dir(all).into_iter().flatten().flatten() {
             if e.file_name().to_string_lossy() != crate::update::VERSION {
-                let _ = std::fs::remove_dir_all(e.path());
+                let _ = gex_core::disk::remove_dir_all(e.path());
             }
         }
     }
@@ -324,7 +329,7 @@ mod tests {
                 Platform::Android => dir.join("lib/arm64-v8a/libgex_android.so"),
                 _ => dir.join("GEX.app/gex-ios"),
             };
-            assert!(inside.is_file(), "{}", inside.display());
+            assert!(inside.fs_is_file(), "{}", inside.display());
         }
     }
 
@@ -333,7 +338,7 @@ mod tests {
     #[ignore]
     fn icon_goes_into_a_windows_program() {
         let path = std::env::var("GEX_TEST_WINEXE").expect("GEX_TEST_WINEXE");
-        let exe = std::fs::read(path).unwrap();
+        let exe = gex_core::disk::read(path).unwrap();
         let mut px = Vec::new();
         for y in 0..40u32 {
             for x in 0..64u32 {

@@ -170,17 +170,17 @@ fn sprites_read_in_one_pass() {
 fn write_if_changed_leaves_the_same_contents_alone() {
     use crate::project::write_if_changed;
     let dir = std::env::temp_dir().join(format!("gex-wic-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = crate::disk::remove_dir_all(&dir);
     let f = dir.join("sub/a.txt");
     assert!(write_if_changed(&f, b"one").unwrap(), "new file (and its folder) made");
-    let m = std::fs::metadata(&f).unwrap().modified().unwrap();
+    let m = crate::disk::metadata(&f).unwrap().modified().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(20));
     assert!(!write_if_changed(&f, b"one").unwrap());
-    assert_eq!(std::fs::metadata(&f).unwrap().modified().unwrap(), m, "not touched");
+    assert_eq!(crate::disk::metadata(&f).unwrap().modified().unwrap(), m, "not touched");
     assert!(write_if_changed(&f, b"two").unwrap());
-    assert_eq!(std::fs::read(&f).unwrap(), b"two");
-    assert_eq!(std::fs::read_dir(dir.join("sub")).unwrap().count(), 1, "no .part file left behind");
-    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(crate::disk::read(&f).unwrap(), b"two");
+    assert_eq!(crate::disk::read_dir(dir.join("sub")).unwrap().count(), 1, "no .part file left behind");
+    let _ = crate::disk::remove_dir_all(&dir);
 }
 
 #[test]
@@ -198,8 +198,8 @@ fn label_boxes_skip_tags_and_wrap() {
 fn mounts_stay_on_each_computer() {
     use crate::project::*;
     let dir = std::env::temp_dir().join(format!("gex-mounts-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("art")).unwrap();
+    let _ = crate::disk::remove_dir_all(&dir);
+    crate::disk::create_dir_all(dir.join("art")).unwrap();
     let mut p = Project { dir: dir.clone(), config: ProjectConfig::default() };
     p.save().unwrap();
     // From an older GEX: mounts in the project file, one of them another computer's folder.
@@ -208,14 +208,14 @@ fn mounts_stay_on_each_computer() {
         MountConfig { scheme: "art".into(), kind: MountKind::Folder(dir.join("art")) },
         MountConfig { scheme: "far".into(), kind: MountKind::Folder(dir.join("elsewhere")) },
     ];
-    std::fs::write(dir.join(PROJECT_FILE), ron::to_string(&old).unwrap()).unwrap();
+    crate::disk::write(dir.join(PROJECT_FILE), ron::to_string(&old).unwrap()).unwrap();
     p = Project::open(&dir).unwrap();
     assert_eq!(p.config.mounts.iter().map(|m| m.scheme.as_str()).collect::<Vec<_>>(), vec!["art"], "only what's on this computer");
     p.save().unwrap();
-    let shared: ProjectConfig = ron::from_str(&std::fs::read_to_string(dir.join(PROJECT_FILE)).unwrap()).unwrap();
+    let shared: ProjectConfig = ron::from_str(&crate::disk::read_to_string(dir.join(PROJECT_FILE)).unwrap()).unwrap();
     assert!(shared.mounts.is_empty(), "the shared file no longer names them");
     assert_eq!(Project::open(&dir).unwrap().config.mounts.len(), 1, "kept for this computer");
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = crate::disk::remove_dir_all(&dir);
 }
 
 #[test]
@@ -346,13 +346,13 @@ fn every_blueprint_format_still_loads() {
         let d = base.join(dir);
         let read = |p: &str| -> Result<String, String> {
             let name = p.trim_start_matches("res://").rsplit('/').next().unwrap_or(p).to_string();
-            std::fs::read_to_string(d.join(&name)).map_err(|e| format!("{}: {}", p, e))
+            crate::disk::read_to_string(d.join(&name)).map_err(|e| format!("{}: {}", p, e))
         };
-        let mut names: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.path()).collect();
+        let mut names: Vec<_> = crate::disk::read_dir(&d).unwrap().flatten().map(|e| e.path()).collect();
         names.sort();
         assert!(names.len() >= 7, "{}", dir);
         for path in names {
-            let text = std::fs::read_to_string(&path).unwrap();
+            let text = crate::disk::read_to_string(&path).unwrap();
             let tree = blueprint::load(&text, &read).unwrap_or_else(|e| panic!("{}/{}: {}", dir, path.display(), e));
             assert!(tree.root.is_some(), "{}", path.display());
             // Saved again and read back, it's the same (nothing lost on the way).

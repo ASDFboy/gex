@@ -1,5 +1,6 @@
 //! The Properties panel: an object's transform, built-in and custom properties.
 
+use gex_core::disk::PathExt as _;
 use super::*;
 
 // ---------------------------------------------------------------- inspector
@@ -430,12 +431,12 @@ pub fn set_project_dir(dir: &std::path::Path) {
 /// The project's files that `keep` takes, as res:// paths (hidden folders left out).
 fn project_assets(keep: fn(&str) -> bool) -> Vec<String> {
     fn walk(root: &std::path::Path, dir: &std::path::Path, keep: fn(&str) -> bool, out: &mut Vec<String>) {
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        for e in gex_core::disk::read_dir(dir).into_iter().flatten().flatten() {
             let path = e.path();
             if e.file_name().to_string_lossy().starts_with('.') {
                 continue;
             }
-            if path.is_dir() {
+            if path.fs_is_dir() {
                 walk(root, &path, keep, out);
             } else if let Ok(rel) = path.strip_prefix(root) {
                 let res = format!("res://{}", rel.to_string_lossy().replace('\\', "/"));
@@ -813,15 +814,15 @@ mod picker_tests {
     #[test]
     fn the_asset_picker_lists_matching_project_files() {
         let dir = std::env::temp_dir().join(format!("gex-picker-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("art")).unwrap();
-        std::fs::create_dir_all(dir.join(".trash")).unwrap();
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        gex_core::disk::create_dir_all(dir.join("art")).unwrap();
+        gex_core::disk::create_dir_all(dir.join(".trash")).unwrap();
         for f in ["art/hero.png", "art/hero.png.sprite", "main.jblueprint", ".trash/old.png"] {
-            std::fs::write(dir.join(f), b"x").unwrap();
+            gex_core::disk::write(dir.join(f), b"x").unwrap();
         }
         super::set_project_dir(&dir);
         assert_eq!(super::project_assets(gex_assets::formats::is_image), vec!["res://art/hero.png".to_string()]);
         assert_eq!(super::project_assets(super::any_asset), vec!["res://art/hero.png".to_string(), "res://main.jblueprint".to_string()]);
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

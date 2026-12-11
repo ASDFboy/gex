@@ -48,11 +48,11 @@ fn object_type(st: &EditorState, res: &str) -> Option<ObjectKind> {
         static SEEN: std::cell::RefCell<std::collections::HashMap<String, (Option<std::time::SystemTime>, Option<ObjectKind>)>> = Default::default();
     }
     let path = st.project.res_to_path(res)?;
-    let stamp = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let stamp = gex_core::disk::metadata(&path).and_then(|m| m.modified()).ok();
     if let Some(v) = SEEN.with(|s| s.borrow().get(res).filter(|e| e.0 == stamp).map(|e| e.1)) {
         return v;
     }
-    let v = std::fs::read_to_string(&path).ok().and_then(|t| gex_core::blueprint::load(&t, &st.reader()).ok()).and_then(|t| t.root.map(|r| &t.objects[r]).filter(|n| n.prop(OBJECT_TYPE_PROP).is_some_and(|v| v.as_bool())).map(|n| n.kind));
+    let v = gex_core::disk::read_to_string(&path).ok().and_then(|t| gex_core::blueprint::load(&t, &st.reader()).ok()).and_then(|t| t.root.map(|r| &t.objects[r]).filter(|n| n.prop(OBJECT_TYPE_PROP).is_some_and(|v| v.as_bool())).map(|n| n.kind));
     SEEN.with(|s| s.borrow_mut().insert(res.to_string(), (stamp, v)));
     v
 }

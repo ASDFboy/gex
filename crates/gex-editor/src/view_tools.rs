@@ -140,17 +140,17 @@ fn prefs_file() -> std::path::PathBuf {
 static PREFS: Mutex<Option<Prefs>> = Mutex::new(None);
 
 pub fn prefs() -> Prefs {
-    *PREFS.lock().unwrap().get_or_insert_with(|| std::fs::read_to_string(prefs_file()).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default())
+    *PREFS.lock().unwrap().get_or_insert_with(|| gex_core::disk::read_to_string(prefs_file()).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default())
 }
 
 pub fn set_prefs(p: Prefs) {
     *PREFS.lock().unwrap() = Some(p);
     let f = prefs_file();
     if let Some(d) = f.parent() {
-        let _ = std::fs::create_dir_all(d);
+        let _ = gex_core::disk::create_dir_all(d);
     }
     if let Ok(t) = ron::ser::to_string_pretty(&p, Default::default()) {
-        let _ = std::fs::write(f, t);
+        let _ = gex_core::disk::write(f, t);
     }
 }
 
@@ -216,7 +216,7 @@ mod tests {
     #[test]
     fn each_blueprint_keeps_its_view_tools() {
         let dir = std::env::temp_dir().join(format!("gex-view-tools-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         crate::templates::create_demo(&dir).unwrap();
         let mut st = EditorState::new(gex_core::project::Project::open(&dir).unwrap());
         // (Not written to this computer's settings.)
@@ -250,6 +250,6 @@ mod tests {
         kept.follow(&mut st, &mut showing);
         assert_eq!(st.snap_angle, 15.0);
         *PREFS.lock().unwrap() = None;
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

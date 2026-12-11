@@ -10,11 +10,13 @@
 //!
 //! When both computers changed the same part of a file without syncing in between, the newer
 //! change is kept and the other is put beside the project in "<project> (sync conflicts)".
+#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_variables))]
 
+use gex_core::disk::PathExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::time::{Duration, Instant};
+use std::time::Duration; use gex_core::time::Instant;
 
 use eframe::egui::{self, RichText};
 use serde::{Deserialize, Serialize};
@@ -55,12 +57,12 @@ fn link_path(dir: &Path) -> PathBuf {
 }
 
 pub fn link_of(dir: &Path) -> Option<Link> {
-    ron::from_str(&std::fs::read_to_string(link_path(dir)).ok()?).ok()
+    ron::from_str(&gex_core::disk::read_to_string(link_path(dir)).ok()?).ok()
 }
 
 fn save_link(dir: &Path, l: &Link) -> Result<(), String> {
-    let _ = std::fs::create_dir_all(dir.join(".gex"));
-    std::fs::write(link_path(dir), ron::ser::to_string_pretty(l, Default::default()).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    let _ = gex_core::disk::create_dir_all(dir.join(".gex"));
+    gex_core::disk::write(link_path(dir), ron::ser::to_string_pretty(l, Default::default()).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 // ---------- git and GitHub ----------
@@ -162,7 +164,7 @@ fn git_ok(dir: &Path, args: &[&str]) -> bool {
 /// The GitHub sign-in Git keeps (Git Credential Manager signs in, in the browser, the first time).
 /// `ask`: may open the sign-in (for what the person asked for); otherwise only what Git has.
 fn token(ask: bool) -> Result<String, String> {
-    let mut c = if ask { git_signin_cmd(&std::env::temp_dir())? } else { git_cmd(&std::env::temp_dir())? };
+    let mut c = if ask { git_signin_cmd(&gex_core::disk::temp_dir())? } else { git_cmd(&gex_core::disk::temp_dir())? };
     let mut child = c.args(["credential", "fill"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("couldn't run git: {}", e))?;
     {
         use std::io::Write;
@@ -188,7 +190,7 @@ static SIGNED_IN: std::sync::Mutex<String> = std::sync::Mutex::new(String::new()
 /// Tells Git a sign-in worked (`approve`: keep it) or didn't (`reject`: forget it, ask next time).
 fn tell(what: &str, token: &str) {
     let user = SIGNED_IN.lock().map(|u| u.clone()).unwrap_or_default();
-    if let Ok(mut c) = git_cmd(&std::env::temp_dir()) {
+    if let Ok(mut c) = git_cmd(&gex_core::disk::temp_dir()) {
         if let Ok(mut child) = c.args(["credential", what]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
             if let Some(mut i) = child.stdin.take() {
                 use std::io::Write;
@@ -225,19 +227,19 @@ fn answer(mut c: Command, token: &str) -> Result<(u16, serde_json::Value), Strin
 
 /// GitHub calls with a body: the body goes in a file (curl's config already uses stdin).
 fn api_body(token: &str, method: &str, path: &str, body: &serde_json::Value) -> Result<(u16, serde_json::Value), String> {
-    let f = std::env::temp_dir().join(format!("gex-github-{}-{}.json", std::process::id(), rand_tag()));
-    std::fs::write(&f, body.to_string()).map_err(|e| e.to_string())?;
+    let f = gex_core::disk::temp_dir().join(format!("gex-github-{}-{}.json", std::process::id(), rand_tag()));
+    gex_core::disk::write(&f, body.to_string()).map_err(|e| e.to_string())?;
     let mut c = crate::update::curl_cmd();
     c.args(["-sS", "-X", method, "-K", "-", "-w", "\n%{http_code}", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28", "-H", "Content-Type: application/json", "--data-binary"])
         .arg(format!("@{}", f.display()))
         .arg(format!("https://api.github.com{}", path));
     let r = answer(c, token);
-    let _ = std::fs::remove_file(&f);
+    let _ = gex_core::disk::remove_file(&f);
     r
 }
 
 fn rand_tag() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)
+    gex_core::time::system_now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)
 }
 
 fn api_error(what: &str, code: u16, body: &serde_json::Value) -> String {
@@ -292,7 +294,7 @@ fn git_as(dir: &Path, l: &Link, args: &[&str]) -> Result<String, String> {
 /// What a project keeps out of the repository: GEX's per-computer state, builds, exports, secret keys.
 fn ignore_file(dir: &Path) {
     let p = dir.join(".gitignore");
-    let have = std::fs::read_to_string(&p).unwrap_or_default();
+    let have = gex_core::disk::read_to_string(&p).unwrap_or_default();
     let mut add = String::new();
     for l in [".gex/", "target/", "export/", "*.part", "online_keys.ron"] {
         if !have.lines().any(|x| x.trim() == l) {
@@ -302,7 +304,7 @@ fn ignore_file(dir: &Path) {
     }
     if !add.is_empty() {
         let sep = if have.is_empty() || have.ends_with('\n') { "" } else { "\n" };
-        let _ = std::fs::write(&p, format!("{}{}# GEX: kept on each computer\n{}", have, sep, add));
+        let _ = gex_core::disk::write(&p, format!("{}{}# GEX: kept on each computer\n{}", have, sep, add));
     }
 }
 
@@ -311,7 +313,7 @@ fn keep_big_files_here(dir: &Path) -> Vec<String> {
     let mut big = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = gex_core::disk::read_dir(&d) else { continue };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.starts_with('.') || name == "target" || name == "export" {
@@ -328,18 +330,18 @@ fn keep_big_files_here(dir: &Path) -> Vec<String> {
         }
     }
     let f = dir.join(".git").join("info").join("exclude");
-    let old = std::fs::read_to_string(&f).unwrap_or_default();
+    let old = gex_core::disk::read_to_string(&f).unwrap_or_default();
     let mut keep: Vec<&str> = old.lines().take_while(|l| *l != "# GEX: too big for GitHub").collect();
     if !big.is_empty() {
         keep.push("# GEX: too big for GitHub");
         let lines: Vec<String> = big.iter().map(|b| format!("/{}", b)).collect();
         let text = format!("{}\n{}\n", keep.join("\n"), lines.join("\n"));
         if text != old {
-            let _ = std::fs::create_dir_all(f.parent().unwrap());
-            let _ = std::fs::write(&f, text);
+            let _ = gex_core::disk::create_dir_all(f.parent().unwrap());
+            let _ = gex_core::disk::write(&f, text);
         }
     } else if keep.len() != old.lines().count() {
-        let _ = std::fs::write(&f, format!("{}\n", keep.join("\n")));
+        let _ = gex_core::disk::write(&f, format!("{}\n", keep.join("\n")));
     }
     big
 }
@@ -369,7 +371,7 @@ pub fn sync(dir: &Path, l: &Link, merge: bool) -> Result<Synced, String> {
 /// GitHub has, nothing is committed or sent.
 pub fn sync_with(dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Synced, String> {
     // A merge cut short (GEX closed in the middle): finished first.
-    if dir.join(".git").join("MERGE_HEAD").exists() {
+    if dir.join(".git").join("MERGE_HEAD").fs_exists() {
         let _ = git(dir, &["add", "-A"]);
         let _ = git_as(dir, l, &["commit", "-q", "--no-edit"]);
     }
@@ -478,8 +480,8 @@ fn settle(dir: &Path, l: &Link, theirs: &str) -> Result<Vec<String>, String> {
                     None => format!("{} ({})", stem, aside),
                 };
                 let to = aside_dir.join(p.with_file_name(name));
-                let _ = std::fs::create_dir_all(to.parent().unwrap_or(&aside_dir));
-                let _ = std::fs::write(to, &b.stdout);
+                let _ = gex_core::disk::create_dir_all(to.parent().unwrap_or(&aside_dir));
+                let _ = gex_core::disk::write(to, &b.stdout);
             }
         }
         if git(dir, &["checkout", keep, "--", f]).is_ok() {
@@ -520,7 +522,7 @@ fn link(dir: &Path, name: &str, say: &dyn Fn(&str)) -> Result<Link, String> {
     drop(t);
     let l = Link { owner: login, repo: name.to_string(), email };
     say("Sending the project…");
-    if !dir.join(".git").is_dir() {
+    if !dir.join(".git").fs_is_dir() {
         git(dir, &["init", "-q", "-b", BRANCH])?;
     }
     let _ = git(dir, &["config", "core.autocrlf", "false"]);
@@ -592,22 +594,22 @@ fn get(r: &Repo, email: &str, base: &Path, say: &dyn Fn(&str)) -> Result<PathBuf
     }
     let mut dir = base.join(&name);
     let mut n = 2;
-    while dir.exists() && std::fs::read_dir(&dir).map(|mut d| d.next().is_some()).unwrap_or(true) {
+    while dir.fs_exists() && gex_core::disk::read_dir(&dir).map(|mut d| d.next().is_some()).unwrap_or(true) {
         dir = base.join(format!("{} ({})", name, n));
         n += 1;
     }
-    std::fs::create_dir_all(base).map_err(|e| format!("couldn't make {}: {}", base.display(), e))?;
+    gex_core::disk::create_dir_all(base).map_err(|e| format!("couldn't make {}: {}", base.display(), e))?;
     say("Getting the project…");
     let url = format!("https://github.com/{}/{}.git", r.owner, r.name);
     let cloned = git_signin_cmd(base)
         .and_then(|mut c| c.args(["clone", "-q", "-o", REMOTE, &url]).arg(&dir).stdin(Stdio::null()).output().map_err(|e| e.to_string()))
         .and_then(|o| if o.status.success() { Ok(()) } else { Err(why(&String::from_utf8_lossy(&o.stderr))) });
     if let Err(e) = cloned {
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = gex_core::disk::remove_dir_all(&dir);
         return Err(format!("couldn't get it: {}", e));
     }
     let _ = git(&dir, &["config", "core.autocrlf", "false"]);
-    if !dir.join(gex_core::project::PROJECT_FILE).is_file() {
+    if !dir.join(gex_core::project::PROJECT_FILE).fs_is_file() {
         return Err(format!("{} doesn't have a GEX project in it", r.name));
     }
     save_link(&dir, &Link { owner: r.owner.clone(), repo: r.name.clone(), email: email.to_string() })?;
@@ -642,7 +644,9 @@ impl Syncer {
     pub fn start(ctx: &egui::Context, dir: &Path, link: Link) -> Syncer {
         let (tx, jobs) = channel::<Job>();
         let (done, rx) = channel();
+        #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
         let (d, l, ctx2) = (dir.to_path_buf(), link.clone(), ctx.clone());
+        #[cfg(not(target_arch = "wasm32"))]
         std::thread::Builder::new()
             .name("github sync".into())
             .spawn(move || {
@@ -780,13 +784,13 @@ fn account_path() -> PathBuf {
 
 /// The account GEX is signed in to, if it is.
 pub fn signed_in() -> Option<Account> {
-    ron::from_str(&std::fs::read_to_string(account_path()).ok()?).ok()
+    ron::from_str(&gex_core::disk::read_to_string(account_path()).ok()?).ok()
 }
 
 pub fn save_account(a: &Account) {
-    let _ = std::fs::create_dir_all(crate::state::config_dir());
+    let _ = gex_core::disk::create_dir_all(crate::state::config_dir());
     if let Ok(s) = ron::ser::to_string_pretty(a, Default::default()) {
-        let _ = std::fs::write(account_path(), s);
+        let _ = gex_core::disk::write(account_path(), s);
     }
 }
 
@@ -802,8 +806,8 @@ fn sign_in(say: &dyn Fn(&str)) -> Result<Account, String> {
 /// account). Projects stay linked; they sync again once signed in.
 fn sign_out() {
     let who = signed_in().map(|a| a.login).unwrap_or_default();
-    let _ = std::fs::remove_file(account_path());
-    if let Ok(mut c) = git_cmd(&std::env::temp_dir()) {
+    let _ = gex_core::disk::remove_file(account_path());
+    if let Ok(mut c) = git_cmd(&gex_core::disk::temp_dir()) {
         if let Ok(mut child) = c.args(["credential", "reject"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
             if let Some(mut i) = child.stdin.take() {
                 use std::io::Write;
@@ -865,7 +869,7 @@ enum Msg {
 fn run(ctx: &egui::Context, f: impl FnOnce(&dyn Fn(&str)) -> Msg + Send + 'static) -> Receiver<Msg> {
     let (tx, rx) = channel();
     let ctx = ctx.clone();
-    std::thread::spawn(move || {
+    crate::bg::spawn(move || {
         let say = |s: &str| {
             let _ = tx.send(Msg::Say(s.to_string()));
             ctx.request_repaint();
@@ -1175,7 +1179,7 @@ impl Panel {
         }
         self.progress(ui);
         if stop {
-            let _ = std::fs::remove_file(link_path(&st.project.dir));
+            let _ = gex_core::disk::remove_file(link_path(&st.project.dir));
             *syncer = None;
         }
     }
@@ -1206,13 +1210,13 @@ mod tests {
             return;
         }
         let tmp = std::env::temp_dir().join(format!("gex-github-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = gex_core::disk::remove_dir_all(&tmp);
         let (hub, a, b) = (tmp.join("hub.git"), tmp.join("a"), tmp.join("b"));
-        std::fs::create_dir_all(&hub).unwrap();
+        gex_core::disk::create_dir_all(&hub).unwrap();
         sh(&hub, &["init", "-q", "--bare", "-b", BRANCH]);
         crate::templates::create_demo(&a).unwrap();
-        std::fs::create_dir_all(a.join(".gex")).unwrap();
-        std::fs::write(a.join(".gex/workspace.ron"), "this computer's").unwrap();
+        gex_core::disk::create_dir_all(a.join(".gex")).unwrap();
+        gex_core::disk::write(a.join(".gex/workspace.ron"), "this computer's").unwrap();
         let l = Link { owner: "me".into(), repo: "game".into(), email: "me@example.com".into() };
         // What linking does, with the hub in place of GitHub.
         sh(&a, &["init", "-q", "-b", BRANCH]);
@@ -1221,66 +1225,66 @@ mod tests {
         sync(&a, &l, true).unwrap();
         // The other computer gets it.
         sh(&tmp, &["clone", "-q", "-o", REMOTE, &hub.to_string_lossy(), "b"]);
-        assert!(b.join(gex_core::project::PROJECT_FILE).is_file());
-        assert!(!b.join(".gex/workspace.ron").exists(), "GEX's own folder stays on each computer");
+        assert!(b.join(gex_core::project::PROJECT_FILE).fs_is_file());
+        assert!(!b.join(".gex/workspace.ron").fs_exists(), "GEX's own folder stays on each computer");
         // b changes a script; a gets it.
         let script = walk_first(&b, ".jlb");
-        std::fs::write(b.join(&script), "// from b\n").unwrap();
+        gex_core::disk::write(b.join(&script), "// from b\n").unwrap();
         sync(&b, &l, true).unwrap();
         let s = sync(&a, &l, true).unwrap();
-        assert_eq!(std::fs::read_to_string(a.join(&script)).unwrap(), "// from b\n");
+        assert_eq!(gex_core::disk::read_to_string(a.join(&script)).unwrap(), "// from b\n");
         assert!(s.pulled.contains(&script));
         // Unsaved work here: their changes wait.
-        std::fs::write(b.join(&script), "// b again\n").unwrap();
+        gex_core::disk::write(b.join(&script), "// b again\n").unwrap();
         sync(&b, &l, true).unwrap();
         let s = sync(&a, &l, false).unwrap();
-        assert!(s.waiting && std::fs::read_to_string(a.join(&script)).unwrap() == "// from b\n");
+        assert!(s.waiting && gex_core::disk::read_to_string(a.join(&script)).unwrap() == "// from b\n");
         sync(&a, &l, true).unwrap();
         // Both change it: the newer (b's, made a second later) wins; a's is put aside.
-        std::fs::write(a.join(&script), "// a's\n").unwrap();
+        gex_core::disk::write(a.join(&script), "// a's\n").unwrap();
         sync(&a, &l, true).unwrap();
         std::thread::sleep(Duration::from_millis(1100));
-        std::fs::write(b.join(&script), "// b's\n").unwrap();
+        gex_core::disk::write(b.join(&script), "// b's\n").unwrap();
         let s = sync(&b, &l, true).unwrap();
         assert_eq!(s.conflicts, vec![script.clone()]);
-        assert_eq!(std::fs::read_to_string(b.join(&script)).unwrap(), "// b's\n");
+        assert_eq!(gex_core::disk::read_to_string(b.join(&script)).unwrap(), "// b's\n");
         let aside = PathBuf::from(format!("{} (sync conflicts)", b.display())).join(script.replace(".jlb", " (other computer).jlb"));
-        assert_eq!(std::fs::read_to_string(aside).unwrap(), "// a's\n");
+        assert_eq!(gex_core::disk::read_to_string(aside).unwrap(), "// a's\n");
         sync(&a, &l, true).unwrap();
-        assert_eq!(std::fs::read_to_string(a.join(&script)).unwrap(), "// b's\n", "and the other computer ends up the same");
+        assert_eq!(gex_core::disk::read_to_string(a.join(&script)).unwrap(), "// b's\n", "and the other computer ends up the same");
         // A file too big for GitHub stays on its computer.
-        let big = std::fs::File::create(a.join("huge.bin")).unwrap();
+        let big = gex_core::disk::File::create(a.join("huge.bin")).unwrap();
         big.set_len(MAX_FILE + 1).unwrap();
         let s = sync(&a, &l, true).unwrap();
         assert_eq!(s.too_big, vec!["huge.bin".to_string()]);
         sync(&b, &l, true).unwrap();
-        assert!(!b.join("huge.bin").exists());
+        assert!(!b.join("huge.bin").fs_exists());
         // The same as GitHub file for file: nothing is committed or sent.
         sync(&a, &l, true).unwrap();
         let head = git(&a, &["rev-parse", "HEAD"]).unwrap();
         sync(&a, &l, true).unwrap();
         assert_eq!(git(&a, &["rev-parse", "HEAD"]).unwrap(), head, "no new commit when nothing changed");
         // While the project is open, changes are only brought in, not sent.
-        std::fs::write(a.join(&script), "// a only\n").unwrap();
+        gex_core::disk::write(a.join(&script), "// a only\n").unwrap();
         sync_with(&a, &l, true, false).unwrap();
         assert_eq!(git(&a, &["show", &format!("{}/{}:{}", REMOTE, BRANCH, script)]).unwrap().trim(), "// b's");
         // Closing sends them.
         sync(&a, &l, true).unwrap();
         assert_eq!(git(&a, &["show", &format!("{}/{}:{}", REMOTE, BRANCH, script)]).unwrap().trim(), "// a only");
-        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = gex_core::disk::remove_dir_all(&tmp);
     }
 
     fn walk_first(dir: &Path, ext: &str) -> String {
         let mut stack = vec![dir.to_path_buf()];
         while let Some(d) = stack.pop() {
-            let mut es: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().collect();
+            let mut es: Vec<_> = gex_core::disk::read_dir(&d).unwrap().flatten().collect();
             es.sort_by_key(|e| e.file_name());
             for e in es {
                 let p = e.path();
                 if e.file_name().to_string_lossy().starts_with('.') {
                     continue;
                 }
-                if p.is_dir() {
+                if p.fs_is_dir() {
                     stack.push(p);
                 } else if p.to_string_lossy().ends_with(ext) {
                     return p.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
