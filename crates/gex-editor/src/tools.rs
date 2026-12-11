@@ -402,7 +402,7 @@ pub fn command_page(ui: &mut egui::Ui, st: &mut EditorState) {
 mod tests {
     #[test]
     fn finds_across_files() {
-        let dir = std::env::temp_dir().join(format!("gex-find-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-find-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         crate::templates::create_demo(&dir).unwrap();
         let r = super::find_in_files(&dir, "change_blueprint", false);

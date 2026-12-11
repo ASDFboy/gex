@@ -19,11 +19,45 @@ impl EditorState {
     /// that in a window of its own, with the project's own window and graphics settings. The
     /// copy is deleted when the game closes; nothing is kept (unlike Export).
     pub fn build_and_run(&mut self) {
+        // In a browser the game opens in a tab of its own instead.
+        #[cfg(target_arch = "wasm32")]
+        return self.build_in_tab();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.build_in_window();
+    }
+
+    /// Build in a browser: the game packed as an export packs it, played in a new tab by the
+    /// web player that's beside the editor.
+    #[cfg(target_arch = "wasm32")]
+    fn build_in_tab(&mut self) {
+        let stage = Path::new("/tmp/build");
+        let _ = gex_core::disk::remove_dir_all(stage);
+        let r = (|| -> Result<Vec<u8>, String> {
+            let game_dir = stage.join("game");
+            let (_, warnings) = self.stage_game(&game_dir, stage)?;
+            for w in warnings {
+                self.log(LogKind::Print, format!("Build: {}", w));
+            }
+            let project_text = gex_core::disk::read_to_string(game_dir.join(gex_core::project::PROJECT_FILE)).map_err(|e| e.to_string())?;
+            gex_player::pack::pack(&game_dir, &project_text)
+        })();
+        let _ = gex_core::disk::remove_dir_all(stage);
+        match r {
+            Ok(pack) => {
+                crate::web::play_in_tab(&pack, &self.project.config.name);
+                self.status = "Built. The game is running in a tab of its own.".into();
+            }
+            Err(e) => self.log(LogKind::Error, format!("Build: {}", e)),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn build_in_window(&mut self) {
         self.build = None; // closes a build that's still running
         self.save_all();
         // Like Play, it starts from the project's main blueprint (as players get it).
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let dir = gex_core::disk::temp_dir().join(format!("gex-build-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let dir = gex_core::disk::temp_dir().join(format!("gex-build-{}-{}", gex_core::disk::pid(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let _ = gex_core::disk::remove_dir_all(&dir);
         let run = || -> Result<Build, String> {
             let mut stack = vec![self.project.dir.clone()];
@@ -219,7 +253,7 @@ impl EditorState {
         let title = name.trim().to_string();
         let title = if title.is_empty() { self.project.config.name.clone() } else { title };
         // Everything is put together in a hidden folder first, then packed into what's made.
-        let stage = dest.join(format!(".gex-export-{}", std::process::id()));
+        let stage = dest.join(format!(".gex-export-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&stage);
         let r = (|| -> Result<(PathBuf, Vec<String>), String> {
             let version = format!("1.0.{}", gex_export::build_number());

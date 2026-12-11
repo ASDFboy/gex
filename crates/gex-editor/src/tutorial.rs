@@ -497,7 +497,7 @@ mod tests {
     /// What tutorials 2 and 3 have you write works, on the projects they start from.
     #[test]
     fn the_tutorials_games_work() {
-        let base = std::env::temp_dir().join(format!("gex-tutorials-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("gex-tutorials-{}", gex_core::disk::pid()));
         // 2: the scripts as typed, and the colliders added.
         let dir = base.join("2");
         super::make_in(dir.clone(), 1).unwrap();

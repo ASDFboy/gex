@@ -124,6 +124,18 @@
           await w.write(bytes); await w.close();
         }).catch(e => console.warn("couldn't write back " + path + ": " + e));
       },
+      // Build: the web player (play/) in a new tab, handed the packed game once it's ready.
+      play(pack, title) {
+        const w = open("play/", "_blank");
+        if (!w) { alert("Your browser blocked the game's tab: allow pop-ups for this page."); return; }
+        const bytes = pack.slice();
+        const ready = e => {
+          if (e.source !== w || e.data !== "gex-ready") return;
+          w.postMessage({ gexPack: bytes, title }, location.origin, [bytes.buffer]);
+          removeEventListener("message", ready);
+        };
+        addEventListener("message", ready);
+      },
       download(name, bytes) {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([bytes.slice()]));

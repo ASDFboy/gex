@@ -813,7 +813,7 @@ pub fn new_uid() -> u64 {
     static N: AtomicU64 = AtomicU64::new(0);
     let t = crate::time::SystemTime::now().duration_since(crate::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
     // (A browser has no process ids.)
-    let pid = if cfg!(target_arch = "wasm32") { 0 } else { std::process::id() as u64 };
+    let pid = if cfg!(target_arch = "wasm32") { 0 } else { crate::disk::pid() as u64 };
     splitmix(t ^ (pid << 32) ^ N.fetch_add(0x9E37_79B9, Ordering::Relaxed)) | 1
 }
 

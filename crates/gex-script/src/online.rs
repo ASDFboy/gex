@@ -816,7 +816,7 @@ mod tests {
 
     #[test]
     fn achievements_are_kept_here() {
-        let game = format!("gex-online-test-{}", std::process::id());
+        let game = format!("gex-online-test-{}", gex_core::disk::pid());
         let mut cfg = Config::default();
         cfg.achievements.push(gex_gex_achievement("first"));
         cfg.newgrounds_app = "1:x".into();

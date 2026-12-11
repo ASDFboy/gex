@@ -12,7 +12,7 @@ fn main() -> Result<(), String> {
     let dir = std::path::Path::new(project);
     let p = gex_core::project::Project::open(dir)?;
     // As the editor does: the game as exported (fonts it names included), then packed.
-    let stage = std::env::temp_dir().join(format!("gex-example-export-{}", std::process::id()));
+    let stage = std::env::temp_dir().join(format!("gex-example-export-{}", gex_core::disk::pid()));
     let _ = std::fs::remove_dir_all(&stage);
     let (_, notes) = gex_export::stage::stage_game(&p, &stage, std::path::Path::new(out))?;
     for n in notes {

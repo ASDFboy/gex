@@ -110,7 +110,7 @@ fn dir_entry<W: Write>(t: &mut tar::Builder<W>, path: &str) -> Result<(), String
 mod tests {
     #[test]
     fn makes_a_deb() {
-        let dir = std::env::temp_dir().join(format!("gex-deb-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-deb-test-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         gex_core::disk::create_dir_all(dir.join("Dash/game")).unwrap();
         gex_core::disk::write(dir.join("Dash/Dash"), "program").unwrap();

@@ -262,7 +262,7 @@ impl ApkBuilder {
         let manifest = self.manifest.document().encode(&compiled)?;
 
         if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent).map_err(Error::file(FileOperation::Create, parent))?;
+            crate::sfs::create_dir_all(parent).map_err(Error::file(FileOperation::Create, parent))?;
         }
         let mut staged = crate::fs::Staged::beside(output)?;
         let staged_path = staged.path().to_owned();
@@ -414,7 +414,7 @@ impl ApkBuilder {
         let policy = &self.native_policy;
         let bytes = match &input.content {
             Content::Bytes(bytes) => Cow::Borrowed(&bytes[..]),
-            Content::File(path) => Cow::Owned(std::fs::read(path).map_err(Error::file(FileOperation::Read, path))?),
+            Content::File(path) => Cow::Owned(crate::sfs::read(path).map_err(Error::file(FileOperation::Read, path))?),
         };
         let info = ElfInfo::parse(&bytes)?;
         info.check(&input.name, input.abi, policy)?;

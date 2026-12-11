@@ -172,7 +172,7 @@ fn hex(b: &[u8]) -> String {
 mod tests {
     #[test]
     fn makes_a_pkg() {
-        let dir = std::env::temp_dir().join(format!("gex-pkg-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-pkg-test-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         gex_core::disk::create_dir_all(dir.join("Dash.app/Contents/MacOS")).unwrap();
         gex_core::disk::create_dir_all(dir.join("Dash.app/Contents/Resources/game")).unwrap();

@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn each_blueprint_keeps_its_view_tools() {
-        let dir = std::env::temp_dir().join(format!("gex-view-tools-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-view-tools-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         crate::templates::create_demo(&dir).unwrap();
         let mut st = EditorState::new(gex_core::project::Project::open(&dir).unwrap());

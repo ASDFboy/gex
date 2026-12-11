@@ -551,7 +551,7 @@ mod tests {
     fn folder_names_and_renaming() {
         assert_eq!(super::slug("  My Game! 2 "), "my-game-2");
         assert_eq!(super::slug("???"), "project");
-        let dir = std::env::temp_dir().join(format!("gex-launcher-{}", std::process::id())).join("old-name");
+        let dir = std::env::temp_dir().join(format!("gex-launcher-{}", gex_core::disk::pid())).join("old-name");
         let _ = gex_core::disk::remove_dir_all(dir.parent().unwrap());
         crate::templates::create_project(&dir, "Old").unwrap();
         super::rename(&dir, "New Name", true).unwrap();

@@ -4,7 +4,7 @@ use gex_core::project::{MountConfig, MountKind, ProjectConfig};
 use crate::{load_image, vpk, vtf, Vfs};
 
 fn tmp(name: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("gex-assets-{}-{}", name, std::process::id()));
+    let d = std::env::temp_dir().join(format!("gex-assets-{}-{}", name, gex_core::disk::pid()));
     let _ = gex_core::disk::remove_dir_all(&d);
     gex_core::disk::create_dir_all(&d).unwrap();
     d
@@ -83,7 +83,7 @@ fn project_files_and_images() {
 
 #[test]
 fn builtin_pack_is_readable() {
-    let dir = std::env::temp_dir().join(format!("gex-builtin-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("gex-builtin-{}", gex_core::disk::pid()));
     gex_core::disk::create_dir_all(&dir).unwrap();
     let vfs = crate::Vfs::new(&dir, &gex_core::project::ProjectConfig::default());
     assert!(vfs.roots().iter().any(|r| r.path == "gex://"));
@@ -167,7 +167,7 @@ fn one_model() {
 fn corpus_fuzz() {
     let Ok(dir) = std::env::var("GEX_CORPUS") else { return };
     let root = std::path::PathBuf::from(&dir);
-    let out = std::env::temp_dir().join(format!("gex-fuzz-{}", std::process::id()));
+    let out = std::env::temp_dir().join(format!("gex-fuzz-{}", gex_core::disk::pid()));
     let _ = gex_core::disk::remove_dir_all(&out);
     gex_core::disk::create_dir_all(&out).unwrap();
     let vfs = Vfs::new(&out, &ProjectConfig::default());

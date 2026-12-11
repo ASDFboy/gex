@@ -256,9 +256,9 @@ pub fn trash(p: &Project, res: &str) -> Result<PathBuf, String> {
 /// Opens a folder in the system's file manager.
 /// Opens a file in the program this computer opens it with.
 pub fn open_with_system(path: &Path) {
-    // (A browser opens nothing on the computer.)
+    // A browser can't open files on the computer: it downloads the file.
     #[cfg(target_arch = "wasm32")]
-    let _ = path;
+    download(path);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -278,11 +278,25 @@ pub fn reveal(path: &Path) {
     let cmd = "open";
     #[cfg(all(unix, not(target_os = "macos")))]
     let cmd = "xdg-open";
-    // A browser has no file manager: the folder's files are in the Assets panel.
+    // A browser has no file manager: it downloads the folder as a .zip instead.
     #[cfg(target_arch = "wasm32")]
-    let _ = dir;
+    download(&dir);
     #[cfg(not(target_arch = "wasm32"))]
     let _ = std::process::Command::new(cmd).arg(dir).spawn();
+}
+
+/// In a browser: a file downloads as itself, a folder as a .zip.
+#[cfg(target_arch = "wasm32")]
+fn download(path: &Path) {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "files".into());
+    let r = if path.fs_is_dir() {
+        crate::web::download_folder(path, &name)
+    } else {
+        gex_core::disk::read(path).map(|b| crate::web::download(&name, &b)).map_err(|e| e.to_string())
+    };
+    if let Err(e) = r {
+        log::warn!("download {}: {}", path.display(), e);
+    }
 }
 
 #[cfg(test)]
@@ -302,7 +316,7 @@ mod tests {
     #[test]
     fn zips_unpack_safely() {
         use std::io::Write;
-        let dir = std::env::temp_dir().join(format!("gex-unzip-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-unzip-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         gex_core::disk::create_dir_all(&dir).unwrap();
         let make = |name: &str, entries: &[&str]| {
@@ -331,7 +345,7 @@ mod tests {
 
     #[test]
     fn blueprint_names_are_unique() {
-        let dir = std::env::temp_dir().join(format!("gex-bp-names-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-bp-names-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         let p = crate::templates::create_demo(&dir).unwrap();
         gex_core::disk::create_dir_all(dir.join("blueprints/enemies")).unwrap();
@@ -346,7 +360,7 @@ mod tests {
 
     #[test]
     fn copy_a_builtin_into_the_project() {
-        let dir = std::env::temp_dir().join(format!("gex-copy-builtin-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-copy-builtin-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         let p = crate::templates::create_demo(&dir).unwrap();
         let mut st = crate::state::EditorState::new(p);
@@ -362,7 +376,7 @@ mod tests {
 
     #[test]
     fn deleting_takes_uses_out_and_moving_keeps_them() {
-        let dir = std::env::temp_dir().join(format!("gex-forget-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-forget-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         let p = crate::templates::create_demo(&dir).unwrap();
         let mut st = crate::state::EditorState::new(p);
@@ -382,7 +396,7 @@ mod tests {
 
     #[test]
     fn rename_import_trash() {
-        let dir = std::env::temp_dir().join(format!("gex-files-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-files-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         let p = crate::templates::create_demo(&dir).unwrap();
         let (new, fixed) = rename(&p, "res://scripts/player.jlb", "hero_moves.jlb").unwrap();
@@ -410,7 +424,7 @@ mod tests {
 
     #[test]
     fn editor_follows_a_rename() {
-        let dir = std::env::temp_dir().join(format!("gex-files-st-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-files-st-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         crate::templates::create_demo(&dir).unwrap();
         let mut st = crate::state::EditorState::new(Project::open(&dir).unwrap());

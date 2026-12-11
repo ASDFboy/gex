@@ -1,7 +1,7 @@
 //! Verifying all of an APK's signatures.
 
 use std::collections::BTreeSet;
-use std::fs::File;
+use crate::sfs::File;
 use std::io::{Cursor, Read, Seek};
 use std::ops::RangeInclusive;
 use std::path::Path;

@@ -251,7 +251,7 @@ mod tests {
         let pem = super::new_rsa_key("test").unwrap();
         let id = apk::sign::SigningIdentity::from_pem(&pem).unwrap();
         assert!(matches!(id.key().kind(), apk::sign::KeyKind::Rsa { bits: 2048 }));
-        let dir = std::env::temp_dir().join(format!("gex-aab-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-aab-{}", gex_core::disk::pid()));
         gex_core::disk::create_dir_all(&dir).unwrap();
         let so = dir.join("libgex_android.so");
         gex_core::disk::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/libstub-aarch64.so"), &so).unwrap();

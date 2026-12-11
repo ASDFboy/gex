@@ -1,7 +1,7 @@
 //! Positional reads, which let independent regions of an APK be read (and
 //! hashed) concurrently.
 
-use std::fs::File;
+use crate::sfs::File;
 use std::io;
 
 /// A byte source supporting reads at arbitrary offsets through `&self`.
@@ -35,9 +35,10 @@ impl ReadAt for Vec<u8> {
 
 impl ReadAt for File {
     // GEX: browsers (wasm32) have no files of the system's; nothing reaches here there.
-    #[cfg(not(any(unix, windows)))]
-    fn read_exact_at(&self, _buf: &mut [u8], _offset: u64) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
+    // GEX: in a browser, files are GEX's own, in memory.
+    #[cfg(target_arch = "wasm32")]
+    fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> io::Result<()> {
+        self.bytes().read_exact_at(buf, offset)
     }
 
     #[cfg(unix)]

@@ -151,12 +151,17 @@ pub fn open() {
 // ------------------------------------------------------------------------------------ fetching
 
 fn get(url: &str) -> Result<Vec<u8>, String> {
-    let out = crate::update::curl_cmd().args(["-m", "60", url]).output().map_err(|e| format!("couldn't run curl: {}", e))?;
-    if out.status.success() {
-        Ok(out.stdout)
-    } else {
-        let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if e.is_empty() { "no answer (are you online?)".into() } else { e })
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::get(url);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let out = crate::update::curl_cmd().args(["-m", "60", url]).output().map_err(|e| format!("couldn't run curl: {}", e))?;
+        if out.status.success() {
+            Ok(out.stdout)
+        } else {
+            let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Err(if e.is_empty() { "no answer (are you online?)".into() } else { e })
+        }
     }
 }
 
@@ -168,18 +173,23 @@ fn get_to(url: &str, to: &Path) -> Result<(), String> {
     if let Some(d) = to.parent() {
         gex_core::disk::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    let part = to.with_extension("part");
-    let out = crate::update::curl_cmd()
-        .args(["-m", "1800", "-o"])
-        .arg(&part)
-        .arg(url)
-        .output()
-        .map_err(|e| format!("couldn't run curl: {}", e))?;
-    if !out.status.success() {
-        let _ = gex_core::disk::remove_file(&part);
-        return Err(format!("{}: {}", url, String::from_utf8_lossy(&out.stderr).trim()));
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::get(url).and_then(|b| gex_core::disk::write(to, b).map_err(|e| e.to_string()));
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let part = to.with_extension("part");
+        let out = crate::update::curl_cmd()
+            .args(["-m", "1800", "-o"])
+            .arg(&part)
+            .arg(url)
+            .output()
+            .map_err(|e| format!("couldn't run curl: {}", e))?;
+        if !out.status.success() {
+            let _ = gex_core::disk::remove_file(&part);
+            return Err(format!("{}: {}", url, String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        gex_core::disk::rename(&part, to).map_err(|e| e.to_string())
     }
-    gex_core::disk::rename(&part, to).map_err(|e| e.to_string())
 }
 
 fn text(v: &Value) -> String {

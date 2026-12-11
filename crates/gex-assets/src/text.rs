@@ -728,7 +728,7 @@ mod system_font_tests {
     /// A font asked for by name is the copy an export put in the game, before any installed one.
     #[test]
     fn bundled_fonts_come_first() {
-        let dir = std::env::temp_dir().join(format!("gex-bundled-font-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-bundled-font-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         gex_core::disk::create_dir_all(dir.join(super::BUNDLED_FONTS)).unwrap();
         gex_core::disk::write(dir.join(super::BUNDLED_FONTS).join("myoddfont.ttf"), b"font bytes").unwrap();

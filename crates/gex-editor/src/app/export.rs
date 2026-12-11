@@ -59,14 +59,18 @@ impl EditorApp {
                     }
                 });
                 ui.end_row();
-                ui.label("Folder");
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut folder).desired_width(320.0));
-                    if let Some(p) = browse_button(ui) {
-                        folder = p;
-                    }
-                });
-                ui.end_row();
+                // (In a browser the game comes as a download instead.)
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    ui.label("Folder");
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut folder).desired_width(320.0));
+                        if let Some(p) = browse_button(ui) {
+                            folder = p;
+                        }
+                    });
+                    ui.end_row();
+                }
                 ui.label("Name");
                 ui.add(egui::TextEdit::singleline(&mut name).desired_width(200.0));
                 ui.end_row();
@@ -129,18 +133,34 @@ impl EditorApp {
                 });
             }
             if go {
+                #[cfg(target_arch = "wasm32")]
+                {
+                    folder = "/tmp/export".into();
+                    let _ = gex_core::disk::remove_dir_all(&folder);
+                }
                 let dest = std::path::Path::new(&folder);
                 result = Some(match fetched.or_else(|| crate::export::local_player(pick)) {
                     None => Err(format!("the {} player isn't here", pick.label())),
                     Some(player) => st.export(dest, pick, kind, &player, &name),
                 });
+                #[cfg(target_arch = "wasm32")]
+                if let Some(Ok((made, _))) = &result {
+                    if let Err(e) = crate::web::download_made(made) {
+                        result = Some(Err(e));
+                    }
+                }
             }
             match &result {
                 Some(Ok((made, w))) => {
                     ui.horizontal(|ui| {
                         ui.colored_label(theme::good(), format!("Made {}", made.file_name().unwrap_or_default().to_string_lossy()));
+                        #[cfg(not(target_arch = "wasm32"))]
                         if ui.small_button("Show").clicked() {
                             crate::files::reveal(made);
+                        }
+                        #[cfg(target_arch = "wasm32")]
+                        if ui.small_button("Download again").clicked() {
+                            let _ = crate::web::download_made(made);
                         }
                     });
                     for x in w {

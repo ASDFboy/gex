@@ -147,7 +147,7 @@ fn wait_end(ctx: &egui::Context, a: &mut EditorState, j: &mut Session) {
 /// cross over.
 #[test]
 fn two_editors_work_together() {
-    let tmp = std::env::temp_dir().join(format!("gex-collab-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("gex-collab-{}", gex_core::disk::pid()));
     let _ = gex_core::disk::remove_dir_all(&tmp);
     let a_dir = tmp.join("a");
     crate::templates::create_demo(&a_dir).unwrap();
@@ -253,7 +253,7 @@ fn two_editors_work_together() {
 /// meanwhile.
 #[test]
 fn joined_editor_reconnects() {
-    let tmp = std::env::temp_dir().join(format!("gex-collab-re-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("gex-collab-re-{}", gex_core::disk::pid()));
     let _ = gex_core::disk::remove_dir_all(&tmp);
     let a_dir = tmp.join("a");
     crate::templates::create_demo(&a_dir).unwrap();
@@ -295,7 +295,7 @@ fn joined_editor_reconnects() {
 /// offered and arrives, and anything else read later is fetched when it's missed.
 #[test]
 fn mounted_assets_reach_others() {
-    let tmp = std::env::temp_dir().join(format!("gex-collab-assets-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("gex-collab-assets-{}", gex_core::disk::pid()));
     let _ = gex_core::disk::remove_dir_all(&tmp);
     let a_dir = tmp.join("a");
     crate::templates::create_demo(&a_dir).unwrap();
@@ -343,7 +343,7 @@ fn mounted_assets_reach_others() {
 /// aside before the host's replace them, and files made here are shared.
 #[test]
 fn joining_again_updates_the_copy_safely() {
-    let tmp = std::env::temp_dir().join(format!("gex-collab-copy-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("gex-collab-copy-{}", gex_core::disk::pid()));
     let _ = gex_core::disk::remove_dir_all(&tmp);
     let a_dir = tmp.join("a");
     crate::templates::create_demo(&a_dir).unwrap();
@@ -430,7 +430,7 @@ fn mounted_paths_are_found_and_kept_inside() {
     let mut r = Vec::new();
     variant_refs(&Variant::List(vec![Variant::Res("hl2://m.mdl".into()), Variant::Num(1.0)]), &mut r);
     assert_eq!(r, vec!["hl2://m.mdl".to_string()]);
-    let tmp = std::env::temp_dir().join(format!("gex-collab-mnt-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("gex-collab-mnt-{}", gex_core::disk::pid()));
     gex_core::disk::create_dir_all(tmp.join("hl2")).unwrap();
     let mut v = gex_assets::Vfs::new(&tmp, &Default::default());
     v.mounts.clear();

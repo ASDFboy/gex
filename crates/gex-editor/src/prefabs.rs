@@ -887,7 +887,7 @@ mod tests {
     fn prefabs_run() {
         use gex_core::project::Project;
         for two_d in [true, false] {
-            let dir = std::env::temp_dir().join(format!("gex-prefabs-{}-{}", std::process::id(), two_d));
+            let dir = std::env::temp_dir().join(format!("gex-prefabs-{}-{}", gex_core::disk::pid(), two_d));
             let _ = gex_core::disk::remove_dir_all(&dir);
             gex_core::disk::create_dir_all(dir.join("blueprints")).unwrap();
             gex_core::disk::write(dir.join("project.jproj"), "(name: \"Prefabs\")").unwrap();

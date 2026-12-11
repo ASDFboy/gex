@@ -8,7 +8,7 @@ use gex_core::Variant;
 use crate::world::{Game, LogKind};
 
 fn project(name: &str, files: &[(&str, &str)]) -> Project {
-    let dir = std::env::temp_dir().join(format!("gex-script-test-{}-{}", name, std::process::id()));
+    let dir = std::env::temp_dir().join(format!("gex-script-test-{}-{}", name, gex_core::disk::pid()));
     let _ = gex_core::disk::remove_dir_all(&dir);
     for (p, text) in files {
         let path: PathBuf = dir.join(p);

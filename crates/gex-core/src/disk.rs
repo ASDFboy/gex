@@ -243,19 +243,23 @@ mod web {
     pub struct File {
         path: PathBuf,
         data: Vec<u8>,
-        pos: usize,
+        pos: std::sync::atomic::AtomicUsize,
         write: bool,
     }
     impl File {
         pub fn create<P: AsRef<Path>>(p: P) -> io::Result<File> {
             write(p.as_ref(), [])?;
-            Ok(File { path: norm(p.as_ref()), data: Vec::new(), pos: 0, write: true })
+            Ok(File { path: norm(p.as_ref()), data: Vec::new(), pos: 0.into(), write: true })
         }
         pub fn open<P: AsRef<Path>>(p: P) -> io::Result<File> {
-            Ok(File { data: read(p.as_ref())?, path: norm(p.as_ref()), pos: 0, write: false })
+            Ok(File { data: read(p.as_ref())?, path: norm(p.as_ref()), pos: 0.into(), write: false })
         }
         pub fn metadata(&self) -> io::Result<Metadata> {
-            metadata(&self.path)
+            Ok(Metadata { len: self.data.len() as u64, dir: false, modified: crate::fs::now_ms() })
+        }
+        /// What's in it (for reads at any place).
+        pub fn bytes(&self) -> &[u8] {
+            &self.data
         }
         pub fn sync_all(&self) -> io::Result<()> {
             Ok(())
@@ -312,18 +316,43 @@ mod web {
                 Err(e) => return Err(e),
             };
             let pos = if self.append { data.len() } else { 0 };
-            Ok(File { path, data, pos, write: self.write || self.append })
+            Ok(File { path, data, pos: pos.into(), write: self.write || self.append })
         }
     }
 
+    impl File {
+        fn at(&self) -> usize {
+            self.pos.load(std::sync::atomic::Ordering::Relaxed)
+        }
+        fn go(&self, p: usize) {
+            self.pos.store(p, std::sync::atomic::Ordering::Relaxed)
+        }
+        fn read_here(&self, b: &mut [u8]) -> usize {
+            let at = self.at();
+            let n = b.len().min(self.data.len().saturating_sub(at));
+            b[..n].copy_from_slice(&self.data[at..at + n]);
+            self.go(at + n);
+            n
+        }
+        fn seek_to(&self, to: io::SeekFrom) -> u64 {
+            let p = match to {
+                io::SeekFrom::Start(n) => n as i64,
+                io::SeekFrom::End(n) => self.data.len() as i64 + n,
+                io::SeekFrom::Current(n) => self.at() as i64 + n,
+            };
+            self.go(p.max(0) as usize);
+            self.at() as u64
+        }
+    }
     impl io::Write for File {
         fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-            let end = self.pos + b.len();
+            let at = self.at();
+            let end = at + b.len();
             if self.data.len() < end {
                 self.data.resize(end, 0);
             }
-            self.data[self.pos..end].copy_from_slice(b);
-            self.pos = end;
+            self.data[at..end].copy_from_slice(b);
+            self.go(end);
             Ok(b.len())
         }
         fn flush(&mut self) -> io::Result<()> {
@@ -335,21 +364,22 @@ mod web {
     }
     impl io::Read for File {
         fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-            let n = b.len().min(self.data.len().saturating_sub(self.pos));
-            b[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
-            self.pos += n;
-            Ok(n)
+            Ok(self.read_here(b))
+        }
+    }
+    impl io::Read for &File {
+        fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+            Ok(self.read_here(b))
         }
     }
     impl io::Seek for File {
         fn seek(&mut self, to: io::SeekFrom) -> io::Result<u64> {
-            let p = match to {
-                io::SeekFrom::Start(n) => n as i64,
-                io::SeekFrom::End(n) => self.data.len() as i64 + n,
-                io::SeekFrom::Current(n) => self.pos as i64 + n,
-            };
-            self.pos = p.max(0) as usize;
-            Ok(self.pos as u64)
+            Ok(self.seek_to(to))
+        }
+    }
+    impl io::Seek for &File {
+        fn seek(&mut self, to: io::SeekFrom) -> io::Result<u64> {
+            Ok(self.seek_to(to))
         }
     }
     impl Drop for File {
@@ -365,4 +395,12 @@ pub fn temp_dir() -> std::path::PathBuf {
     return std::env::temp_dir();
     #[cfg(target_arch = "wasm32")]
     return std::path::PathBuf::from("/tmp");
+}
+
+/// This program's process id (`std::process::id`, which panics in a browser: 0 there).
+pub fn pid() -> u32 {
+    #[cfg(not(target_arch = "wasm32"))]
+    return std::process::id();
+    #[cfg(target_arch = "wasm32")]
+    return 0;
 }

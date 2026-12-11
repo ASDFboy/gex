@@ -23,6 +23,8 @@ extern "C" {
     async fn page_pick_zip() -> JsValue;
     #[wasm_bindgen(js_namespace = gexPage, js_name = pickFolder)]
     async fn page_pick_folder() -> JsValue;
+    #[wasm_bindgen(js_namespace = gexPage, js_name = play)]
+    fn page_play(pack: &[u8], title: &str);
     #[wasm_bindgen(js_namespace = gexPage, js_name = mount)]
     fn page_mount(name: &str);
     #[wasm_bindgen(js_namespace = gexPage, js_name = canPickFolder)]
@@ -175,9 +177,27 @@ pub fn pick_folder(ctx: &eframe::egui::Context) {
     });
 }
 
+/// Build: the packed game, played in a new tab (play/ beside the editor: the web player).
+pub fn play_in_tab(pack: &[u8], title: &str) {
+    page_play(pack, title);
+}
+
 /// Hands the browser a file to save (into the computer's Downloads).
 pub fn download(name: &str, bytes: &[u8]) {
     page_download(name, bytes);
+}
+
+/// Hands the browser what an export made: the file, or the folder zipped.
+pub fn download_made(made: &Path) -> Result<(), String> {
+    use gex_core::disk::PathExt as _;
+    let name = made.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "game".into());
+    if made.fs_is_dir() {
+        download_folder(made, &name)
+    } else {
+        let bytes = gex_core::disk::read(made).map_err(|e| e.to_string())?;
+        download(&name, &bytes);
+        Ok(())
+    }
 }
 
 /// Hands the browser a folder, zipped, to save.
@@ -245,3 +265,36 @@ pub async fn start(canvas_id: String) -> Result<(), JsValue> {
 // The browser's random numbers for every getrandom version in the build.
 use getrandom_02 as _;
 use getrandom_03 as _;
+
+/// An HTTP request from the page: (status, body). It waits for the answer like curl does on
+/// a computer (GEX asks from background work, which in a browser runs on the page's turn).
+/// The site must allow pages to ask it (CORS); when it doesn't, that's said.
+pub fn http(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8]>) -> Result<(u16, Vec<u8>), String> {
+    let x = web_sys::XmlHttpRequest::new().map_err(|e| format!("{:?}", e))?;
+    x.open_with_async(method, url, false).map_err(|e| format!("{:?}", e))?;
+    // Bytes as they are (a waiting request can't ask for an ArrayBuffer).
+    x.override_mime_type("text/plain; charset=x-user-defined").map_err(|e| format!("{:?}", e))?;
+    for (k, v) in headers {
+        let _ = x.set_request_header(k, v);
+    }
+    let sent = match body {
+        Some(b) => x.send_with_opt_u8_array(Some(b)),
+        None => x.send(),
+    };
+    if sent.is_err() || x.status().unwrap_or(0) == 0 {
+        let host = url.split('/').nth(2).unwrap_or(url);
+        return Err(format!("couldn't reach {} (offline, or the site doesn't let web pages download from it)", host));
+    }
+    let text = x.response_text().ok().flatten().unwrap_or_default();
+    Ok((x.status().unwrap_or(0), text.encode_utf16().map(|c| c as u8).collect()))
+}
+
+/// `http` GET that must succeed (2xx): the body.
+pub fn get(url: &str) -> Result<Vec<u8>, String> {
+    let (code, body) = http("GET", url, &[], None)?;
+    if (200..300).contains(&code) {
+        Ok(body)
+    } else {
+        Err(format!("{} said {}", url.split('/').nth(2).unwrap_or(url), code))
+    }
+}

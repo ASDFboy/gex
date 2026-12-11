@@ -72,11 +72,15 @@ pub(super) fn load_lospec(kit: &Kit, ctx: &egui::Context) {
     let (tx, ctx) = (kit.tx.clone(), ctx.clone());
     crate::bg::spawn(move || {
         let url = format!("https://lospec.com/palette-list/{}.json", slug);
-        let r = crate::update::curl_cmd()
+        #[cfg(target_arch = "wasm32")]
+        let got = crate::web::get(&url).map_err(|_| "not found".to_string());
+        #[cfg(not(target_arch = "wasm32"))]
+        let got = crate::update::curl_cmd()
             .args(["-m", "20", &url])
             .output()
             .map_err(|e| e.to_string())
-            .and_then(|o| if o.status.success() { Ok(o.stdout) } else { Err("not found".into()) })
+            .and_then(|o| if o.status.success() { Ok(o.stdout) } else { Err("not found".into()) });
+        let r = got
             .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).map_err(|e| e.to_string()))
             .map(|v| v["colors"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().and_then(parse_hex)).collect()).unwrap_or_default());
         let _ = tx.send((slug, r));

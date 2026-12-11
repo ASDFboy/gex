@@ -465,7 +465,7 @@ fn copy_dir(base: &Path, project: &str, id: &str) -> PathBuf {
             return d;
         }
     }
-    base.join(format!("{} (joined {})", name, std::process::id()))
+    base.join(format!("{} (joined {})", name, gex_core::disk::pid()))
 }
 
 /// Mounted paths named in a text: "scheme://..." up to a quote, space or bracket (project and

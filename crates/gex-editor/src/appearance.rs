@@ -720,6 +720,8 @@ fn file_ui(ui: &mut egui::Ui, theme_name: &str, path: &mut String, what: &str, e
 }
 
 fn open_folder(d: &std::path::Path) {
+    #[cfg(target_arch = "wasm32")]
+    crate::files::reveal(d);
     #[cfg(windows)]
     let _ = std::process::Command::new("explorer").arg(d).spawn();
     #[cfg(target_os = "macos")]
@@ -985,7 +987,7 @@ mod tests {
     #[test]
     fn examples_work() {
         // The shader example checks out.
-        let dir = std::env::temp_dir().join(format!("gex-fx-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-fx-{}", gex_core::disk::pid()));
         gex_core::disk::create_dir_all(&dir).unwrap();
         let sh = dir.join("e.wgsl");
         gex_core::disk::write(&sh, super::SHADER_SAMPLE).unwrap();

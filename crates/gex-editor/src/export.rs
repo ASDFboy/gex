@@ -28,6 +28,8 @@ impl Platform {
     pub fn current() -> Platform {
         if cfg!(windows) {
             Platform::Windows
+        } else if cfg!(target_arch = "wasm32") {
+            Platform::Web
         } else if cfg!(target_os = "macos") {
             Platform::MacOs
         } else {
@@ -165,9 +167,10 @@ pub fn players_dir() -> PathBuf {
 /// a `players` folder next to GEX, or one downloaded before. A file for desktop systems, a folder
 /// for the others.
 pub fn local_player(p: Platform) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let here = exe.parent()?;
-    if p == Platform::current() {
+    // (A browser has no program file: only players downloaded before.)
+    let exe = std::env::current_exe().ok();
+    let here = exe.as_deref().and_then(Path::parent);
+    if let (true, Some(here)) = (p == Platform::current(), here) {
         let game = here.join(if cfg!(windows) { "gex-game.exe" } else { "gex-game" });
         if game.fs_is_file() {
             return Some(game);
@@ -175,6 +178,7 @@ pub fn local_player(p: Platform) -> Option<PathBuf> {
     }
     if p.is_desktop() {
         for name in p.game_asset().into_iter().chain([p.asset()]) {
+            let Some(here) = here else { break };
             let f = here.join("players").join(name);
             if f.fs_is_file() {
                 return Some(f);

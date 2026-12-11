@@ -169,7 +169,7 @@ fn sprites_read_in_one_pass() {
 #[test]
 fn write_if_changed_leaves_the_same_contents_alone() {
     use crate::project::write_if_changed;
-    let dir = std::env::temp_dir().join(format!("gex-wic-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("gex-wic-{}", crate::disk::pid()));
     let _ = crate::disk::remove_dir_all(&dir);
     let f = dir.join("sub/a.txt");
     assert!(write_if_changed(&f, b"one").unwrap(), "new file (and its folder) made");
@@ -197,7 +197,7 @@ fn label_boxes_skip_tags_and_wrap() {
 #[test]
 fn mounts_stay_on_each_computer() {
     use crate::project::*;
-    let dir = std::env::temp_dir().join(format!("gex-mounts-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("gex-mounts-{}", crate::disk::pid()));
     let _ = crate::disk::remove_dir_all(&dir);
     crate::disk::create_dir_all(dir.join("art")).unwrap();
     let mut p = Project { dir: dir.clone(), config: ProjectConfig::default() };

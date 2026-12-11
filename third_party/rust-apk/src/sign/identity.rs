@@ -52,7 +52,7 @@ impl SigningIdentity {
     /// Reads a PEM bundle from a file.
     pub fn from_pem_file(path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = path.as_ref();
-        let pem = Zeroizing::new(std::fs::read_to_string(path).map_err(Error::file(FileOperation::Read, path))?);
+        let pem = Zeroizing::new(crate::sfs::read_to_string(path).map_err(Error::file(FileOperation::Read, path))?);
         Ok(Self::from_pem(&pem)?)
     }
 

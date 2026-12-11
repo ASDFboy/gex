@@ -163,7 +163,10 @@ version = "3"
 version = "0.8"
 features = ["alloc"]
 
-[dependencies.tempfile]
+[target.'cfg(target_arch = "wasm32")'.dependencies.gex-core]
+path = "../../crates/gex-core"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.tempfile]
 version = "3.20"
 
 [dependencies.thiserror]

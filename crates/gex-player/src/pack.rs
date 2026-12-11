@@ -80,7 +80,7 @@ pub fn unpack_to(pack: &[u8], dir: &Path) -> Result<(), String> {
 mod tests {
     #[test]
     fn packs_and_unpacks_a_project() {
-        let dir = std::env::temp_dir().join(format!("gex-pack-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-pack-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         gex_core::disk::create_dir_all(dir.join("art/.hidden")).unwrap();
         gex_core::disk::create_dir_all(dir.join(".git")).unwrap();

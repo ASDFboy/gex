@@ -535,7 +535,7 @@ mod hl2_mount_tests {
 
     #[test]
     fn the_computers_hl2_mount_reaches_every_project() {
-        let dir = std::env::temp_dir().join(format!("gex-hl2-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-hl2-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         let mut p = crate::templates::create_project(&dir, "Plain").unwrap();
         let m = MountConfig { scheme: "hl2".into(), kind: MountKind::SourceGame { install: "C:/Steam/Half-Life 2".into(), games: vec!["hl2".into()] } };

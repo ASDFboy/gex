@@ -42,7 +42,7 @@ impl Keystore {
     /// Opens and unlocks the keystore at `path`.
     pub fn open(path: impl AsRef<Path>, password: &str) -> Result<Self, Error> {
         let path = path.as_ref();
-        let bytes = Zeroizing::new(std::fs::read(path).map_err(Error::file(FileOperation::Read, path))?);
+        let bytes = Zeroizing::new(crate::sfs::read(path).map_err(Error::file(FileOperation::Read, path))?);
         Ok(Self::from_bytes(&bytes, password)?)
     }
 

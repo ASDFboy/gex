@@ -49,7 +49,13 @@ mod web {
             return Err(m.into());
         }
         let buf = wasm_bindgen_futures::JsFuture::from(resp.array_buffer()?).await?;
-        let bytes = js_sys::Uint8Array::new(&buf).to_vec();
+        start_with(canvas_id, js_sys::Uint8Array::new(&buf).to_vec()).await
+    }
+
+    /// Plays a game handed over as its pack (the browser editor's Build).
+    #[wasm_bindgen]
+    pub async fn start_with(canvas_id: String, bytes: Vec<u8>) -> Result<(), JsValue> {
+        let window = web_sys::window().ok_or("no window")?;
         let files = gex_player::pack::files(&bytes).map_err(|e| {
             say(&e);
             JsValue::from_str(&e)
@@ -97,7 +103,7 @@ mod web {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use web::start;
+pub use web::{start, start_with};
 
 // (getrandom 0.2 is here only to turn on its browser source.)
 #[cfg(target_arch = "wasm32")]

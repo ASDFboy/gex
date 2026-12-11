@@ -72,7 +72,7 @@ mod tests {
     use gex_core::disk::PathExt as _;
     #[test]
     fn web_app_files() {
-        let dir = std::env::temp_dir().join(format!("gex-web-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-web-test-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         gex_core::disk::create_dir_all(dir.join("player")).unwrap();
         for f in ["gex_web.js", "gex_web_bg.wasm"] {

@@ -77,7 +77,7 @@ mod tests {
     /// The demo's scripts run without errors, and playing it actually works.
     #[test]
     fn demo_plays() {
-        let dir = std::env::temp_dir().join(format!("gex-demo-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-demo-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         let p = super::create_demo(&dir).unwrap();
         let mut g = Game::from_blueprint(p.clone(), "res://blueprints/main.jblueprint", None).unwrap();
@@ -173,8 +173,8 @@ mod tests {
 
     #[test]
     fn export_makes_a_runnable_folder_without_mounted_files() {
-        let dir = std::env::temp_dir().join(format!("gex-export-src-{}", std::process::id()));
-        let out = std::env::temp_dir().join(format!("gex-export-out-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-export-src-{}", gex_core::disk::pid()));
+        let out = std::env::temp_dir().join(format!("gex-export-out-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         let _ = gex_core::disk::remove_dir_all(&out);
         let mut p = super::create_demo(&dir).unwrap();
@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn every_kind_of_export() {
         use crate::export::{Kind, Platform};
-        let dir = std::env::temp_dir().join(format!("gex-pexport-src-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-pexport-src-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         let mut p = super::create_demo(&dir).unwrap();
         p.config.mounts.push(gex_core::project::MountConfig { scheme: "hl2".into(), kind: gex_core::project::MountKind::Folder(dir.join("nowhere")) });
@@ -208,7 +208,7 @@ mod tests {
             gex_core::disk::write(dir.join("scripts/font.jlb"), format!("DEF on_draw() {{\n\tDRAW_TEXT(10, 10, \"hi\", 16, \"white\", [font: \"{}\"])\n}}\n", f)).unwrap();
         }
         let out = dir.join("export"); // inside the project: not packed into itself
-        let players = std::env::temp_dir().join(format!("gex-pexport-players-{}", std::process::id()));
+        let players = std::env::temp_dir().join(format!("gex-pexport-players-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&players);
         gex_core::disk::create_dir_all(players.join("web")).unwrap();
         for f in ["gex_web.js", "gex_web_bg.wasm"] {
@@ -286,8 +286,8 @@ mod tests {
     fn export_for_other_systems_with_an_icon() {
         use crate::export::Platform;
         let exe = std::path::PathBuf::from(std::env::var("GEX_TEST_WINEXE").expect("GEX_TEST_WINEXE"));
-        let dir = std::env::temp_dir().join(format!("gex-xexport-src-{}", std::process::id()));
-        let out = std::env::var("GEX_TEST_EXPORT_TO").map(std::path::PathBuf::from).unwrap_or_else(|_| std::env::temp_dir().join(format!("gex-xexport-{}", std::process::id())));
+        let dir = std::env::temp_dir().join(format!("gex-xexport-src-{}", gex_core::disk::pid()));
+        let out = std::env::var("GEX_TEST_EXPORT_TO").map(std::path::PathBuf::from).unwrap_or_else(|_| std::env::temp_dir().join(format!("gex-xexport-{}", gex_core::disk::pid())));
         let _ = gex_core::disk::remove_dir_all(&dir);
         let _ = gex_core::disk::remove_dir_all(&out);
         let mut p = super::create_demo(&dir).unwrap();
@@ -316,7 +316,7 @@ mod tests {
 
     #[test]
     fn events_get_their_own_scripts_and_new_things_start_at_zero() {
-        let dir = std::env::temp_dir().join(format!("gex-events-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-events-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn save_branch_as_blueprint_and_make_local() {
-        let dir = std::env::temp_dir().join(format!("gex-branch-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-branch-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn saving_a_blueprint_updates_its_copies_in_other_open_blueprints() {
-        let dir = std::env::temp_dir().join(format!("gex-copies-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-copies-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn saving_everything_writes_only_what_changed() {
-        let dir = std::env::temp_dir().join(format!("gex-only-changed-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-only-changed-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
         // Laid out differently from how GEX writes it (by hand, another version, another computer).
@@ -461,7 +461,7 @@ mod tests {
 
     #[test]
     fn saving_a_blueprint_updates_the_tabs_that_use_it() {
-        let dir = std::env::temp_dir().join(format!("gex-inst-tabs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-inst-tabs-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
         gex_core::disk::write(dir.join("blueprints/area.jblueprint"), r#"(root: (name: "area", kind: Some(Object2D), children: [(name: "Map", kind: Some(TileMap2D), props: {"tileset": Res("res://a.png")})]))"#).unwrap();
@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn files_changed_outside_are_noticed_not_overwritten() {
-        let dir = std::env::temp_dir().join(format!("gex-outside-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-outside-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         super::create_demo(&dir).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());

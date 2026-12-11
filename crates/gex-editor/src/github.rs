@@ -227,7 +227,7 @@ fn answer(mut c: Command, token: &str) -> Result<(u16, serde_json::Value), Strin
 
 /// GitHub calls with a body: the body goes in a file (curl's config already uses stdin).
 fn api_body(token: &str, method: &str, path: &str, body: &serde_json::Value) -> Result<(u16, serde_json::Value), String> {
-    let f = gex_core::disk::temp_dir().join(format!("gex-github-{}-{}.json", std::process::id(), rand_tag()));
+    let f = gex_core::disk::temp_dir().join(format!("gex-github-{}-{}.json", gex_core::disk::pid(), rand_tag()));
     gex_core::disk::write(&f, body.to_string()).map_err(|e| e.to_string())?;
     let mut c = crate::update::curl_cmd();
     c.args(["-sS", "-X", method, "-K", "-", "-w", "\n%{http_code}", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28", "-H", "Content-Type: application/json", "--data-binary"])
@@ -1209,7 +1209,7 @@ mod tests {
         if git_exe().is_none() {
             return;
         }
-        let tmp = std::env::temp_dir().join(format!("gex-github-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("gex-github-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&tmp);
         let (hub, a, b) = (tmp.join("hub.git"), tmp.join("a"), tmp.join("b"));
         gex_core::disk::create_dir_all(&hub).unwrap();

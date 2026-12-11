@@ -334,7 +334,7 @@ fn cache_write(c: &Compress, file: &std::path::Path, d: &Decoded, mips: bool) {
     let path = cache_file(c, file, mips);
     let _ = gex_core::disk::create_dir_all(&c.dir);
     // Written beside it first, so a half-written file is never read.
-    let tmp = path.with_extension(format!("tmp{}", if cfg!(target_arch = "wasm32") { 0 } else { std::process::id() }));
+    let tmp = path.with_extension(format!("tmp{}", if cfg!(target_arch = "wasm32") { 0 } else { gex_core::disk::pid() }));
     if gex_core::disk::write(&tmp, &b).is_ok() && gex_core::disk::rename(&tmp, &path).is_err() {
         let _ = gex_core::disk::remove_file(&tmp);
     }
@@ -392,7 +392,7 @@ mod tests {
             let (lw, lh) = ((40u32 >> l).max(1), (24u32 >> l).max(1));
             assert_eq!(data.len(), (lw.div_ceil(4) * lh.div_ceil(4) * 16) as usize, "level {}", l);
         }
-        let dir = std::env::temp_dir().join(format!("gex-bc7-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-bc7-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::create_dir_all(&dir);
         let file = dir.join("p.png");
         gex_core::disk::write(&file, b"stand-in").unwrap();

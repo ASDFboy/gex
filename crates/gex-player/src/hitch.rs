@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn writes_only_stutters() {
-        let dir = std::env::temp_dir().join(format!("gex-hitch-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-hitch-{}", gex_core::disk::pid()));
         let mut h = HitchLog::new("t");
         h.path = dir.join("t stutters.log");
         let g = FrameStats { total_ms: 2.0, ..Default::default() };

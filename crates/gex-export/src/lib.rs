@@ -117,6 +117,6 @@ pub fn package_name(name: &str) -> String {
 /// A version number that goes up with every export (minutes since 2025), so a phone takes a
 /// newer export as an update.
 pub fn build_number() -> u32 {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let secs = gex_core::time::system_now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     ((secs.saturating_sub(1_735_689_600)) / 60) as u32 + 1
 }

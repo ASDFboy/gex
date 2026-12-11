@@ -99,7 +99,7 @@ fn aseprite_files_come_in() {
 /// the engine sees the new pixels (as a sheet, with its tags as animations).
 #[test]
 fn aseprite_files_stay_aseprite_files() {
-    let dir = std::env::temp_dir().join(format!("gex-sprite-ase-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("gex-sprite-ase-{}", gex_core::disk::pid()));
     let _ = gex_core::disk::remove_dir_all(&dir);
     let p = crate::templates::create_demo(&dir).unwrap();
     let mut st = crate::state::EditorState::new(p);
@@ -213,7 +213,7 @@ fn tilemap_layers_keep_their_tiles() {
 /// slices), and move with the canvas.
 #[test]
 fn slices_are_parts() {
-    let dir = std::env::temp_dir().join(format!("gex-sprite-slices-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("gex-sprite-slices-{}", gex_core::disk::pid()));
     let _ = gex_core::disk::remove_dir_all(&dir);
     let p = crate::templates::create_demo(&dir).unwrap();
     let mut st = crate::state::EditorState::new(p);
@@ -246,7 +246,7 @@ fn slices_are_parts() {
 
 #[test]
 fn pictures_open_and_save_as_themselves() {
-    let dir = std::env::temp_dir().join(format!("gex-sprite-pictures-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("gex-sprite-pictures-{}", gex_core::disk::pid()));
     let _ = gex_core::disk::remove_dir_all(&dir);
     let p = crate::templates::create_demo(&dir).unwrap();
     let mut st = crate::state::EditorState::new(p);

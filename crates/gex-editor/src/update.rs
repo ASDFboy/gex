@@ -278,12 +278,26 @@ pub(crate) fn download(url: &str, to: &Path, max: u64) -> Result<(), String> {
     if !trusted(url) {
         return Err("refused a download from outside GEX's releases".into());
     }
-    let out = curl().args(["--max-time", "900", "--max-filesize"]).arg(max.to_string()).arg("-o").arg(to).arg(url).output().map_err(|e| format!("couldn't run curl: {}", e))?;
-    if !out.status.success() {
-        let _ = gex_core::disk::remove_file(to);
-        return Err(format!("download failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    // In a browser: the release's files are on the editor's own site, beside the page
+    // (players/v<version>/...: GitHub's downloads don't let pages fetch them).
+    #[cfg(target_arch = "wasm32")]
+    {
+        let rel = url.split("/releases/download/").nth(1).unwrap_or_default();
+        let b = crate::web::get(&format!("players/{}", rel)).map_err(|e| format!("download failed: {}", e))?;
+        if b.len() as u64 > max {
+            return Err("download failed: it's bigger than expected".into());
+        }
+        return gex_core::disk::write(to, b).map_err(|e| e.to_string());
     }
-    Ok(())
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let out = curl().args(["--max-time", "900", "--max-filesize"]).arg(max.to_string()).arg("-o").arg(to).arg(url).output().map_err(|e| format!("couldn't run curl: {}", e))?;
+        if !out.status.success() {
+            let _ = gex_core::disk::remove_file(to);
+            return Err(format!("download failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        Ok(())
+    }
 }
 
 pub(crate) fn sha256_file(p: &Path) -> Result<String, String> {
@@ -436,7 +450,7 @@ mod tests {
         assert_eq!(listed_sum(&sums, "gex-linux"), Some(h));
         assert_eq!(listed_sum(&sums, "gex-windows.exe"), None);
         assert_eq!(listed_sum("zz  gex-linux", "gex-linux"), None);
-        let dir = std::env::temp_dir().join(format!("gex-sha-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-sha-{}", gex_core::disk::pid()));
         gex_core::disk::write(&dir, b"abc").unwrap();
         assert_eq!(sha256_file(&dir).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         let _ = gex_core::disk::remove_file(&dir);

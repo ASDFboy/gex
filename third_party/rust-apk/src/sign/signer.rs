@@ -1,6 +1,6 @@
 //! Signing APKs.
 
-use std::fs::File;
+use crate::sfs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::Path;
 

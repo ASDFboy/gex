@@ -13,6 +13,11 @@ mod content;
 mod digest;
 pub mod error;
 mod fs;
+// GEX: files are std's on a computer, GEX's own (in memory) in a browser.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use std::fs as sfs;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use gex_core::disk as sfs;
 pub mod manifest;
 pub mod native;
 pub mod res;

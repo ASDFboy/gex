@@ -1,7 +1,7 @@
 //! Reading existing APKs.
 
 use std::collections::BTreeMap;
-use std::fs::File;
+use crate::sfs::File;
 use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 

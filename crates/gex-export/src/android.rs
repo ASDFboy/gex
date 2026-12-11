@@ -164,7 +164,7 @@ mod tests {
     fn makes_a_signed_apk() {
         let pem = super::new_key("test").unwrap();
         assert!(apk::sign::SigningIdentity::from_pem(&pem).is_ok(), "the key and certificate go together");
-        let dir = std::env::temp_dir().join(format!("gex-apk-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-apk-{}", gex_core::disk::pid()));
         gex_core::disk::create_dir_all(&dir).unwrap();
         // A no-op library with the activity's entry point (see tests/README.md).
         let so = dir.join("libgex_android.so");

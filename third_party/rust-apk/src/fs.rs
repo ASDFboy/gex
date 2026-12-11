@@ -1,17 +1,47 @@
 //! Atomic file output: write to a temporary file beside the target, then
 //! rename it into place, so readers never observe a partial APK.
 
-use std::fs::File;
+use crate::sfs::File;
 use std::path::Path;
 
+#[cfg(not(target_arch = "wasm32"))]
 use tempfile::NamedTempFile;
 
 use crate::error::{Error, FileOperation};
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct Staged {
     temp: NamedTempFile,
 }
 
+/// GEX: in a browser, a file beside the target in GEX's in-memory files, renamed into place.
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct Staged {
+    file: File,
+    path: std::path::PathBuf,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Staged {
+    pub fn beside(target: &Path) -> Result<Self, Error> {
+        let path = target.with_extension("apk-rs.tmp");
+        let file = File::create(&path).map_err(Error::file(FileOperation::Create, &path))?;
+        Ok(Self { file, path })
+    }
+    pub fn file(&mut self) -> &mut File {
+        &mut self.file
+    }
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    pub fn persist(mut self, target: &Path) -> Result<(), Error> {
+        use std::io::Write;
+        self.file.flush().map_err(Error::file(FileOperation::Write, &self.path))?;
+        crate::sfs::rename(&self.path, target).map_err(|source| Error::File { operation: FileOperation::Persist, path: target.to_owned(), source })
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl Staged {
     /// A temporary file in the directory that will contain `target`.
     pub fn beside(target: &Path) -> Result<Self, Error> {

@@ -37,6 +37,17 @@ jobs:
         run: |
           tools/web-editor.sh site/editor
           echo "${GITHUB_SHA::7}" > site/editor/version.txt
+      - name: Players for exports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Export in the browser takes the players from here (GitHub's downloads don't let
+          # pages fetch them): this version's release, when it's out.
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          mkdir -p site/editor/players/v$V
+          gh release download v$V -R ${{ github.repository }} -D site/editor/players/v$V -p SHA256SUMS -p gex-web.zip -p gex-android.zip -p gex-ios.zip -p 'gex-game-*' \
+            || echo "no release v$V yet: exports in the browser wait for it"
+          ls -l site/editor/players/v$V
       - name: Try it in Chromium
         run: |
           (cd .github/ci && zip -qr ../../check-game.zip check-game)

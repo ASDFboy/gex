@@ -9,5 +9,6 @@ disallowed-methods = [
   { path = "std::path::Path::is_dir", reason = "use gex_core::disk::PathExt::fs_is_dir" },
   { path = "std::time::SystemTime::now", reason = "use gex_core::time::system_now (std's panics in a browser)" },
   { path = "std::thread::spawn", reason = "use crate::bg::spawn (no threads in a browser)" },
-  { path = "std::env::temp_dir", reason = "panics in a browser" },
+  { path = "std::env::temp_dir", reason = "use gex_core::disk::temp_dir (std's panics in a browser)" },
+  { path = "std::process::id", reason = "use gex_core::disk::pid (std's panics in a browser)" },
 ]

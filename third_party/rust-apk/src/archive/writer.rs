@@ -1,7 +1,7 @@
 //! Deterministic, aligned archive writing on top of the `zip` crate.
 
 use std::collections::HashSet;
-use std::fs::File;
+use crate::sfs::File;
 use std::io::{self, Read, Seek, Write};
 use std::path::Path;
 

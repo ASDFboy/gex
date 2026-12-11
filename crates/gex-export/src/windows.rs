@@ -49,7 +49,7 @@ mod tests {
     use gex_core::disk::PathExt as _;
     #[test]
     fn setup_round_trip() {
-        let dir = std::env::temp_dir().join(format!("gex-setup-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-setup-test-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         gex_core::disk::create_dir_all(dir.join("game/sub")).unwrap();
         gex_core::disk::write(dir.join("game/project.jproj"), "p").unwrap();
@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn installs_and_uninstalls() {
-        let dir = std::env::temp_dir().join(format!("gex-install-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-install-test-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         gex_core::disk::create_dir_all(dir.join("game")).unwrap();
         gex_core::disk::write(dir.join("game/project.jproj"), "p").unwrap();

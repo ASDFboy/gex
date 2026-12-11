@@ -165,7 +165,7 @@ mod tests {
     /// blueprint's back).
     #[test]
     fn instances_follow_their_blueprint_and_reset() {
-        let dir = std::env::temp_dir().join(format!("gex-overrides-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gex-overrides-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&dir);
         crate::templates::create_demo(&dir).unwrap();
         let bp = dir.join("blueprints");
