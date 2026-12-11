@@ -418,13 +418,16 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
             if st.origin_mode && st.tool == Tool::Scale {
                 st.tool = Tool::Move;
             }
-            for (t, label, key) in [(Tool::Move, "Move", "1"), (Tool::Rotate, "Rotate", "2"), (Tool::Scale, "Scale", "3")] {
+            for (t, label, key) in [(Tool::Move, "Move", "bp.move"), (Tool::Rotate, "Rotate", "bp.rotate"), (Tool::Scale, "Scale", "bp.scale")] {
                 if st.origin_mode && t == Tool::Scale {
                     continue;
                 }
-                if crate::docs::on(ui.selectable_label(st.tool == t, label).tip(format!("Key: {}", key)), ui, "ui:tools").clicked() {
+                if crate::docs::on(ui.selectable_label(st.tool == t, label).tip(crate::shortcuts::tip(label, key)), ui, "ui:tools").clicked() {
                     st.tool = t;
                 }
+            }
+            if ui.selectable_label(st.local_axes, "Local").tip(crate::shortcuts::tip("Move and Rotate handles follow the object's own axes (on) or the world's (off). Scale always uses the object's own.", "bp.local")).clicked() {
+                st.local_axes = !st.local_axes;
             }
             ui.separator();
             let snap0 = ui.label("Snap").rect;
@@ -630,7 +633,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         let placed = |s: ObjectId| st.tree.objects[s].parent.is_some_and(|p| st.tree.objects[p].kind.is_layout());
         let giz = st.selected.filter(|s| st.tree.contains(*s) && (st.tree.objects[*s].kind.is_3d() == st.mode_3d) && !placed(*s)).and_then(|s| {
             let m = st.tree.global_matrix(s);
-            Gizmo::new(&cams, st.mode_3d, st.tool, st.tree.pivot(s), m.to_scale_rotation_translation().1, ppp)
+            Gizmo::new(&cams, st.mode_3d, st.tool, st.tree.pivot(s), m.to_scale_rotation_translation().1, ppp, st.local_axes)
         });
         let dragging = ui.data(|m| m.get_temp::<Drag>(drag_id));
         gizmo_draw = match (&dragging, giz, pointer) {
@@ -665,7 +668,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                     let objects: Vec<(ObjectId, Mat4)> = st.selected_roots().into_iter().map(|i| (i, st.tree.global_matrix(i))).collect();
                     let hm = st.tree.global_matrix(h);
                     let pivot = st.tree.pivot(h);
-                    if let Some(g) = Gizmo::new(&cams, st.mode_3d, st.tool, pivot, hm.to_scale_rotation_translation().1, ppp) {
+                    if let Some(g) = Gizmo::new(&cams, st.mode_3d, st.tool, pivot, hm.to_scale_rotation_translation().1, ppp, st.local_axes) {
                         let starts = objects.iter().map(|(i, _)| (*i, st.tree.objects[*i].transform)).collect();
                         st.begin_change(if st.origin_mode { "drag origin" } else { "drag" });
                         ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot, screen_start: to_px(pp), handle: Handle::Free, giz: g, starts }));

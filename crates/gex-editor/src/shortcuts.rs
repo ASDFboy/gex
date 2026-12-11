@@ -74,6 +74,7 @@ pub const ACTIONS: &[Action] = &[
     a("bp.rotate", B, "Rotate tool", &["2"]),
     a("bp.scale", B, "Scale tool", &["3"]),
     a("bp.origin", B, "Object / Origin handles", &[]),
+    a("bp.local", B, "Local / world axes for Move and Rotate", &[]),
     a("bp.frame", B, "Show the selected objects in the view", &["F"]),
     a("script.replace", C, "Find and replace", &["Ctrl+H"]),
     a("script.help", C, "The command's page (under the cursor)", &["F1"]),

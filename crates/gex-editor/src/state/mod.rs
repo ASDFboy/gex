@@ -153,6 +153,8 @@ pub struct EditorState {
     /// The view's handles move and turn the selected object's origin instead of the object
     /// (the toolbar's Object / Origin switch).
     pub origin_mode: bool,
+    /// Move and Rotate handles follow the selected object's own axes (the toolbar's Local).
+    pub local_axes: bool,
     pub undo: Vec<BlueprintTree>,
     pub redo: Vec<BlueprintTree>,
     last_change: Option<(String, Instant)>,
@@ -280,6 +282,7 @@ impl EditorState {
             docs: Vec::new(),
             tool: Tool::Move,
             origin_mode: false,
+            local_axes: false,
             snap2: 0.0,
             snap3: 0.0,
             snap_angle: 0.0,
