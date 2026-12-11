@@ -134,7 +134,7 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
     ("AXIS", "Input",
      "Two ways:\n\n\
       AXIS(\"a\", \"d\"): a pair of keys as a number: -1 while the first is held, 1 while the second is, 0 for neither or both. The quickest way to write movement.\n\n\
-      AXIS(\"left_x\"): a gamepad stick or trigger from -1 to 1: left_x, left_y, right_x, right_y, lt, rt.",
+      AXIS(\"left_x\"): a gamepad stick or trigger from -1 to 1: left_x, left_y, right_x, right_y, lt, rt. One pad's own: AXIS(\"pad2_left_x\") (pads are numbered as they're plugged in).",
      "DEF on_step(dt) {\n\tx += AXIS(\"left\", \"right\") * 300 * dt\n\ty += AXIS(\"up\", \"down\") * 300 * dt\n}"),
     ("MOUSE_X", "Input",
      "The mouse's x in the game world (2D), following the camera. Use with MOUSE_Y to aim at the mouse.",

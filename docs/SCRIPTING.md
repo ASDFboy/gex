@@ -155,7 +155,10 @@ Key names: `"a"`–`"z"`, `"0"`–`"9"`, `"f1"`…, `"space"`, `"enter"`, `"esca
 work with `KEY_DOWN` too: `"mouse_left"`, `"mouse_right"`, `"mouse_middle"`. Gamepad buttons are
 keys named `"pad_a"`, `"pad_b"`, `"pad_x"`, `"pad_y"`, `"pad_lb"`, `"pad_rb"`, `"pad_lt"`,
 `"pad_rt"`, `"pad_start"`, `"pad_select"`, `"pad_up"`/`"pad_down"`/`"pad_left"`/`"pad_right"`;
-sticks are `AXIS("left_x")` and friends.
+sticks are `AXIS("left_x")` and friends. Those are any pad's; for local multiplayer each pad also
+has its own, numbered in the order they were plugged in: `"pad1_a"`, `"pad2_start"`,
+`AXIS("pad2_left_x")`. Pads work on Windows, Linux, macOS, the web (after the player presses a
+button: browsers ask for that) and iPhone/iPad, but not yet on Android.
 
 **Input actions.** In File → Project settings, give an action a name and some keys (`jump` =
 `space, w, pad_a`). Then `KEY_DOWN("jump")`, `KEY_PRESSED("jump")` and `on_press_jump()` work
@@ -318,7 +321,7 @@ blueprint's sprites and labels by layer, in the order they were drawn.
 | `SET_CURSOR(file, x, y)` | a picture as the mouse pointer (x, y its hot spot); `"hidden"` hides it; NULL brings the normal one back |
 | `MOUSE_Y()` | mouse y in game coordinates |
 | `MOUSE_WHEEL()` | how far the wheel turned this frame |
-| `AXIS(name)` | a gamepad stick or trigger, -1 to 1: left_x, left_y, right_x, right_y, lt, rt |
+| `AXIS(name)` | a gamepad stick or trigger, -1 to 1: left_x, left_y, right_x, right_y, lt, rt (any pad), or one pad's: pad1_left_x, pad2_rt... |
 | `DELTA_TIME()` | seconds since the last frame |
 | `GAME_TIME()` | seconds since the game started |
 | `MOUSE_LOCK(on)` | hides the mouse and keeps it in the window, for mouse-look (Escape frees it in the editor) |
