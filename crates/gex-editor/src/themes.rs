@@ -502,7 +502,8 @@ pub fn font_definitions(t: &Theme) -> egui::FontDefinitions {
     defs
 }
 
-/// Font files on this computer (name, path), for picking one.
+/// Font files on this computer (name, path), for picking one (a browser lists them itself).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn system_fonts() -> Vec<(String, String)> {
     let mut dirs: Vec<std::path::PathBuf> = vec!["/usr/share/fonts".into(), "/usr/local/share/fonts".into(), "/Library/Fonts".into(), "/System/Library/Fonts".into(), "C:\\Windows\\Fonts".into()];
     if let Some(h) = std::env::var_os("HOME") {

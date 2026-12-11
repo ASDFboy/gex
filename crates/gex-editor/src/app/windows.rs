@@ -40,6 +40,11 @@ impl EditorApp {
             let u = &mut self.updater;
             theme::title(ui, "Updates");
             ui.label(RichText::new(format!("GEX {}", crate::update::VERSION)).strong().color(theme::text()));
+            // (A browser loads the newest GEX each time the page opens: nothing to install.)
+            if cfg!(target_arch = "wasm32") {
+                ui.label(RichText::new("In the browser, GEX is always the newest version: the page loads it each time it opens.").color(theme::text_dim()));
+                return;
+            }
             let status = match &u.state {
                 State::Off => "Not checked.".to_string(),
                 State::Checking => "Checking for a new version…".to_string(),

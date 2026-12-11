@@ -279,10 +279,21 @@ impl eframe::App for EditorApp {
             if let Some(p) = &mut st.playing {
                 p.locked = self.cursor_locked;
             }
-            // Files dropped on the window go into the project.
-            let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
-            if !dropped.is_empty() {
-                st.import_files(&dropped);
+            // Files dropped on the window go into the project (in a browser: once read, through
+            // the Assets panel, as Import files does).
+            #[cfg(target_arch = "wasm32")]
+            {
+                let files: Vec<_> = ctx.input(|i| i.raw.dropped_files.clone());
+                if !files.is_empty() {
+                    crate::web::dropped(files);
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
+                if !dropped.is_empty() {
+                    st.import_files(&dropped);
+                }
             }
         }
         if crate::themes::current().layout.bar_bottom && self.st.is_some() {

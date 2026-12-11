@@ -29,6 +29,10 @@ extern "C" {
     fn page_mount(name: &str);
     #[wasm_bindgen(js_namespace = gexPage, js_name = canPickFolder)]
     fn page_can_pick_folder() -> bool;
+    #[wasm_bindgen(js_namespace = gexPage, js_name = localFonts)]
+    async fn page_local_fonts() -> JsValue;
+    #[wasm_bindgen(js_namespace = gexPage, js_name = fontFile)]
+    async fn page_font_file(i: u32) -> JsValue;
     #[wasm_bindgen(js_namespace = gexPage, js_name = pickFiles)]
     async fn page_pick_files(accept: &str, multiple: bool) -> JsValue;
     #[wasm_bindgen(js_namespace = gexPage, js_name = download)]
@@ -46,11 +50,57 @@ static FILES: std::sync::Mutex<Vec<(String, Vec<std::path::PathBuf>)>> = std::sy
 pub fn pick_files(key: &str, exts: &[&str], multiple: bool) {
     let accept = exts.iter().map(|e| format!(".{}", e)).collect::<Vec<_>>().join(",");
     let key = key.to_string();
+    wasm_bindgen_futures::spawn_local(async move { files_in(key, page_pick_files(&accept, multiple).await, None) });
+}
+
+/// Files dropped on the page while a project is open: they come in as if picked with Import
+/// files (`appearance::dialog::MANY`).
+pub fn dropped(files: Vec<std::sync::Arc<dyn eframe::egui::DroppedFile + Send + Sync>>) {
     wasm_bindgen_futures::spawn_local(async move {
-        let v = page_pick_files(&accept, multiple).await;
+        let list = js_sys::Array::new();
+        for f in files {
+            if let Ok(b) = f.bytes_async().await {
+                let pair = js_sys::Array::new();
+                pair.push(&JsValue::from_str(&f.path().to_string_lossy()));
+                pair.push(&js_sys::Uint8Array::from(&b[..]));
+                list.push(&pair);
+            }
+        }
+        files_in(crate::appearance::dialog::MANY.to_string(), list.into(), None);
+    });
+}
+
+/// Fonts on the computer (Chrome, Edge), by name: None until the browser has answered (asked
+/// the first time; empty if it can't or wasn't allowed).
+pub fn local_fonts() -> Option<Vec<String>> {
+    static FONTS: std::sync::Mutex<(bool, Option<Vec<String>>)> = std::sync::Mutex::new((false, None));
+    let mut f = FONTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !f.0 {
+        f.0 = true;
+        wasm_bindgen_futures::spawn_local(async {
+            let v = page_local_fonts().await;
+            let names: Vec<String> = v.dyn_into::<js_sys::Array>().map(|a| a.iter().filter_map(|n| n.as_string()).collect()).unwrap_or_default();
+            FONTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).1 = Some(names);
+            if let Some(c) = CTX.get() {
+                c.request_repaint();
+            }
+        });
+    }
+    f.1.clone()
+}
+
+/// The file of computer font `i` (of `local_fonts`), for `key` (see `take_files`).
+pub fn local_font_file(key: &str, i: usize) {
+    let key = key.to_string();
+    wasm_bindgen_futures::spawn_local(async move { files_in(key, page_font_file(i as u32).await, Some("/gex/fonts".into())) });
+}
+
+/// Files the page handed over ([[name, bytes]...]) into /tmp/picked, for `key`.
+fn files_in(key: String, v: JsValue, dir: Option<std::path::PathBuf>) {
+    {
         let list: js_sys::Array = v.dyn_into().unwrap_or_default();
         let stamp = gex_core::time::system_now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-        let dir = Path::new("/tmp/picked").join(stamp.to_string());
+        let dir = dir.unwrap_or_else(|| Path::new("/tmp/picked").join(stamp.to_string()));
         let mut paths = Vec::new();
         for e in list.iter() {
             let Ok(e) = e.dyn_into::<js_sys::Array>() else { continue };
@@ -65,7 +115,7 @@ pub fn pick_files(key: &str, exts: &[&str], multiple: bool) {
         if let Some(c) = CTX.get() {
             c.request_repaint();
         }
-    });
+    }
 }
 
 /// Whether files for `key` came in (and wait to be taken).

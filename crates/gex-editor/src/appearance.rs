@@ -541,6 +541,7 @@ fn shapes_ui(ui: &mut egui::Ui, t: &mut Theme) {
 
 /// A font: GEX's own, one on this computer, or a file.
 fn font_pick(ui: &mut egui::Ui, label: &str, help: &str, path: &mut String) {
+    #[cfg(not(target_arch = "wasm32"))]
     static FONTS: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
     ui.horizontal(|ui| {
         let shown = if path.is_empty() { "GEX's own".to_string() } else { std::path::Path::new(path.as_str()).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() };
@@ -548,9 +549,27 @@ fn font_pick(ui: &mut egui::Ui, label: &str, help: &str, path: &mut String) {
             if ui.selectable_label(path.is_empty(), "GEX's own").clicked() {
                 path.clear();
             }
+            #[cfg(not(target_arch = "wasm32"))]
             for (name, p) in FONTS.get_or_init(themes::system_fonts) {
                 if ui.selectable_label(path == p, name).clicked() {
                     *path = p.clone();
+                }
+            }
+            // In a browser: the computer's fonts as the browser lists them (Chrome, Edge).
+            #[cfg(target_arch = "wasm32")]
+            match crate::web::local_fonts() {
+                None => {
+                    ui.label(RichText::new("Asking the browser for this computer's fonts…").small().color(theme::text_dim()));
+                }
+                Some(list) if list.is_empty() => {
+                    ui.label(RichText::new("This browser doesn't share the computer's fonts (Chrome and Edge do, if allowed): use File… instead.").small().color(theme::text_dim()));
+                }
+                Some(list) => {
+                    for (i, name) in list.iter().enumerate() {
+                        if ui.selectable_label(false, name).clicked() {
+                            crate::web::local_font_file(&format!("Font: {}", label), i);
+                        }
+                    }
                 }
             }
         });

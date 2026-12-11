@@ -561,6 +561,14 @@ impl Store {
             self.elsewhere(ui);
             return;
         }
+        // ambientCG doesn't let web pages download from it (no CORS): its site, then drop the .zip.
+        if cfg!(target_arch = "wasm32") && self.source == Source::AmbientCg {
+            ui.label("ambientCG doesn't let web pages download from it, so in the browser GEX can't bring its assets in by itself. Download them on ambientcg.com and drop the .zip on GEX (it's unpacked into the open folder).");
+            if ui.button("Open ambientcg.com").clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab("https://ambientcg.com"));
+            }
+            return;
+        }
         let mut search = false;
         ui.horizontal(|ui| {
             for k in kinds(self.source) {

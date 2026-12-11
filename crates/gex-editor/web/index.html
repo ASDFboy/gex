@@ -98,6 +98,14 @@
       // (Not inside another site's frame: browsers don't allow folder pickers there.)
       canPickFolder: () => "showDirectoryPicker" in window && window.self === window.top,
       pickZip: () => pick(".zip,application/zip"),
+      // Fonts on the computer (Chrome, Edge: the browser asks first): their names, then one's file.
+      async localFonts() { try { this.fonts = await queryLocalFonts(); return this.fonts.map(f => f.fullName); } catch (e) { return []; } },
+      async fontFile(i) {
+        const f = (this.fonts || [])[i]; if (!f) return [];
+        const b = new Uint8Array(await (await f.blob()).arrayBuffer());
+        const otf = b[0] === 0x4f && b[1] === 0x54 && b[2] === 0x54 && b[3] === 0x4f;
+        return [[f.postscriptName + (otf ? ".otf" : ".ttf"), b]];
+      },
       pickFiles: (accept, multiple) => new Promise(ok => {
         const i = document.createElement("input");
         i.type = "file"; i.accept = accept; i.multiple = multiple;
