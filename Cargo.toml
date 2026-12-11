@@ -45,6 +45,12 @@ debug = false
 opt-level = 3
 lto = "thin"
 strip = true
+# The game runtime and the JLB interpreter each compile as one unit, so the compiler can inline
+# across their files (split by feature) as if they were one: the heavy-scene frame stays as fast.
+[profile.release.package.gex-script]
+codegen-units = 1
+[profile.release.package.jlb]
+codegen-units = 1
 
 # GEX's own copies of egui's drawing parts, for themes: surfaces say what they are (a button,
 # a window...) so a theme can draw them its own way, and egui-wgpu can draw what's behind a
