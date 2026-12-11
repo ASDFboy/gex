@@ -370,6 +370,7 @@ fn paint_tiles(ui: &egui::Ui, st: &mut EditorState, resp: &egui::Response, at: O
 /// Every object whose drawing overlaps a rectangle of the view (box select), in view pixels.
 fn pick_box(st: &EditorState, list: &RenderList, cams: &Cameras, a: Vec2, b: Vec2) -> Vec<ObjectId> {
     let (lo, hi) = (a.min(b), a.max(b));
+    let inside = crate::view_tools::prefs().box_inside;
     let mut out: Vec<ObjectId> = Vec::new();
     let mut take = |id: ObjectId, pts: &[Vec2]| {
         if pts.is_empty() || out.contains(&id) {
@@ -380,7 +381,8 @@ fn pick_box(st: &EditorState, list: &RenderList, cams: &Cameras, a: Vec2, b: Vec
             mn = mn.min(*p);
             mx = mx.max(*p);
         }
-        if mn.x <= hi.x && mx.x >= lo.x && mn.y <= hi.y && mx.y >= lo.y {
+        let hit = if inside { mn.x >= lo.x && mx.x <= hi.x && mn.y >= lo.y && mx.y <= hi.y } else { mn.x <= hi.x && mx.x >= lo.x && mn.y <= hi.y && mx.y >= lo.y };
+        if hit {
             out.push(id);
         }
     };

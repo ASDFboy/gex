@@ -182,6 +182,12 @@ pub(super) fn editor_settings_page(ui: &mut egui::Ui) {
         ui.checkbox(&mut d.colliders, "outlined");
         ui.end_row();
     });
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label("Box select takes");
+        ui.radio_value(&mut p.box_inside, false, "what it touches");
+        ui.radio_value(&mut p.box_inside, true, "only what's wholly inside").tip("Dragging a box on empty space in the blueprint view selects only objects that fit inside it");
+    });
     ui.add_space(8.0);
     theme::title(ui, "Grid");
     ui.label(RichText::new("The grid in the blueprint view: how big its squares are and where they start, from the blueprint's origin. (Far out, squares are shown doubled so the grid stays readable.)").small().color(theme::text_dim()));

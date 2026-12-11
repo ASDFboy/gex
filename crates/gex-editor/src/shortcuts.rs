@@ -283,6 +283,12 @@ pub fn keys(id: &str) -> Vec<Chord> {
     })
 }
 
+/// A system key that can't be changed (Cut, Copy, Paste: the clipboard's own), written the
+/// way the registry's keys are ("Ctrl+C"; "Cmd+C" on a Mac).
+pub fn system(key: &str) -> String {
+    format!("{}{}", if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" }, key)
+}
+
 /// The first key, as shown in menus and tips ("" when it has none).
 pub fn label(id: &str) -> String {
     keys(id).first().map(|c| c.text()).unwrap_or_default()
