@@ -70,12 +70,29 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         "MUSIC" => {
             let f = text_arg(name, a, 0)?;
             let r = st.audio.music(&st.vfs, &f, num_arg(a, 1, 1.0) as f32);
-            r.map_err(jlb::value::fault)?;
-            Ok(Value::Null)
+            Ok(num(r.map_err(jlb::value::fault)? as f64))
         }
         "VOLUME" => {
-            st.audio.master = num_arg(a, 0, 1.0).clamp(0.0, 4.0) as f32;
+            match a.first() {
+                None | Some(Value::Null) => return Ok(num(st.audio.master as f64)),
+                Some(_) => st.audio.set_master(num_arg(a, 0, 1.0).clamp(0.0, 4.0) as f32),
+            }
             Ok(Value::Null)
+        }
+        "SOUND_VOLUME" => {
+            // A sound from PLAY_SOUND, SFX or MUSIC by its id, or "music".
+            let id = match a.first() {
+                Some(Value::Text(t)) if t.eq_ignore_ascii_case("music") => st.audio.music_id(),
+                Some(v) => as_f64(v).unwrap_or(0.0) as u64,
+                None => return err("SOUND_VOLUME: which sound? SOUND_VOLUME(id, volume)"),
+            };
+            match a.get(1) {
+                None | Some(Value::Null) => Ok(st.audio.volume_of(id).map(|v| num(v as f64)).unwrap_or(Value::Null)),
+                Some(_) => {
+                    st.audio.set_volume(id, num_arg(a, 1, 1.0).clamp(0.0, 4.0) as f32);
+                    Ok(Value::Null)
+                }
+            }
         }
         _ => {
             mine = false;

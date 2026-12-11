@@ -231,8 +231,9 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 | `STOP_SOUND(id)` | stops a sound from PLAY_SOUND (NULL stops every sound) |
 | `PLAY(object)` | starts a Sound object |
 | `STOP(object)` | stops a Sound object |
-| `MUSIC(file, volume)` | plays a looping music track, replacing the last one ("" stops it) |
-| `VOLUME(level)` | the master volume, 0 to 1 |
+| `MUSIC(file, volume)` | plays a looping music track, replacing the last one ("" stops it); gives its id |
+| `VOLUME(level)` | the master volume, 0 to 1, for every sound (also ones already playing); `VOLUME()` gives it |
+| `SOUND_VOLUME(id, volume)` | changes one playing sound's own volume (an id from PLAY_SOUND, SFX or MUSIC, or "music") |
 
 ### Animation, particles and tiles
 

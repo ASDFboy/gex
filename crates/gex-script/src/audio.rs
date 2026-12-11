@@ -298,7 +298,11 @@ pub struct Audio {
     players: HashMap<u64, rodio::Player>,
     /// Sound object → the sound it's playing.
     pub by_object: HashMap<gex_core::ObjectId, u64>,
-    music: Option<rodio::Player>,
+    /// The music (MUSIC) and its id; kept apart from the other sounds.
+    music: Option<(u64, rodio::Player)>,
+    /// Each sound's own volume (before `master`), the music's too, so changing the master
+    /// volume reaches sounds that are already playing.
+    volumes: HashMap<u64, f32>,
     /// Each playing sound's balance.
     pans: HashMap<u64, Arc<AtomicU32>>,
     next: u64,
@@ -309,7 +313,7 @@ pub struct Audio {
 
 impl Default for Audio {
     fn default() -> Self {
-        Audio { device: None, tried: false, players: HashMap::new(), by_object: HashMap::new(), music: None, pans: HashMap::new(), next: 1, master: 1.0, cache: HashMap::new() }
+        Audio { device: None, tried: false, players: HashMap::new(), by_object: HashMap::new(), music: None, volumes: HashMap::new(), pans: HashMap::new(), next: 1, master: 1.0, cache: HashMap::new() }
     }
 }
 
@@ -381,6 +385,7 @@ impl Audio {
         let id = self.next;
         self.next += 1;
         self.players.insert(id, player);
+        self.volumes.insert(id, volume);
         self.pans.insert(id, pan);
         Ok(id)
     }
@@ -396,6 +401,7 @@ impl Audio {
         let id = self.next;
         self.next += 1;
         self.players.insert(id, player);
+        self.volumes.insert(id, volume);
         Ok(id)
     }
 
@@ -412,6 +418,7 @@ impl Audio {
         let id = self.next;
         self.next += 1;
         self.players.insert(id, player);
+        self.volumes.insert(id, volume);
         Ok(id)
     }
 
@@ -430,15 +437,20 @@ impl Audio {
         if let Some(p) = self.players.remove(&id) {
             p.stop();
         }
+        if self.music.as_ref().is_some_and(|(m, _)| *m == id) {
+            self.music.take().unwrap().1.stop();
+        }
+        self.volumes.remove(&id);
     }
 
     pub fn stop_all(&mut self) {
         for (_, p) in self.players.drain() {
             p.stop();
         }
-        if let Some(m) = self.music.take() {
+        if let Some((_, m)) = self.music.take() {
             m.stop();
         }
+        self.volumes.clear();
         self.by_object.clear();
     }
 
@@ -452,30 +464,59 @@ impl Audio {
         }
     }
 
+    /// A sound's own volume (the music's too, by its id); the master volume multiplies it.
     pub fn set_volume(&mut self, id: u64, v: f32) {
-        if let Some(p) = self.players.get(&id) {
+        if !self.volumes.contains_key(&id) {
+            return;
+        }
+        self.volumes.insert(id, v);
+        let p = self.players.get(&id).or(self.music.as_ref().filter(|(m, _)| *m == id).map(|(_, p)| p));
+        if let Some(p) = p {
             p.set_volume(v * self.master);
         }
     }
 
+    /// A playing sound's own volume (NULL-like None when it isn't playing).
+    pub fn volume_of(&self, id: u64) -> Option<f32> {
+        self.volumes.get(&id).copied()
+    }
+
+    /// The music's id (0 when none is playing).
+    pub fn music_id(&self) -> u64 {
+        self.music.as_ref().map(|(m, _)| *m).unwrap_or(0)
+    }
+
+    /// The master volume, for every sound: also the ones already playing and the music.
+    pub fn set_master(&mut self, m: f32) {
+        self.master = m;
+        for (id, p) in self.players.iter().chain(self.music.as_ref().map(|(i, p)| (i, p))) {
+            p.set_volume(self.volumes.get(id).copied().unwrap_or(1.0) * m);
+        }
+    }
+
     /// Plays a looping music track, replacing the last one ("" stops the music).
-    pub fn music(&mut self, vfs: &Vfs, path: &str, volume: f32) -> Result<(), String> {
-        if let Some(m) = self.music.take() {
+    pub fn music(&mut self, vfs: &Vfs, path: &str, volume: f32) -> Result<u64, String> {
+        if let Some((old, m)) = self.music.take() {
             m.stop();
+            self.volumes.remove(&old);
         }
         if path.is_empty() {
-            return Ok(());
+            return Ok(0);
         }
         let id = self.play(vfs, path, volume, 1.0, true)?;
-        self.music = self.players.remove(&id);
-        Ok(())
+        if let Some(p) = self.players.remove(&id) {
+            self.music = Some((id, p));
+        }
+        Ok(id)
     }
 
     /// Drops finished sounds.
     pub fn tidy(&mut self) {
         self.players.retain(|_, p| !p.empty());
-        let live: std::collections::HashSet<u64> = self.players.keys().copied().collect();
+        let mut live: std::collections::HashSet<u64> = self.players.keys().copied().collect();
+        live.insert(self.music_id());
         self.pans.retain(|k, _| live.contains(k));
+        self.volumes.retain(|k, _| live.contains(k));
         self.by_object.retain(|_, id| live.contains(id));
     }
 }
@@ -483,6 +524,38 @@ impl Audio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sound with no device behind it (rodio's own queue), as `play` or `music` keep it.
+    fn fake(a: &mut Audio, volume: f32, music: bool) -> u64 {
+        let (p, _out) = rodio::Player::new();
+        std::mem::forget(_out);
+        p.set_volume(volume * a.master);
+        let id = a.next;
+        a.next += 1;
+        a.volumes.insert(id, volume);
+        if music {
+            a.music = Some((id, p));
+        } else {
+            a.players.insert(id, p);
+        }
+        id
+    }
+
+    #[test]
+    fn master_volume_reaches_playing_sounds_and_the_music() {
+        let mut a = Audio::default();
+        let s = fake(&mut a, 0.8, false);
+        let m = fake(&mut a, 0.5, true);
+        a.set_master(0.5);
+        assert!((a.players[&s].volume() - 0.4).abs() < 1e-5, "a playing sound follows VOLUME");
+        assert!((a.music.as_ref().unwrap().1.volume() - 0.25).abs() < 1e-5, "so does the music");
+        // Each keeps its own volume, which can change while it plays.
+        a.set_volume(m, 1.0);
+        assert!((a.music.as_ref().unwrap().1.volume() - 0.5).abs() < 1e-5);
+        assert_eq!((a.volume_of(s), a.volume_of(m), a.music_id()), (Some(0.8), Some(1.0), m));
+        a.stop(m);
+        assert_eq!((a.music_id(), a.volume_of(m)), (0, None));
+    }
 
     #[test]
     fn panning_moves_sound_between_sides() {
