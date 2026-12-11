@@ -8,8 +8,9 @@ const { chromium } = require('playwright');
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await b.newPage({ viewport: { width: 1500, height: 900 } });
   const bad = [];
+  let probing = false;
   p.on('pageerror', e => bad.push('page error: ' + e.message));
-  p.on('console', m => { if (m.type() === 'error') bad.push('console: ' + m.text()); console.log(m.type() + ': ' + m.text().slice(0, 300)); });
+  p.on('console', m => { if (m.type() === 'error' && !probing) bad.push('console: ' + m.text()); console.log(m.type() + ': ' + m.text().slice(0, 300)); });
   await p.goto(url);
   await p.waitForFunction(() => document.getElementById('gex-status').textContent === '', null, { timeout: 120000 });
   await p.waitForTimeout(3000);
@@ -25,6 +26,14 @@ const { chromium } = require('playwright');
   await p.screenshot({ path: out + '-3.png' });
   const status = await p.textContent('#gex-status');
   if (status) bad.push('status: ' + status);
+  // Which online sources a web page may download from (Find assets online, Lospec palettes):
+  // only reported, since it's up to those sites.
+  probing = true;
+  const sources = ['https://api.polyhaven.com/assets?t=textures', 'https://cdn.polyhaven.com/asset_img/thumbs/rock_wall.png?height=128', 'https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/rock_wall/rock_wall_diff_1k.png', 'https://ambientcg.com/api/v2/full_json?limit=1', 'https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/128-PNG/Rock030.png', 'https://ambientcg.com/get?file=Rock030_1K-PNG.zip', 'https://lospec.com/palette-list/sweetie-16.json', 'https://api.github.com/zen'];
+  for (const u of sources) {
+    const r = await p.evaluate(async u => { try { const x = await fetch(u); return 'ok ' + x.status; } catch (e) { return 'blocked (' + e.message + ')'; } }, u);
+    console.log('online source ' + u + ': ' + r);
+  }
   await b.close();
   if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
   console.log('the browser editor works');
