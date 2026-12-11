@@ -97,8 +97,6 @@ pub(super) struct FileData {
     pub(super) slices: Vec<Part>,
 }
 
-/// A slice: a named box of the sprite (the picture's parts, which a Sprite2D can show by name).
-
 /// A sprite in memory: every cel is width × height RGBA (not premultiplied).
 #[derive(Clone, PartialEq, Debug)]
 pub struct Doc {

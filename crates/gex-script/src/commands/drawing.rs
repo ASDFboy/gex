@@ -3,7 +3,7 @@
 use super::*;
 
 /// Runs `name` if it's one of this group's commands; None if it isn't.
-pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &Vec<Value>) -> Option<R<Value>> {
+pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &[Value]) -> Option<R<Value>> {
     let mut mine = true;
     let r: R<Value> = (|| match name {
         "VIDEO_PLAY" | "VIDEO_PAUSE" => {
@@ -15,7 +15,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         }
         "VIDEO_SEEK" => {
             let id = target(st, a.first())?;
-            let t = num_arg(&a, 1, 0.0).max(0.0);
+            let t = num_arg(a, 1, 0.0).max(0.0);
             if let Some(crate::world::Video { player: Some(p), path }) = st.videos.get_mut(&id) {
                 p.seek(t);
                 st.audio.stop(p.sound);
@@ -37,7 +37,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         }
         "DRAW_RECT" | "DRAW_CIRCLE" | "DRAW_LINE" | "DRAW_TEXT" | "DRAW_IMAGE" | "DRAW_SPRITE" => {
             use gex_core::render::{Label, Region, Sprite};
-            let (a, o) = split_opts(&a);
+            let (a, o) = split_opts(a);
             let o = o.as_ref();
             let n = |i| num_arg(a, i, 0.0) as f32;
             let rot = opt_num(o, "rotation", 0.0) as f32;
@@ -214,7 +214,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(Value::Null)
         }
         "IMAGE_SIZE" => {
-            let file = text_arg(name, &a, 0)?;
+            let file = text_arg(name, a, 0)?;
             let vfs = &st.vfs;
             Ok(match st.images.size(vfs, &file) {
                 Some([w, h]) => {
@@ -228,7 +228,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         }
         "SET_PICTURE" => {
             let id = target(st, a.first())?;
-            let file = text_arg(name, &a, 1)?;
+            let file = text_arg(name, a, 1)?;
             let Some(size) = st.images.size(&st.vfs, &file) else {
                 return err(format!("can't read the picture {}", file));
             };
@@ -261,12 +261,12 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
                 _ => String::new(),
             };
             let vfs = &st.vfs;
-            let [w, h] = st.images.text_size(vfs, &text, num_arg(&a, 1, 16.0) as f32, &font, num_arg(&a, 3, 0.0) as f32);
+            let [w, h] = st.images.text_size(vfs, &text, num_arg(a, 1, 16.0) as f32, &font, num_arg(a, 3, 0.0) as f32);
             Ok(jlb::embed::named_table(vec![("w", crate::convert::decimal_num((w as f64 * 100.0).round() / 100.0)), ("h", crate::convert::decimal_num((h as f64 * 100.0).round() / 100.0))]))
         }
         "TO_SCREEN" | "TO_WORLD" => {
             let m = if name == "TO_SCREEN" { st.screen_fix.get().inverse() } else { st.screen_fix.get() };
-            let p = m.transform_point3(glam::Vec3::new(num_arg(&a, 0, 0.0) as f32, num_arg(&a, 1, 0.0) as f32, 0.0));
+            let p = m.transform_point3(glam::Vec3::new(num_arg(a, 0, 0.0) as f32, num_arg(a, 1, 0.0) as f32, 0.0));
             Ok(jlb::embed::named_table(vec![("x", num(p.x as f64)), ("y", num(p.y as f64))]))
         }
         "CLEAR_CANVAS" => {
@@ -278,7 +278,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(Value::Null)
         }
         "SURFACE_CREATE" => {
-            let (w, h) = (num_arg(&a, 0, 256.0).clamp(1.0, 8192.0) as u32, num_arg(&a, 1, 256.0).clamp(1.0, 8192.0) as u32);
+            let (w, h) = (num_arg(a, 0, 256.0).clamp(1.0, 8192.0) as u32, num_arg(a, 1, 256.0).clamp(1.0, 8192.0) as u32);
             if st.surfaces.len() >= 256 {
                 return err("too many surfaces (256): let go of ones not needed with SURFACE_FREE");
             }
@@ -288,7 +288,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(Value::text(&key))
         }
         "SURFACE_FREE" => {
-            let key = text_arg(name, &a, 0)?;
+            let key = text_arg(name, a, 0)?;
             if st.surfaces.remove(&key).is_some() {
                 st.surfaces_freed.borrow_mut().push(key);
             }

@@ -21,6 +21,7 @@ use crate::state::EditorState;
 use crate::theme;
 
 pub use gex_assets::aseprite::Tiles;
+/// A slice: a named box of the sprite (the picture's parts, which a Sprite2D can show by name).
 pub use gex_core::render::Part;
 use image::ImageEncoder as _;
 

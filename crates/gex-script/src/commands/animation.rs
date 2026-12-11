@@ -3,12 +3,12 @@
 use super::*;
 
 /// Runs `name` if it's one of this group's commands; None if it isn't.
-pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &Vec<Value>) -> Option<R<Value>> {
+pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &[Value]) -> Option<R<Value>> {
     let mut mine = true;
     let r: R<Value> = (|| match name {
         "BURST" => {
             let id = target(st, a.first())?;
-            let n = num_arg(&a, 1, 20.0).max(0.0) as usize;
+            let n = num_arg(a, 1, 20.0).max(0.0) as usize;
             let st = &mut *st;
             match st.tree.objects[id].kind {
                 gex_core::ObjectKind::Particles2D => st.particles.entry(id).or_default().spawn(&st.tree, id, n),
@@ -35,7 +35,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             let joints: Vec<glam::Mat4> = model.pose(anim, t).iter().zip(&model.joints).map(|(m, j)| world * *m * j.inverse_bind.inverse()).collect();
             let parents: Vec<Option<usize>> = model.joints.iter().map(|j| j.parent).collect();
             let ibs: Vec<glam::Mat4> = model.joints.iter().map(|j| j.inverse_bind).collect();
-            let v = glam::Vec3::new(num_arg(&a, 1, 0.0) as f32, num_arg(&a, 2, 0.0) as f32, num_arg(&a, 3, 0.0) as f32);
+            let v = glam::Vec3::new(num_arg(a, 1, 0.0) as f32, num_arg(a, 2, 0.0) as f32, num_arg(a, 3, 0.0) as f32);
             st.anims.remove(&id);
             let st = &mut *st;
             st.physics.ragdoll(&st.tree, id, &joints, &parents, &ibs, v);
@@ -43,7 +43,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         }
         "PLAY_CLIP" => {
             let id = target(st, a.first())?;
-            let name = text_arg(name, &a, 1)?;
+            let name = text_arg(name, a, 1)?;
             if st.tree.objects[id].kind != gex_core::ObjectKind::Animator {
                 return err(format!("{} isn't an Animator", st.tree.objects[id].name));
             }
@@ -66,7 +66,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         }
         "ANIMATE" => {
             let id = target(st, a.first())?;
-            let anim = text_arg(name, &a, 1)?;
+            let anim = text_arg(name, a, 1)?;
             // Already playing it: carry on (so calling ANIMATE every frame is fine).
             let restart = a.get(2).is_some_and(|v| matches!(v, Value::Bool(true)));
             let same = st.tree.objects[id].text("animation") == anim && st.anims.get(&id).is_none_or(|(n, _, ended)| *n == anim && !ended);

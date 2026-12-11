@@ -3,7 +3,7 @@
 use super::*;
 
 /// Runs `name` if it's one of this group's commands; None if it isn't.
-pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &Vec<Value>) -> Option<R<Value>> {
+pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &[Value]) -> Option<R<Value>> {
     let mut mine = true;
     let r: R<Value> = (|| match name {
         "COLLIDING" => {
@@ -22,22 +22,22 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         }
         "MOVE" => {
             let id = target(st, a.first())?;
-            let d = glam::Vec3::new(num_arg(&a, 1, 0.0) as f32, num_arg(&a, 2, 0.0) as f32, num_arg(&a, 3, 0.0) as f32);
+            let d = glam::Vec3::new(num_arg(a, 1, 0.0) as f32, num_arg(a, 2, 0.0) as f32, num_arg(a, 3, 0.0) as f32);
             st.area_cache.get_mut().moved(id);
             let g = st.physics.move_object(&mut st.tree, id, d).map_err(jlb::value::fault)?;
             Ok(Value::Bool(g))
         }
         "IMPULSE" => {
             let id = target(st, a.first())?;
-            let v = glam::Vec3::new(num_arg(&a, 1, 0.0) as f32, num_arg(&a, 2, 0.0) as f32, num_arg(&a, 3, 0.0) as f32);
+            let v = glam::Vec3::new(num_arg(a, 1, 0.0) as f32, num_arg(a, 2, 0.0) as f32, num_arg(a, 3, 0.0) as f32);
             st.physics.impulse(&st.tree, id, v);
             Ok(Value::Null)
         }
         "RAYCAST" | "RAYCAST_3D" => {
             let three = name == "RAYCAST_3D";
-            let n = |i| num_arg(&a, i, 0.0) as f32;
+            let n = |i| num_arg(a, i, 0.0) as f32;
             let (len_i, ign_i) = if three { (6, 7) } else { (4, 5) };
-            let max = num_arg(&a, len_i, if three { 1000.0 } else { 100000.0 }) as f32;
+            let max = num_arg(a, len_i, if three { 1000.0 } else { 100000.0 }) as f32;
             let ignore = match a.get(ign_i) {
                 None | Some(Value::Null) => None,
                 v => Some(target(st, v)?),
@@ -72,7 +72,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             let t = gex_assets::terrain::cached(&st.vfs, n.text("heightmap"), detail).map_err(|e| jlb::value::fault(format!("HEIGHT_AT: {}", e)))?;
             let m = st.tree.global_matrix(id);
             // Into the ground's own space, then the height there back out to the world.
-            let p = m.inverse().transform_point3(glam::Vec3::new(num_arg(&a, 1, 0.0) as f32, 0.0, num_arg(&a, 2, 0.0) as f32));
+            let p = m.inverse().transform_point3(glam::Vec3::new(num_arg(a, 1, 0.0) as f32, 0.0, num_arg(a, 2, 0.0) as f32));
             if p.x.abs() > 0.5 || p.z.abs() > 0.5 {
                 return Ok(Value::Null);
             }

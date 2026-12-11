@@ -3,7 +3,7 @@
 use super::*;
 
 /// Runs `name` if it's one of this group's commands; None if it isn't.
-pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &Vec<Value>) -> Option<R<Value>> {
+pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &[Value]) -> Option<R<Value>> {
     let mut mine = true;
     let r: R<Value> = (|| match name {
         "USE_DOOR" => {

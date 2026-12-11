@@ -3,14 +3,14 @@
 use super::*;
 
 /// Runs `name` if it's one of this group's commands; None if it isn't.
-pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &Vec<Value>) -> Option<R<Value>> {
+pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &[Value]) -> Option<R<Value>> {
     let mut mine = true;
     let r: R<Value> = (|| match name {
         "DELTA_TIME" => Ok(num(st.dt)),
         "GAME_TIME" => Ok(num(st.time)),
         "CHANGE_BLUEPRINT" => {
-            let blueprint = text_arg(name, &a, 0)?;
-            let fade = num_arg(&a, 1, 0.0) as f32;
+            let blueprint = text_arg(name, a, 0)?;
+            let fade = num_arg(a, 1, 0.0) as f32;
             if fade > 0.0 {
                 if st.fade.as_ref().is_none_or(|f| f.to_blueprint.is_none()) {
                     let color = match a.get(2) {
@@ -25,8 +25,8 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(Value::Null)
         }
         "SHAKE" => {
-            let s = num_arg(&a, 0, 8.0).max(0.0) as f32;
-            let t = num_arg(&a, 1, 0.4).max(0.01) as f32;
+            let s = num_arg(a, 0, 8.0).max(0.0) as f32;
+            let t = num_arg(a, 1, 0.4).max(0.01) as f32;
             if s >= st.shake.0 {
                 st.shake = (s, s / t);
             }
@@ -50,7 +50,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(Value::Bool(st.project.config.display.fullscreen))
         }
         "WINDOW_TITLE" => {
-            st.window_title = Some(text_arg(name, &a, 0)?);
+            st.window_title = Some(text_arg(name, a, 0)?);
             Ok(Value::Null)
         }
         "WINDOW_BORDERS" => {
@@ -67,11 +67,11 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         }
         "WINDOW_POSITION" => {
             let n = st.window.position.map(|p| p.1 + 1).unwrap_or(0);
-            st.window.position = Some(([num_arg(&a, 0, 0.0) as f32, num_arg(&a, 1, 0.0) as f32], n));
+            st.window.position = Some(([num_arg(a, 0, 0.0) as f32, num_arg(a, 1, 0.0) as f32], n));
             Ok(Value::Null)
         }
         "WINDOW_ICON" => {
-            let p = text_arg(name, &a, 0)?;
+            let p = text_arg(name, a, 0)?;
             if st.project.res_to_path(&p).is_none_or(|f| !f.is_file()) && !p.starts_with("gex://") {
                 return err(format!("WINDOW_ICON: {} isn't a file in the project", p));
             }

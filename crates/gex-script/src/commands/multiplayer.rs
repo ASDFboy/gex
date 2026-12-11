@@ -3,11 +3,11 @@
 use super::*;
 
 /// Runs `name` if it's one of this group's commands; None if it isn't.
-pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &Vec<Value>) -> Option<R<Value>> {
+pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &[Value]) -> Option<R<Value>> {
     let mut mine = true;
     let r: R<Value> = (|| match name {
         "HOST_GAME" => {
-            let port = num_arg(&a, 0, crate::net::DEFAULT_PORT as f64);
+            let port = num_arg(a, 0, crate::net::DEFAULT_PORT as f64);
             if !(1.0..=65535.0).contains(&port) {
                 return err("HOST_GAME's port is a number from 1 to 65535");
             }
@@ -17,9 +17,9 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         "JOIN_GAME" => {
             let addr = match a.first() {
                 None | Some(Value::Null) => "localhost".to_string(),
-                _ => text_arg(name, &a, 0)?,
+                _ => text_arg(name, a, 0)?,
             };
-            let (host, port) = crate::wire::split_address(&addr, num_arg(&a, 1, crate::net::DEFAULT_PORT as f64) as u16);
+            let (host, port) = crate::wire::split_address(&addr, num_arg(a, 1, crate::net::DEFAULT_PORT as f64) as u16);
             crate::net::join(st, &host, port).or_else(err)?;
             Ok(Value::Null)
         }
@@ -39,7 +39,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         }
         "SENDER" => Ok(st.net.as_ref().and_then(|n| n.sender).map(|i| num(i as f64)).unwrap_or(Value::Null)),
         "NET_EMIT" => {
-            let ev = text_arg(name, &a, 0)?;
+            let ev = text_arg(name, a, 0)?;
             crate::net::send_event(st, None, &ev, &a[1..]).or_else(err)?;
             Ok(Value::Null)
         }
@@ -48,7 +48,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
                 Some(v @ Value::Num(_)) => as_f64(v).unwrap_or(0.0) as u32,
                 _ => return err("NET_SEND needs a player number first (from PLAYERS, SENDER or on_player_joined)"),
             };
-            let ev = text_arg(name, &a, 1)?;
+            let ev = text_arg(name, a, 1)?;
             let me = st.net.as_ref().map(|n| n.me);
             if me == Some(to) {
                 st.queue.push_back(Pending::Event { target: None, handler: format!("on_{}", ev), args: a[2..].to_vec() });
@@ -58,7 +58,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(Value::Null)
         }
         "NET_SPAWN" => {
-            let (a, vars) = spawn_vars(&a);
+            let (a, vars) = spawn_vars(a);
             let a = &a[..];
             let res = text_arg(name, a, 0)?;
             let parent = match a.get(4) {
@@ -108,7 +108,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(crate::net::shared_root(st, id).filter(|(r, _)| *r == id).map(|(_, n)| Value::text(&n)).unwrap_or(Value::Null))
         }
         "NET_OBJECT" => {
-            let n = text_arg(name, &a, 0)?;
+            let n = text_arg(name, a, 0)?;
             Ok(crate::net::net_object(st, &n).map(id_value).unwrap_or(Value::Null))
         }
         "MY_ADDRESS" => Ok(crate::wire::local_ip().map(|s| Value::text(&s)).unwrap_or(Value::Null)),

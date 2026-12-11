@@ -3,11 +3,11 @@
 use super::*;
 
 /// Runs `name` if it's one of this group's commands; None if it isn't.
-pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &Vec<Value>) -> Option<R<Value>> {
+pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &[Value]) -> Option<R<Value>> {
     let mut mine = true;
     let r: R<Value> = (|| match name {
         "SET_GRAPHICS" | "SET_PHYSICS" | "SET_DISPLAY" => {
-            let key = text_arg(name, &a, 0)?;
+            let key = text_arg(name, a, 0)?;
             let v = a.get(1).cloned().unwrap_or(Value::Null);
             let what = &name[4..];
             let c = &mut st.project.config;
@@ -37,7 +37,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             match a.first() {
                 None | Some(Value::Null) => Ok(jlb::embed::named_table(all.iter().map(|(k, v)| (*k, to_value(v))).collect())),
                 Some(_) => {
-                    let key = text_arg(name, &a, 0)?;
+                    let key = text_arg(name, a, 0)?;
                     match all.iter().find(|(k, _)| *k == key) {
                         Some((_, v)) => Ok(to_value(v)),
                         None => err(format!("there's no setting called {}", key)),
@@ -57,7 +57,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(Value::Null)
         }
         "SET_ACTION" => {
-            let action = text_arg(name, &a, 0)?.trim().to_lowercase().replace(' ', "_");
+            let action = text_arg(name, a, 0)?.trim().to_lowercase().replace(' ', "_");
             let keys: Vec<String> = match a.get(1) {
                 None | Some(Value::Null) => Vec::new(),
                 Some(Value::Text(t)) => t.split([',', ' ']).map(|k| k.trim().to_lowercase()).filter(|k| !k.is_empty()).collect(),
@@ -79,7 +79,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             match a.first() {
                 None | Some(Value::Null) => Ok(jlb::embed::named_table(st.input.actions.iter().map(|(k, v)| (k.as_str(), keys(v))).collect())),
                 Some(_) => {
-                    let action = text_arg(name, &a, 0)?.to_lowercase();
+                    let action = text_arg(name, a, 0)?.to_lowercase();
                     Ok(st.input.actions.get(&action).map(keys).unwrap_or(Value::Null))
                 }
             }

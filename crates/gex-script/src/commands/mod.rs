@@ -37,7 +37,7 @@ mod maps;
 mod multiplayer;
 
 /// The command groups, in the order the Command reference shows them (command_guide::GROUPS).
-const GROUPS: &[fn(&mut WorldState, &mut Interp, &'static str, &Vec<Value>) -> Option<R<Value>>] = &[
+const GROUPS: &[fn(&mut WorldState, &mut Interp, &'static str, &[Value]) -> Option<R<Value>>] = &[
     objects::run,
     events::run,
     physics::run,
@@ -241,7 +241,7 @@ impl Host for EngineHost {
         if let Some(tag) = _it.running_tag() {
             st.current = Some(crate::world::tag_object(tag));
         }
-        let a = &a;
+        let a = &a[..];
         let r: R<Value> = (|| {
             // Each group of commands (commands/<group>.rs) runs its own.
             for group in GROUPS {

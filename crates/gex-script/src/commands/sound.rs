@@ -3,18 +3,18 @@
 use super::*;
 
 /// Runs `name` if it's one of this group's commands; None if it isn't.
-pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &Vec<Value>) -> Option<R<Value>> {
+pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &[Value]) -> Option<R<Value>> {
     let mut mine = true;
     let r: R<Value> = (|| match name {
         "PLAY_SOUND" => {
-            let f = text_arg(name, &a, 0)?;
-            let echo = num_arg(&a, 4, 0.0) as f32;
-            let fx = crate::audio::SoundFx { pan: num_arg(&a, 3, 0.0) as f32, echo: (echo > 0.0).then_some((0.18, echo)) };
-            let r = st.audio.play_fx(&st.vfs, &f, num_arg(&a, 1, 1.0) as f32, num_arg(&a, 2, 1.0) as f32, false, fx);
+            let f = text_arg(name, a, 0)?;
+            let echo = num_arg(a, 4, 0.0) as f32;
+            let fx = crate::audio::SoundFx { pan: num_arg(a, 3, 0.0) as f32, echo: (echo > 0.0).then_some((0.18, echo)) };
+            let r = st.audio.play_fx(&st.vfs, &f, num_arg(a, 1, 1.0) as f32, num_arg(a, 2, 1.0) as f32, false, fx);
             Ok(num(r.map_err(jlb::value::fault)? as f64))
         }
         "SFX" => {
-            let what = text_arg(name, &a, 0)?;
+            let what = text_arg(name, a, 0)?;
             let seed = match a.get(1) {
                 Some(v) if !matches!(v, Value::Null) => as_f64(v).unwrap_or(0.0) as u64,
                 _ => next_sfx_seed(),
@@ -23,7 +23,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
                 // A made sound, a little different each time (unless a seed is given).
                 let text = st.vfs.read(&what).ok().and_then(|b| String::from_utf8(b).ok()).ok_or_else(|| jlb::value::fault(format!("SFX: can't read {}", what)))?;
                 let p = gex_core::sfx::parse(&text).map_err(|e| jlb::value::fault(format!("SFX: {}: {}", what, e)))?.mutate(seed, 0.03);
-                let id = st.audio.play_bytes(p.wav(), num_arg(&a, 2, 1.0) as f32, num_arg(&a, 3, 1.0) as f32).map_err(jlb::value::fault)?;
+                let id = st.audio.play_bytes(p.wav(), num_arg(a, 2, 1.0) as f32, num_arg(a, 3, 1.0) as f32).map_err(jlb::value::fault)?;
                 return Ok(num(id as f64));
             } else {
                 let kind = what.to_ascii_lowercase();
@@ -32,7 +32,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
                 }
                 format!("sfx:{}:{}", kind, seed)
             };
-            let r = st.audio.play_fx(&st.vfs, &key, num_arg(&a, 2, 1.0) as f32, num_arg(&a, 3, 1.0) as f32, false, Default::default());
+            let r = st.audio.play_fx(&st.vfs, &key, num_arg(a, 2, 1.0) as f32, num_arg(a, 3, 1.0) as f32, false, Default::default());
             Ok(num(r.map_err(jlb::value::fault)? as f64))
         }
         "STOP_SOUND" => {
@@ -68,13 +68,13 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(Value::Null)
         }
         "MUSIC" => {
-            let f = text_arg(name, &a, 0)?;
-            let r = st.audio.music(&st.vfs, &f, num_arg(&a, 1, 1.0) as f32);
+            let f = text_arg(name, a, 0)?;
+            let r = st.audio.music(&st.vfs, &f, num_arg(a, 1, 1.0) as f32);
             r.map_err(jlb::value::fault)?;
             Ok(Value::Null)
         }
         "VOLUME" => {
-            st.audio.master = num_arg(&a, 0, 1.0).clamp(0.0, 4.0) as f32;
+            st.audio.master = num_arg(a, 0, 1.0).clamp(0.0, 4.0) as f32;
             Ok(Value::Null)
         }
         _ => {

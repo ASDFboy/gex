@@ -3,24 +3,24 @@
 use super::*;
 
 /// Runs `name` if it's one of this group's commands; None if it isn't.
-pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &Vec<Value>) -> Option<R<Value>> {
+pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: &[Value]) -> Option<R<Value>> {
     let mut mine = true;
     let r: R<Value> = (|| match name {
         "OBJECT" => {
-            let p = text_arg(name, &a, 0)?;
+            let p = text_arg(name, a, 0)?;
             Ok(find(st, &p).map(id_value).unwrap_or(Value::Null))
         }
         "GET" => {
             let id = target(st, a.first())?;
-            Ok(get_prop(st, id, &text_arg(name, &a, 1)?))
+            Ok(get_prop(st, id, &text_arg(name, a, 1)?))
         }
         "SET" => {
             let id = target(st, a.first())?;
-            let k = text_arg(name, &a, 1)?;
+            let k = text_arg(name, a, 1)?;
             set_prop(st, id, &k, a.get(2).unwrap_or(&Value::Null))?;
             Ok(Value::Null)
         }
-        "OBJECTS" => Ok(ids(st.tree.in_group(&text_arg(name, &a, 0)?))),
+        "OBJECTS" => Ok(ids(st.tree.in_group(&text_arg(name, a, 0)?))),
         "CHILDREN" => {
             let id = target(st, a.first())?;
             Ok(ids(st.tree.objects[id].children.clone()))
@@ -43,12 +43,12 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(Value::Null)
         }
         "OBJECTS_AT" => {
-            let p = glam::Vec2::new(num_arg(&a, 0, 0.0) as f32, num_arg(&a, 1, 0.0) as f32);
+            let p = glam::Vec2::new(num_arg(a, 0, 0.0) as f32, num_arg(a, 1, 0.0) as f32);
             let ids = crate::hit::objects_at(st, p, truthy(a.get(2), false));
             Ok(jlb::embed::list_table(ids.into_iter().map(id_value).collect()))
         }
         "OBJECTS_IN" => {
-            let (x, y, w, h) = (num_arg(&a, 0, 0.0) as f32, num_arg(&a, 1, 0.0) as f32, num_arg(&a, 2, 0.0) as f32, num_arg(&a, 3, 0.0) as f32);
+            let (x, y, w, h) = (num_arg(a, 0, 0.0) as f32, num_arg(a, 1, 0.0) as f32, num_arg(a, 2, 0.0) as f32, num_arg(a, 3, 0.0) as f32);
             let (lo, hi) = (glam::Vec2::new(x.min(x + w), y.min(y + h)), glam::Vec2::new(x.max(x + w), y.max(y + h)));
             let ids = crate::hit::objects_in(st, lo, hi);
             Ok(jlb::embed::list_table(ids.into_iter().map(id_value).collect()))
