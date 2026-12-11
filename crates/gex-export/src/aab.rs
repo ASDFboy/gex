@@ -87,7 +87,7 @@ fn element(name: &str, attrs: Vec<Pb>, children: Vec<Pb>, root: bool) -> Pb {
 
 const ICON_ID: u32 = 0x7f01_0000;
 
-fn manifest(id: &str, label: &str, version_code: u32, landscape: bool, play: Option<&crate::PlayGames>) -> Vec<u8> {
+fn manifest(id: &str, label: &str, version_code: u32, version_name: &str, landscape: bool, play: Option<&crate::PlayGames>) -> Vec<u8> {
     let a = |rid: u32, n: &str, t: &str, v: V| attr(Some(rid), n, t, v);
     let orientation = if landscape { ("sensorLandscape", 6) } else { ("sensorPortrait", 7) };
     let activity = element(
@@ -155,7 +155,7 @@ fn manifest(id: &str, label: &str, version_code: u32, landscape: bool, play: Opt
     let uses_sdk = element("uses-sdk", vec![a(0x0101_020c, "minSdkVersion", "26", V::Int(26)), a(0x0101_0270, "targetSdkVersion", "35", V::Int(35))], vec![], false);
     element(
         "manifest",
-        vec![a(0x0101_021b, "versionCode", &code, V::Int(version_code as i32)), a(0x0101_021c, "versionName", "1.0", V::Str("1.0")), attr(None, "package", id, V::Str(id))],
+        vec![a(0x0101_021b, "versionCode", &code, V::Int(version_code as i32)), a(0x0101_021c, "versionName", version_name, V::Str(version_name)), attr(None, "package", id, V::Str(id))],
         std::iter::once(uses_sdk).chain(top).chain(std::iter::once(app)).collect(),
         true,
     )
@@ -189,7 +189,7 @@ pub fn bundle(dest: &Path, libs: &[(String, PathBuf)], game: &crate::Game, uploa
             z.write_all(data).map_err(|e| e.to_string())
         };
         put("BundleConfig.pb", &Pb::default().msg(1, Pb::default().str(2, "1.18.1")).0, deflate)?;
-        put("base/manifest/AndroidManifest.xml", &manifest(&id, &game.name, crate::build_number(), game.landscape, game.play_games.as_ref()), deflate)?;
+        put("base/manifest/AndroidManifest.xml", &manifest(&id, &game.name, crate::build_number(), game.version_name(), game.landscape, game.play_games.as_ref()), deflate)?;
         if let Some(pg) = &game.play_games {
             put("base/dex/classes.dex", &pg.dex, deflate)?;
         }
@@ -255,7 +255,7 @@ mod tests {
         gex_core::disk::create_dir_all(&dir).unwrap();
         let so = dir.join("libgex_android.so");
         gex_core::disk::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/libstub-aarch64.so"), &so).unwrap();
-        let game = crate::Game { name: "Test Game".into(), pack: b"pack".to_vec(), icon: None, landscape: true, play_games: None };
+        let game = crate::Game { name: "Test Game".into(), pack: b"pack".to_vec(), icon: None, landscape: true, play_games: None, version: String::new() };
         let aab = dir.join("t.aab");
         super::bundle(&aab, &[("arm64-v8a".into(), so)], &game, &pem).unwrap();
         let z = zip::ZipArchive::new(gex_core::disk::File::open(&aab).unwrap()).unwrap();

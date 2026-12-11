@@ -102,7 +102,9 @@ impl EditorApp {
             sync_looked: None,
             outside: None,
         };
-        if let Some(p) = project {
+        // (Not after a crash: the start screen, in case that project is what crashes.)
+        let last = (crate::view_tools::prefs().open_last && app.crash_notice.is_none()).then(|| state::recent_projects().into_iter().next()).flatten();
+        if let Some(p) = project.or(last) {
             app.open_project(&p);
         }
         app
@@ -211,8 +213,10 @@ impl eframe::App for EditorApp {
         let frame_start = gex_core::time::Instant::now();
         crate::startup::mark_running();
         let ctx = ui.ctx().clone();
+        crate::themes::follow_system(&ctx);
         theme::backdrop(&ctx);
         theme::window_resize(&ctx);
+        crate::theme_pick::show(&ctx);
         if let Some(hex) = crate::color_pick::show(&ctx) {
             if let Some(st) = &mut self.st {
                 st.status = format!("copied {}", hex);

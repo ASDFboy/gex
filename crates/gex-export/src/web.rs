@@ -79,7 +79,7 @@ mod tests {
             gex_core::disk::write(dir.join("player").join(f), "x").unwrap();
         }
         gex_core::disk::write(dir.join("player/index.html"), "<head><title>GEX_GAME_NAME</title></head>").unwrap();
-        let game = crate::Game { name: "Dash & Co".into(), pack: b"pack".to_vec(), icon: None, landscape: true, play_games: None };
+        let game = crate::Game { name: "Dash & Co".into(), pack: b"pack".to_vec(), icon: None, landscape: true, play_games: None, version: String::new() };
         super::export(&dir.join("page"), &dir.join("player"), &game, false).unwrap();
         assert!(!dir.join("page/sw.js").fs_exists());
         super::export(&dir.join("app"), &dir.join("player"), &game, true).unwrap();

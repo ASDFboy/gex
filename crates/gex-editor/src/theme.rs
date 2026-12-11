@@ -42,6 +42,23 @@ pub fn glass_edge() -> Stroke {
     Stroke::new(edge_width(), crate::themes::palette().edge.c())
 }
 
+/// A panel's frame: `base`, with the theme's own background for that panel if it has one.
+pub fn panel_frame(base: egui::Frame, part: crate::themes::PanelPart) -> egui::Frame {
+    match crate::themes::current().panels.get(&part).and_then(|p| p.back) {
+        Some(c) => base.fill(c.c()),
+        None => base,
+    }
+}
+
+/// Inside a panel: the theme's own text color for it (if it has one), and where it is for
+/// Find by clicking.
+pub fn panel_inside(ui: &mut egui::Ui, part: crate::themes::PanelPart) {
+    if let Some(c) = crate::themes::current().panels.get(&part).and_then(|p| p.text) {
+        ui.visuals_mut().override_text_color = Some(c.c());
+    }
+    crate::theme_pick::note_panel(part, ui.max_rect());
+}
+
 /// A top-to-bottom gradient filling a rectangle.
 pub fn vgradient(rect: Rect, top: Color32, bottom: Color32) -> Shape {
     let mut m = egui::Mesh::default();
@@ -181,11 +198,19 @@ pub fn apply_text_sizes(ctx: &egui::Context) {
     let scale = t.fonts.scale;
     ctx.global_style_mut(|s| {
         let base = egui::Style::default().text_styles;
+        let fonts = &t.fonts;
         for (k, f) in s.text_styles.iter_mut() {
             if let Some(b) = base.get(k) {
-                // (egui's own small text, 9 points, is too small to read comfortably.)
-                let size = if *k == egui::TextStyle::Small { 10.5 } else { b.size };
-                f.size = size * scale;
+                // (egui's own small text, 9 points, is too small to read comfortably: GEX's
+                // default is 10.5.)
+                let size = match k {
+                    egui::TextStyle::Small => fonts.small_size,
+                    egui::TextStyle::Heading => fonts.heading_size,
+                    egui::TextStyle::Body | egui::TextStyle::Button => fonts.text_size,
+                    egui::TextStyle::Monospace => b.size * fonts.text_size / 13.0,
+                    _ => b.size,
+                };
+                f.size = size.clamp(4.0, 72.0) * scale;
                 if *k == egui::TextStyle::Heading {
                     f.family = if t.fonts.heading.is_empty() { b.family.clone() } else { egui::FontFamily::Name("gex heading".into()) };
                 }
@@ -402,6 +427,7 @@ pub fn tab(ui: &mut egui::Ui, label: &str, active: bool, closeable: bool, dirty:
             }
         }
     }
+    crate::theme_pick::note_own(crate::effects::Kind::Tab, rect);
     if crate::effects::look(crate::effects::Kind::Tab).is_some() {
         let body = Shape::Vec(std::mem::take(&mut shapes));
         let br = Rect::from_min_max(Pos2::new(rect.left(), top), Pos2::new(rect.right(), bottom));

@@ -6,6 +6,7 @@ use super::*;
 pub(super) struct SettingsForm {
     pub(super) loaded: bool,
     pub(super) name: String,
+    pub(super) version: String,
     pub(super) main_blueprint: String,
     pub(super) hl2_path: String,
     pub(super) hl2_games: String,
@@ -24,6 +25,7 @@ impl SettingsForm {
     /// The form's fields from the project's settings.
     pub(super) fn load(&mut self, cfg: &gex_core::project::ProjectConfig) {
         self.name = cfg.name.clone();
+        self.version = cfg.version.clone();
         self.main_blueprint = cfg.main_blueprint.clone();
         self.actions = cfg.actions.iter().map(|(k, v)| (k.clone(), v.join(", "))).collect();
         self.icon = cfg.icon.clone();
@@ -45,6 +47,7 @@ impl SettingsForm {
     /// while its folder is being typed).
     pub(super) fn apply(&self, cfg: &mut gex_core::project::ProjectConfig, mounts: bool) {
         cfg.name = self.name.clone();
+        cfg.version = self.version.trim().to_string();
         cfg.main_blueprint = self.main_blueprint.clone();
         cfg.icon = self.icon.trim().to_string();
         cfg.actions = self
@@ -96,6 +99,20 @@ pub(super) fn editor_settings_page(ui: &mut egui::Ui) {
             }
         }).response.tip("Saves changed blueprints and scripts on its own (not while the game is playing). Each time GEX saves over a file, the version that was there is kept: right-click it in Assets → Earlier versions.");
     });
+    ui.horizontal(|ui| {
+        ui.add(egui::DragValue::new(&mut p.backups_kept).range(1..=500)).tip("How many earlier versions of each file GEX keeps (right-click a file in Assets → Earlier versions). More takes more disk space.");
+        ui.label("earlier versions kept of each file");
+    });
+    ui.horizontal(|ui| {
+        ui.add(egui::DragValue::new(&mut p.undo_steps).range(10..=2000)).tip("How many changes Ctrl+Z can take back in each blueprint. Each step keeps a copy of the blueprint, so big blueprints with many steps take more memory.");
+        ui.label("undo steps kept for each blueprint");
+    });
+    ui.add_space(6.0);
+    theme::title(ui, "When GEX opens");
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut p.open_last, false, "Show the start screen");
+        ui.radio_value(&mut p.open_last, true, "Open the project used last").tip("Not after GEX closed by a crash: then the start screen shows");
+    });
     ui.add_space(6.0);
     theme::title(ui, "Interface size");
     ui.horizontal(|ui| {
@@ -125,6 +142,18 @@ pub(super) fn editor_settings_page(ui: &mut egui::Ui) {
     ui.radio_value(&mut p.neo_scripts, false, "JLB scripts (typed code)");
     ui.radio_value(&mut p.neo_scripts, true, "neoScripts (rows of conditions and actions)");
     ui.label(RichText::new("Both kinds are always offered; this one comes first. A neoScript can be turned into JLB later.").small().color(theme::text_dim()));
+    ui.add_space(8.0);
+    theme::title(ui, "Writing scripts");
+    ui.horizontal(|ui| {
+        ui.label("Indent with");
+        let name = |n: u8| if n == 0 { "Tabs".to_string() } else { format!("{} spaces", n) };
+        egui::ComboBox::from_id_salt("indent with").selected_text(name(p.indent_spaces)).show_ui(ui, |ui| {
+            for n in [0u8, 2, 4] {
+                ui.selectable_value(&mut p.indent_spaces, n, name(n));
+            }
+        }).response.tip("What Tab, Enter after a bracket and indenting selected lines put in. Lines already indented keep their own way.");
+    });
+    ui.checkbox(&mut p.auto_close, "Close brackets and quotes as I type").tip("Typing ( [ { or a quote puts the closing one after the cursor; typing the closing one yourself goes over it");
     ui.add_space(8.0);
     theme::title(ui, "Prefabs");
     ui.checkbox(&mut p.more_prefabs, "Offer more prefabs in + Instance").tip("Coins, hearts, keys, chests, platforms, moving platforms, doors, jump pads, checkpoints, goals, spikes, walking enemies and spawners (2D), and coins, crates and jump pads (3D). Player controllers are always there.");

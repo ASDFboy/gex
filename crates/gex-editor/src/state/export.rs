@@ -256,8 +256,10 @@ impl EditorState {
         let stage = dest.join(format!(".gex-export-{}", gex_core::disk::pid()));
         let _ = gex_core::disk::remove_dir_all(&stage);
         let r = (|| -> Result<(PathBuf, Vec<String>), String> {
-            let version = format!("1.0.{}", gex_export::build_number());
-            let id = gex_export::Game { name: title.clone(), pack: Vec::new(), icon: None, landscape: true, play_games: None }.app_id();
+            // The project's own version, or GEX's numbering (one more with every export).
+            let own = self.project.config.version.trim().trim_start_matches(['v', 'V']).to_string();
+            let version = if own.is_empty() { format!("1.0.{}", gex_export::build_number()) } else { own };
+            let id = gex_export::Game { name: title.clone(), pack: Vec::new(), icon: None, landscape: true, play_games: None, version: String::new() }.app_id();
             if platform.is_desktop() {
                 let mut warnings = self.desktop_folder(&stage, dest, platform, player, &file_name)?;
                 let out = match (platform, kind) {
@@ -266,7 +268,7 @@ impl EditorState {
                         let program = gex_core::disk::read(stage.join(format!("{}.exe", file_name))).map_err(|e| e.to_string())?;
                         let info = gex_export::windows::SetupInfo { name: title.clone(), id, version, exe: format!("{}.exe", file_name), options: self.project.config.installer.clone() };
                         let icon = self.export_icon(&mut warnings);
-                        let icon = gex_export::Game { name: String::new(), pack: Vec::new(), icon: Some(icon), landscape: true, play_games: None }.icon_png(128, &[]);
+                        let icon = gex_export::Game { name: String::new(), pack: Vec::new(), icon: Some(icon), landscape: true, play_games: None, version: String::new() }.icon_png(128, &[]);
                         gex_export::windows::setup(&program, &stage.join("game"), &info, &icon, &out)?;
                         out
                     }
@@ -313,7 +315,7 @@ impl EditorState {
             if platform == Platform::Android && !play_id.trim().is_empty() && play_games.is_none() {
                 warnings.push("this GEX's Android player has no Google Play Games part: achievements and scores stay on the phone".into());
             }
-            let game = gex_export::Game { name: title.clone(), pack, icon, landscape: d.width >= d.height, play_games };
+            let game = gex_export::Game { name: title.clone(), pack, icon, landscape: d.width >= d.height, play_games, version: self.project.config.version.clone() };
             let out = match (platform, kind) {
                 (Platform::Web, _) => {
                     let app = kind == Kind::Installer;

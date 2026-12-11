@@ -22,7 +22,8 @@ impl EditorState {
         let merge = self.last_change.as_ref().is_some_and(|(w, t)| w == what && now.duration_since(*t).as_secs_f32() < 1.0);
         if !merge {
             self.undo.push(self.tree.clone());
-            if self.undo.len() > 200 {
+            let keep = crate::view_tools::prefs().undo_steps.max(1) as usize;
+            while self.undo.len() > keep {
                 self.undo.remove(0);
             }
             self.redo.clear();
@@ -40,7 +41,8 @@ impl EditorState {
         self.mark_pending = true;
         let redo = std::mem::take(&mut self.redo);
         self.undo.push(self.tree.clone());
-        if self.undo.len() > 200 {
+        let keep = crate::view_tools::prefs().undo_steps.max(1) as usize;
+        while self.undo.len() > keep {
             self.undo.remove(0);
         }
         self.last_change = None;

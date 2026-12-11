@@ -75,7 +75,7 @@ impl Kind {
         }
     }
 
-    fn from_tag(tag: u16) -> Option<Kind> {
+    pub(crate) fn from_tag(tag: u16) -> Option<Kind> {
         use epaint::surface as s;
         Some(match tag & s::KIND {
             s::WINDOW => Kind::Window,
@@ -825,6 +825,7 @@ pub fn paths_mut(s: &mut Surfaces) -> Vec<&mut String> {
 /// Draws one of GEX's own surfaces (backdrop, bar, tab, Play/Build, switch): `base` as GEX
 /// draws it, with the theme's effects if it has any for this kind.
 pub fn paint(ctx: &egui::Context, kind: Kind, s: Surf, base: Shape) -> Shape {
+    crate::theme_pick::note_own(kind, s.rect);
     let Some(look) = look(kind) else { return base };
     prepare_textures(ctx, &crate::themes::current());
     let mut out = Vec::new();
@@ -852,6 +853,7 @@ pub struct AtEnd(pub egui::Context);
 
 impl Drop for AtEnd {
     fn drop(&mut self) {
+        crate::theme_pick::at_end(&self.0);
         apply(&self.0);
     }
 }

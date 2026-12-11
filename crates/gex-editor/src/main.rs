@@ -28,6 +28,7 @@ mod templates;
 mod theme;
 mod themes;
 mod appearance;
+mod theme_pick;
 mod effects;
 mod backdrop;
 mod fx_script;

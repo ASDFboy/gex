@@ -100,6 +100,16 @@ pub struct Prefs {
     pub oxygen_icons: bool,
     /// Changed blueprints and scripts are saved every this many minutes (0: off).
     pub autosave_minutes: f32,
+    /// What one indent step is in scripts: a tab (0) or this many spaces.
+    pub indent_spaces: u8,
+    /// Typing ( [ { or a quote puts its closing one after the cursor.
+    pub auto_close: bool,
+    /// GEX opens the project used last (instead of the start screen).
+    pub open_last: bool,
+    /// Undo steps kept for each blueprint.
+    pub undo_steps: u32,
+    /// Earlier versions kept of each file (Assets → Earlier versions).
+    pub backups_kept: u32,
 }
 
 /// How wide the side panels and how tall Properties/Events were dragged to (0: the theme's own).
@@ -129,7 +139,7 @@ pub fn keep_panel_size(ctx: &eframe::egui::Context, which: fn(&mut PanelSizes) -
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { scope: Scope::default(), defaults: ViewTools::default(), neo_scripts: false, more_prefabs: false, grid: Grid::default(), ui_zoom: 1.0, code_zoom: 1.0, panels: PanelSizes::default(), oxygen_icons: false, autosave_minutes: 2.0 }
+        Prefs { scope: Scope::default(), defaults: ViewTools::default(), neo_scripts: false, more_prefabs: false, grid: Grid::default(), ui_zoom: 1.0, code_zoom: 1.0, panels: PanelSizes::default(), oxygen_icons: false, autosave_minutes: 2.0, indent_spaces: 0, auto_close: false, open_last: false, undo_steps: 200, backups_kept: crate::backups::KEEP as u32 }
     }
 }
 

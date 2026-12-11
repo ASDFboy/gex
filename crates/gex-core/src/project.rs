@@ -14,6 +14,10 @@ pub const PROJECT_FILE: &str = "project.jproj";
 #[serde(default)]
 pub struct ProjectConfig {
     pub name: String,
+    /// The game's version, as players see it ("1.2"): exports put it in the installer and the
+    /// app ("" for GEX's own numbering).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub version: String,
     /// The blueprint the game starts in (res:// path).
     #[serde(alias = "main_scene")]
     pub main_blueprint: String,
@@ -77,7 +81,7 @@ pub const PROJECT_FORMAT: u32 = 1;
 
 impl Default for ProjectConfig {
     fn default() -> Self {
-        ProjectConfig { name: "New Game".into(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), splash: Default::default(), installer: Default::default(), online: Default::default(), data: Vec::new(), error_notices: true, format: PROJECT_FORMAT }
+        ProjectConfig { name: "New Game".into(), version: String::new(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), splash: Default::default(), installer: Default::default(), online: Default::default(), data: Vec::new(), error_notices: true, format: PROJECT_FORMAT }
     }
 }
 
