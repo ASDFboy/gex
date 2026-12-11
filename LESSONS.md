@@ -1,0 +1,16 @@
+# Lessons
+
+Traps worth knowing before working on GEX. Read first; add one line when you hit a new one.
+
+## JLB
+- Assigning an outside variable inside a function makes a local: write `GLOBAL name = ...`. Changing a table entry (`t[k] = v`) is fine.
+- `t += v` with a table `v` nests instead of appending: use `INSERT(t, v, -1)`.
+- `FOR i IN a TO b` counts down when b < a: guard empty lists.
+- `==` / `!==` are loose (`0 == NULL` is true): use `===` / `!===` when NULL matters.
+- Tables are copied on assignment; `@param` passes by reference.
+- SPAWN runs the new object's `on_create` at once: set the GLOBALs it needs first.
+- `visible` only decides drawing: hidden objects still get mouse events.
+
+## Editor
+- Dialogs go through `theme::dialog`; settings pages take Ctrl+Z through `undo_steps::asked` (no Undo buttons of their own).
+- Headless tests: keys need `xdotool windowfocus` + `--window`; a viewport click starts (then drops) an undo step.
