@@ -33,8 +33,18 @@ jobs:
             echo "CLOUDFLARE_ACCOUNT_ID isn't an account ID (32 letters and digits, from the Cloudflare dashboard's Account home, Account ID); it has ${#CLOUDFLARE_ACCOUNT_ID} characters."
             exit 1
           fi
+          echo "::add-mask::$id"
           export CLOUDFLARE_ACCOUNT_ID="$id"
           export CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"
+          # A new account has no workers.dev subdomain yet, and Workers need one: make it (once).
+          api="https://api.cloudflare.com/client/v4/accounts/$id/workers/subdomain"
+          if ! curl -sf -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api" | grep -q '"subdomain":"'; then
+            for name in ogb2 ogb2-net ogb2-gex; do
+              if curl -sf -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "{\"subdomain\":\"$name\"}" "$api" > /dev/null; then
+                echo "Made the workers.dev subdomain $name"; break
+              fi
+            done
+          fi
           npx --yes wrangler@4 deploy
       - name: Check it answers
         run: |
