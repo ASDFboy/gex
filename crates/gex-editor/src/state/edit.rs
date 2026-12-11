@@ -318,6 +318,34 @@ impl EditorState {
         self.tree.rev += 1;
     }
 
+    /// Moves objects under `to`, in order, at a place among its children (None: last), each
+    /// keeping where it is in the world (the Hierarchy's drag and drop).
+    pub fn move_objects(&mut self, moving: &[ObjectId], to: ObjectId, at: Option<usize>) {
+        let mut index = at;
+        for &m in moving {
+            if !self.tree.contains(m) {
+                continue;
+            }
+            let world = self.tree.global_matrix(m);
+            // Taking it out first moves the later places among the same parent up one.
+            if let (Some(i), Some(p)) = (index, self.tree.objects[m].parent) {
+                if p == to && self.tree.objects[p].children.iter().position(|c| *c == m).is_some_and(|old| old < i) {
+                    index = Some(i - 1);
+                }
+            }
+            if self.tree.reparent(m, to, index) {
+                let local = self.tree.global_matrix(to).inverse() * world;
+                let (s2, r, t) = local.to_scale_rotation_translation();
+                let (ry, rx, rz) = r.to_euler(gex_core::glam::EulerRot::YXZ);
+                let tr = &mut self.tree.objects[m].transform;
+                tr.position = t;
+                tr.scale = s2;
+                tr.rotation = gex_core::glam::Vec3::new(rx.to_degrees(), ry.to_degrees(), rz.to_degrees());
+                index = index.map(|i| i + 1);
+            }
+        }
+    }
+
     pub fn is_selected(&self, id: ObjectId) -> bool {
         self.selected == Some(id) || self.selection.contains(&id)
     }
@@ -435,6 +463,16 @@ mod several_selected_tests {
         assert_eq!(st.tree.objects[title].transform.position.y, 99.0);
         assert!(!st.tree.objects[title].props.contains_key("height"), "a property it doesn't have isn't added");
         assert_eq!(st.tree.objects[title].props.get("width").cloned(), title_w);
+        // Dragged in the Hierarchy to before Title: both move there, in order, and stay put.
+        let root = st.tree.root.unwrap();
+        let name = |st: &EditorState| st.tree.objects[root].children.iter().map(|c| st.tree.objects[*c].name.clone()).collect::<Vec<_>>().join(",");
+        assert_eq!(name(&st), "Box,Title,Coins,Platformer,World,Fps,Best");
+        st.move_objects(&[world, coins], root, Some(1));
+        assert_eq!(name(&st), "Box,World,Coins,Title,Platformer,Fps,Best");
+        st.move_objects(&[world], root, Some(7));
+        assert_eq!(name(&st), "Box,Coins,Title,Platformer,Fps,Best,World", "after the last one");
+        assert_eq!(st.tree.objects[world].transform.position.y, 99.0);
+        st.undo();
         // One undo step takes it all back.
         st.undo();
         assert_eq!(st.tree.objects[world].props.get("height"), Some(&Variant::Num(44.0)));
