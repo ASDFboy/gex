@@ -19,7 +19,7 @@ record() {
   export DISPLAY=:78 XDG_CONFIG_HOME=$W/cfg XDG_DATA_HOME=$W/data GEX_NO_UPDATE=1
   git log -1 --format='%h %s' > "$OUT/info.txt"
   cargo build -q --release -p gex-editor --bin gex -p gex-script --example run_blueprint || exit 1
-  local GEX=$REPO/target/release/gex RUN=$REPO/target/release/examples/run_blueprint
+  local T=${CARGO_TARGET_DIR:-$REPO/target}; local GEX=$T/release/gex RUN=$T/release/examples/run_blueprint
   cp -r crates/gex-editor/src/demo $W/p/demo; cp -r .github/ci/check-game $W/p/check
   heavy_project $W/p/heavy
   : > "$OUT/logic-ms.tsv"

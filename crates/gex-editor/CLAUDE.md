@@ -7,4 +7,4 @@ The editor (egui/eframe), binary `gex`. Tests: `cargo test --release -p gex-edit
 - Look: theme colours only (`theme.rs`, `themes.rs`); icons through `icons.rs`.
 - Middle-click docs: mark UI with `docs::mark` so `docs::find` (and the tutorials) can point at it.
 - A new file type (like `.sfx`): how it's listed and opened (`panels/assets.rs`), renamed with references fixed (`files.rs`, `state/files.rs`), and opened in a tab (`state/scripts.rs`); gex-assets `formats.rs` if the engine reads it.
-- Sprite editor: `pixel/` (document, tools, canvas, tiles, slices, timeline, files, tab UI).
+- Sprite editor: `pixel/` (document, tools, canvas, tiles, slices, timeline, files, tab UI). The window, menus and settings windows: `app/`. EditorState's work by area: `state/` (blueprints, edit, play, watch, files, scripts, export, overrides, config).
