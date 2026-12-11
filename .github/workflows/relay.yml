@@ -1,0 +1,34 @@
+name: Relay
+# Deploys relay/ (GEX's relay for working together) to Cloudflare when it changes. Needs the repo
+# secrets CLOUDFLARE_API_TOKEN (a token from the "Edit Cloudflare Workers" template) and
+# CLOUDFLARE_ACCOUNT_ID; without them it does nothing.
+on:
+  push:
+    branches: [main]
+    paths: ["relay/**", ".github/workflows/relay.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: relay
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy
+        working-directory: relay
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "No Cloudflare token in the repo's secrets: not deployed."
+            exit 0
+          fi
+          npx --yes wrangler@4 deploy
+      - name: Check it answers
+        run: |
+          [ -z "$CLOUDFLARE_API_TOKEN" ] && exit 0
+          for i in $(seq 30); do curl -sf https://relay.ogb2.net/ | grep -q "GEX relay" && { echo "relay.ogb2.net answers"; exit 0; }; sleep 10; done
+          echo "relay.ogb2.net doesn't answer yet (a new domain's certificate can take a few minutes)"; exit 1

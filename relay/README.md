@@ -8,10 +8,10 @@ It's a Cloudflare Worker with one Durable Object per session (free plan is enoug
 session costs nothing, thanks to WebSocket hibernation). GEX uses `wss://relay.ogb2.net`
 (`collab/relay.rs`, `RELAY`).
 
-Deploy (once, and again after changing worker.js), in this folder:
-
-    npx wrangler login
-    npx wrangler deploy
+Deployed by the Relay workflow (.github/workflows/relay.yml) whenever relay/ changes on main,
+or by hand from the Actions tab. It needs two repo secrets: CLOUDFLARE_API_TOKEN (Cloudflare →
+My Profile → API Tokens → "Edit Cloudflare Workers" template) and CLOUDFLARE_ACCOUNT_ID. Or from a
+computer with Node, in this folder: `npx wrangler login`, then `npx wrangler deploy`.
 
 `wrangler.toml` puts it on relay.ogb2.net (the domain must be on the same Cloudflare account).
 
