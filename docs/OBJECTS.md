@@ -116,7 +116,9 @@ for one-off effects (an explosion, a coin pickup). Particles stay where they wer
 moving emitter leaves a trail.
 
 **Tilemaps.** Select a TileMap2D and the Inspector shows its tileset as a palette: click a tile,
-then paint in the blueprint view (Shift-drag erases). Tile ids count left to right, top to bottom,
+then paint in the blueprint view (Shift erases). The tools under it: Pen paints what the
+pointer goes over, Box fills a dragged rectangle, Fill fills the joined cells holding the same
+tile, and Pick (or Alt+click with any tool) takes the tile under the pointer as the brush. Tile ids count left to right, top to bottom,
 from 0. Paint anywhere, left of and above the map's origin too (the `tiles` text then starts
 with a line like `@-3,-2`: the first cell's column and row). Solid tiles collide with bodies;
 `solid_tiles` like `"0-3, 7"` limits which ones. Tiles listed in `ramps_up` or `ramps_down` are

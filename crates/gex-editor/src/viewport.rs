@@ -306,6 +306,67 @@ fn frame_selected(st: &mut EditorState, list: &RenderList, px: [u32; 2]) {
     }
 }
 
+/// Painting into the selected TileMap2D with the Tiles tool picked (Pen, Box, Fill, Pick; Shift
+/// erases, Alt picks). `boxed`: the Box tool's rectangle while it's dragged, in world corners.
+fn paint_tiles(ui: &egui::Ui, st: &mut EditorState, resp: &egui::Response, at: Option<Vec2>, boxed: &mut Option<[Vec2; 4]>) {
+    use crate::state::TileTool;
+    let Some(id) = st.selected else { return };
+    let start_id = egui::Id::new("tile box start");
+    let (down, pressed, shift, alt) = ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed(), i.modifiers.shift, i.modifiers.alt));
+    let n = &st.tree.objects[id];
+    let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
+    // (Tiles are drawn from the map's origin point: content_matrix, as the renderer does.)
+    let m = st.tree.content_matrix(id);
+    let cell = at.map(|w| {
+        let local = m.inverse().transform_point3(w.extend(0.0));
+        ((local.x / tw).floor() as i32, (local.y / th).floor() as i32)
+    });
+    let over = resp.hovered() || resp.dragged();
+    let brush = if shift { -1 } else { st.tile_brush.unwrap_or(-1) };
+    let mut grid = gex_core::tiles::parse(n.text("tiles"));
+    let tool = if alt { TileTool::Pick } else { st.tile_tool };
+    let mut changed = false;
+    match (tool, cell) {
+        (TileTool::Pen, Some((c, r))) if down && over => {
+            if grid.get(c, r) != brush {
+                grid.set(c, r, brush);
+                changed = true;
+            }
+        }
+        (TileTool::Pick, Some((c, r))) if pressed && over => {
+            st.tile_brush = Some(grid.get(c, r).max(-1));
+            if st.tile_tool == TileTool::Pick {
+                st.tile_tool = TileTool::Pen;
+            }
+        }
+        (TileTool::Fill, Some((c, r))) if pressed && over => changed = grid.flood(c, r, brush, 100_000) > 0,
+        (TileTool::Box, Some((c, r))) => {
+            if pressed && over {
+                ui.data_mut(|d| d.insert_temp(start_id, (c, r)));
+            }
+            if let Some((c0, r0)) = ui.data(|d| d.get_temp::<(i32, i32)>(start_id)) {
+                if !down {
+                    ui.data_mut(|d| d.remove::<(i32, i32)>(start_id));
+                    grid.fill_rect(c0, r0, c, r, brush);
+                    changed = true;
+                } else {
+                    let (a, b) = ((c0.min(c) as f32 * tw, r0.min(r) as f32 * th), ((c0.max(c) + 1) as f32 * tw, (r0.max(r) + 1) as f32 * th));
+                    let w = |x: f32, y: f32| m.transform_point3(Vec3::new(x, y, 0.0)).truncate();
+                    *boxed = Some([w(a.0, a.1), w(b.0, a.1), w(b.0, b.1), w(a.0, b.1)]);
+                }
+            }
+        }
+        _ => {}
+    }
+    if changed {
+        let text = grid.to_text();
+        if text != st.tree.objects[id].text("tiles") {
+            st.will_change(&format!("paint {:?}", id));
+            st.tree.objects[id].props.insert("tiles".into(), Variant::Text(text));
+        }
+    }
+}
+
 /// Every object whose drawing overlaps a rectangle of the view (box select), in view pixels.
 fn pick_box(st: &EditorState, list: &RenderList, cams: &Cameras, a: Vec2, b: Vec2) -> Vec<ObjectId> {
     let (lo, hi) = (a.min(b), a.max(b));
@@ -621,24 +682,9 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
 
     // Painting tiles into the selected TileMap2D.
     let painting = !playing && !st.mode_3d && st.tile_brush.is_some() && st.selected.is_some_and(|s| st.tree.get(s).is_some_and(|n| n.kind == ObjectKind::TileMap2D));
+    let mut tile_box: Option<[Vec2; 4]> = None;
     if painting {
-        let down = ui.input(|i| i.pointer.primary_down());
-        if let (true, true, Some(pp)) = (down, resp.hovered() || resp.dragged(), pointer) {
-            let id = st.selected.unwrap();
-            let w = cams.screen_to_2d(to_px(pp));
-            let n = &st.tree.objects[id];
-            let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
-            // (Tiles are drawn from the map's origin point: content_matrix, as the renderer does.)
-            let local = st.tree.content_matrix(id).inverse().transform_point3(w.extend(0.0));
-            let (c, r) = ((local.x / tw).floor() as i32, (local.y / th).floor() as i32);
-            let brush = if ui.input(|i| i.modifiers.shift) { -1 } else { st.tile_brush.unwrap() };
-            let mut grid = gex_core::tiles::parse(n.text("tiles"));
-            if grid.get(c, r) != brush {
-                st.will_change(&format!("paint {:?}", id));
-                grid.set(c, r, brush);
-                st.tree.objects[id].props.insert("tiles".into(), Variant::Text(grid.to_text()));
-            }
-        }
+        paint_tiles(ui, st, &resp, pointer.map(|pp| cams.screen_to_2d(to_px(pp))), &mut tile_box);
     }
     // Select, drag objects (move / rotate / scale), box select, drop assets (editing only).
     let mut gizmo_draw: Option<(Gizmo, Option<Handle>)> = None;
@@ -983,6 +1029,14 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     }
     if let Some((g, lit)) = gizmo_draw {
         g.paint(&ui.painter_at(rect), &cams, rect.min, ppp, lit);
+    }
+    if let Some(corners) = tile_box {
+        let pts: Vec<Pos2> = corners.iter().map(|p| {
+            let s = cams.world_2d_to_screen(*p);
+            rect.min + egui::vec2(s.x, s.y) / ppp
+        }).collect();
+        let c = theme::accent();
+        ui.painter_at(rect).add(egui::Shape::convex_polygon(pts, c.gamma_multiply(0.15), egui::Stroke::new(1.0, c)));
     }
     if let Some((a, b)) = box_draw {
         let r = Rect::from_two_pos(rect.min + egui::vec2(a.x, a.y) / ppp, rect.min + egui::vec2(b.x, b.y) / ppp);

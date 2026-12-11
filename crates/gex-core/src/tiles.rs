@@ -78,6 +78,38 @@ impl Grid {
         }
     }
 
+    /// Sets every cell from (c0, r0) to (c1, r1), both included, either way round.
+    pub fn fill_rect(&mut self, c0: i32, r0: i32, c1: i32, r1: i32, id: i32) {
+        for r in r0.min(r1)..=r0.max(r1) {
+            for c in c0.min(c1)..=c0.max(c1) {
+                self.set(c, r, id);
+            }
+        }
+    }
+
+    /// Bucket fill: the cells joined (side by side) to (col, row) that hold the same tile become
+    /// `id`. Empty cells spread only within the grid's own bounds (an empty map fills one
+    /// cell), and at most `limit` cells change. How many changed.
+    pub fn flood(&mut self, col: i32, row: i32, id: i32, limit: usize) -> usize {
+        let from = self.get(col, row);
+        if from == id {
+            return 0;
+        }
+        let (c0, r0, c1, r1) = self.bounds();
+        let inside = |c: i32, r: i32| from >= 0 || (c >= c0 && r >= r0 && c < c1 && r < r1);
+        let mut todo = vec![(col, row)];
+        let mut done = 0;
+        while let Some((c, r)) = todo.pop() {
+            if done >= limit || self.get(c, r) != from || (done > 0 && !inside(c, r)) {
+                continue;
+            }
+            self.set(c, r, id);
+            done += 1;
+            todo.extend([(c + 1, r), (c - 1, r), (c, r + 1), (c, r - 1)]);
+        }
+        done
+    }
+
     /// Every filled cell: (col, row, tile id).
     pub fn cells(&self) -> impl Iterator<Item = (i32, i32, i32)> + '_ {
         self.rows.iter().enumerate().flat_map(move |(r, l)| l.iter().enumerate().filter(|(_, t)| **t >= 0).map(move |(c, t)| (c as i32 + self.col0, r as i32 + self.row0, *t)))
@@ -205,6 +237,16 @@ mod tests {
         cells.sort();
         assert_eq!(cells, vec![(-2, -1, 5), (0, 0, 1), (0, 1, 3), (1, 0, 2)]);
         assert_eq!(g.bounds(), (-2, -1, 2, 2));
+        // A box of tiles, and a bucket fill of what's joined.
+        let mut f = parse("1,1,2\n1,2,2");
+        f.flood(0, 0, 5, 100);
+        assert_eq!(f.to_text(), "5,5,2\n5,2,2");
+        // Empty cells fill within the map's bounds only.
+        assert_eq!(parse("1,-1\n-1,-1").flood(1, 1, 3, 100), 3);
+        assert_eq!(Grid::default().flood(4, 4, 3, 100), 1);
+        let mut b = Grid::default();
+        b.fill_rect(1, 1, -1, 0, 7);
+        assert_eq!(b.to_text(), "@-1,0\n7,7,7\n7,7,7");
         // Erasing it shrinks the map back to the old text.
         g.set(-2, -1, -1);
         assert_eq!(g.to_text(), "1,2\n3");
