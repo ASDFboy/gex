@@ -48,7 +48,7 @@ run_one() {
   local s e pid a b; s=$(date +%s%N); "$@" > /tmp/gex-lsc/$name.log 2>&1 & pid=$!
   for _ in $(seq 1200); do xdotool search --onlyvisible --name . >/dev/null 2>&1 && break; kill -0 $pid 2>/dev/null || break; sleep 0.05; done; e=$(date +%s%N)
   kill -0 $pid 2>/dev/null || { echo "$name did not start: see /tmp/gex-lsc/$name.log" >&2; printf '%s\tinf\tinf\tinf\tinf\n' $name >> "$OUT/perf.tsv"; return; }
-  sleep $settle; [ "$name" = play-heavy ] || import -window root "$OUT/$name.png" # it moves with the clock
+  sleep $settle; case $name in play-heavy|play-check) ;; *) import -window root "$OUT/$name.png" ;; esac # those two move with the clock (sprites, a video)
   a=$(awk '{print $14+$15}' /proc/$pid/stat); sleep $meas; b=$(awk '{print $14+$15}' /proc/$pid/stat)
   printf '%s\t%d\t%s\t%s\n' $name $(( (e-s)/1000000 )) "$(echo "scale=1; ($b-$a)*100/$(getconf CLK_TCK)/$meas" | bc)" \
     "$(awk '/VmRSS/{r=$2}/VmHWM/{h=$2}END{printf "%d\t%d", r/1024, h/1024}' /proc/$pid/status)" >> "$OUT/perf.tsv"
