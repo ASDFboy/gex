@@ -276,6 +276,10 @@ pub fn apply_visuals(ctx: &egui::Context) {
 /// The window's own minimize, maximize and close buttons (the system title bar is off to save
 /// height). Call inside a right-to-left layout.
 pub fn window_buttons(ui: &mut egui::Ui) {
+    // (A browser tab has its own: none here.)
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
     let ctx = ui.ctx().clone();
     let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
     ui.spacing_mut().item_spacing.x = 0.0;
@@ -314,6 +318,9 @@ pub fn window_buttons(ui: &mut egui::Ui) {
 /// The empty part of the top bar moves the window (double-click: maximize). Call before
 /// the bar's own widgets so they stay clickable.
 pub fn window_drag(ui: &mut egui::Ui, rect: Rect) {
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
     let r = ui.interact(rect, egui::Id::new("window drag"), egui::Sense::click_and_drag());
     if r.double_clicked() {
         let m = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));

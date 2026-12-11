@@ -231,6 +231,8 @@ impl eframe::App for EditorApp {
         self.collab(&ctx);
         self.github(&ctx);
         if self.st.is_none() {
+            // (In a browser there's no window to move or close: no bar.)
+            #[cfg(not(target_arch = "wasm32"))]
             egui::Panel::top("launcher bar").frame(egui::Frame::NONE).show(ui, |ui| {
                 let top = ui.cursor().top();
                 theme::window_drag(ui, egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + 24.0));
