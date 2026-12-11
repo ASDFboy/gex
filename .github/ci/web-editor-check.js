@@ -17,7 +17,7 @@ const { chromium } = require('playwright');
   await p.screenshot({ path: out + '-1.png' });
   const click = async (x, y) => { await p.mouse.move(x, y); await p.waitForTimeout(150); await p.mouse.down(); await p.waitForTimeout(120); await p.mouse.up(); };
   // Open a project from disk → Import a .zip… (where the start screen has it at 1500x900).
-  const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 20000 }), click(1094, 444)]);
+  const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 20000 }), click(1090, 421)]);
   await fc.setFiles(zip);
   await p.waitForTimeout(15000);
   await p.screenshot({ path: out + '-2.png' });
