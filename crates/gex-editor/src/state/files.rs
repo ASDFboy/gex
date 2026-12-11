@@ -121,7 +121,7 @@ impl EditorState {
         if let Some(r) = self.renderer.as_mut() { r.reload_textures() }
         self.file_undo.push(FileOp::Renamed { old: old.to_string(), new: new.clone() });
         self.previews.forget(old);
-        let msg = if fixed.is_empty() { format!("renamed to {}", new) } else { format!("renamed to {} (fixed {} file(s): {})", new, fixed.len(), fixed.join(", ")) };
+        let msg = if fixed.is_empty() { format!("renamed to {}", new) } else { format!("renamed to {} (fixed {}: {})", new, crate::theme::count(fixed.len(), "file"), fixed.join(", ")) };
         self.log(LogKind::Info, msg);
         Ok(new)
     }
@@ -214,7 +214,7 @@ impl EditorState {
             }
         }
         if n + fixed.len() > 0 {
-            self.log(LogKind::Info, format!("took it out of {} blueprint(s) that used it", n + fixed.len()));
+            self.log(LogKind::Info, format!("took it out of {} that used it", crate::theme::count(n + fixed.len(), "blueprint")));
         }
         (fixed, changed_open)
     }

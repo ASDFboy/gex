@@ -63,7 +63,7 @@ fn build(m: &gex_assets::model::ModelData) -> ModelPreview {
     let radius = if all.is_empty() { 1.0 } else { ((hi - lo).length() * 0.5).max(1e-4) };
     let size = hi - lo;
     let mut info = vec![
-        format!("{} part(s) · {} vertices · {} triangles", m.parts.len(), verts, total),
+        format!("{} · {} vertices · {} triangles", crate::theme::count(m.parts.len(), "part"), verts, total),
         format!("size {:.2} × {:.2} × {:.2}", size.x.max(0.0), size.y.max(0.0), size.z.max(0.0)),
     ];
     if !m.joints.is_empty() {

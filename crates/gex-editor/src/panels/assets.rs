@@ -857,7 +857,7 @@ pub fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
             let a = theme::dialog(&ctx, "Delete", "Move to trash", true, true, |ui| {
                 ui.label(format!("Move {} to the trash?", res.strip_prefix("res://").unwrap_or(res)));
                 if !users.is_empty() {
-                    ui.label(RichText::new(format!("Used in {} file(s): its instances and attached scripts are taken out of those blueprints.", users.len())).color(theme::warn()));
+                    ui.label(RichText::new(format!("Used in {}: its instances and attached scripts are taken out of those blueprints.", theme::count(users.len(), "file"))).color(theme::warn()));
                 }
                 ui.label(RichText::new("It goes to the project's hidden .trash folder, so you can get it back.").small().color(theme::text_dim()));
             }, |_| {});

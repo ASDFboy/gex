@@ -207,7 +207,7 @@ fn editor(ui: &mut egui::Ui, st: &mut EditorState, res: &str, ed: &mut Ed) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let dirty = st.scripts.get(res).is_some_and(|s| s.dirty());
-        if ui.add_enabled(dirty, egui::Button::image_and_text(crate::icons::image(ui.ctx(), "disk"), "Save")).tip(crate::shortcuts::tip("Writes the file", "save")).clicked() {
+        if ui.add_enabled(dirty, egui::Button::new("Save")).tip(crate::shortcuts::tip("Writes the file", "save")).clicked() {
             st.save_script(res);
             ed.pending = false;
             ed.reload = true;

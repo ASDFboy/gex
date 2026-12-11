@@ -202,7 +202,7 @@ impl EditorState {
                 None => warnings.push(format!("Steam: {} isn't in {} (Project settings → Online), so achievements won't reach Steam", want, online.steam_lib_dir)),
             }
         }
-        self.status = format!("exported {} file(s) to {}", files, dest.display());
+        self.status = format!("exported {} to {}", crate::theme::count(files, "file"), dest.display());
         Ok(warnings)
     }
 

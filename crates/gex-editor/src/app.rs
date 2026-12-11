@@ -1195,7 +1195,7 @@ impl EditorApp {
                 ui.horizontal(|ui| {
                     ui.add_sized([120.0, 20.0], egui::TextEdit::singleline(name).hint_text("jump"));
                     ui.add_sized([300.0, 20.0], egui::TextEdit::singleline(keys).hint_text("space, w, pad_a"));
-                    if ui.small_button("✖").clicked() {
+                    if ui.small_button("✖").tip("Removes this input action").clicked() {
                         remove = Some(i);
                     }
                 });
@@ -1518,7 +1518,8 @@ impl EditorApp {
                 ui.label(RichText::new(format!("The {} player is downloaded the first time (once for this version of GEX).", pick.label())).small().color(theme::text_dim()));
             }
             ui.add_enabled_ui(fetch.is_none(), |ui| {
-                if ui.button("Export").clicked() {
+                ui.add_space(4.0);
+                if theme::primary_button(ui, "Export", theme::accent_dim()).clicked() {
                     result = None;
                     if local.is_some() {
                         go = true;
@@ -1966,14 +1967,14 @@ fn play_controls(ui: &mut egui::Ui, st: &mut EditorState, rtl: bool) {
     }
     let playing = st.playing.is_some();
     let r = if !playing {
-        let r = theme::primary_button(ui, "▶  Play", crate::themes::palette().play.c()).tip("Run the game from its main blueprint (F5). F6 runs the blueprint you're editing.");
+        let r = theme::primary_button(ui, "▶  Play", crate::themes::palette().play.c()).tip(format!("Run the game from its main blueprint ({}). {} runs the blueprint you're editing.", crate::shortcuts::label("play_game"), crate::shortcuts::label("play_blueprint")));
         if r.clicked() {
             st.play_from_start();
             st.play();
         }
         r
     } else {
-        let r = theme::primary_button(ui, "■  Stop", crate::themes::palette().stop.c()).tip("Stop the game (F5 or F6)");
+        let r = theme::primary_button(ui, "■  Stop", crate::themes::palette().stop.c()).tip(crate::shortcuts::tip("Stop the game", "stop"));
         if r.clicked() {
             st.stop();
         }

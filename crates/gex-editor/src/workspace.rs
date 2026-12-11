@@ -311,7 +311,7 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
                     theme::title(ui, "Console");
                     let errors = st.logs.iter().filter(|x| x.kind == gex_script::LogKind::Error).count();
                     if errors > 0 {
-                        ui.label(egui::RichText::new(format!("{} error(s)", errors)).small().color(theme::bad()));
+                        ui.label(egui::RichText::new(theme::count(errors, "error")).small().color(theme::bad()));
                     }
                 });
                 if r.clicked() {
@@ -453,7 +453,7 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
         let label = match (pane, script) {
             (Some(p), _) => p.title(),
             (_, Some(s)) => gex_core::neo::script_name(s),
-            _ => r.rsplit('/').next().unwrap_or(r).trim_end_matches(".jblueprint"),
+            _ => { let n = r.rsplit('/').next().unwrap_or(r); n.strip_suffix(".jblueprint").or_else(|| n.strip_suffix(".jshader")).unwrap_or(n) }
         };
         let dirty = match script {
             Some(s) => st.scripts.get(s).is_some_and(|x| x.dirty()),

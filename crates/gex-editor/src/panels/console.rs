@@ -11,10 +11,10 @@ pub(crate) fn debugger(ui: &mut egui::Ui, st: &mut EditorState) {
     egui::Frame::group(ui.style()).fill(theme::warn().gamma_multiply(0.08)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("⏸ paused at {} line {}", at.file.rsplit(['/', '\\']).next().unwrap_or(""), at.line)).strong().color(theme::warn()));
-            if ui.button("Continue (F8)").tip("Runs the game on from the breakpoint.").clicked() {
+            if ui.button("Continue").tip(crate::shortcuts::tip("Runs the game on from the breakpoint", "resume")).clicked() {
                 p.handle.resume();
             }
-            if ui.button("Step (F10)").tip("Runs one more line, then stops again.").clicked() {
+            if ui.button("Step").tip(crate::shortcuts::tip("Runs one more line, then stops again", "step")).clicked() {
                 p.handle.step();
             }
         });
@@ -45,7 +45,7 @@ pub(crate) fn watches(ui: &mut egui::Ui, st: &mut EditorState, at: &gex_script::
             let shown = at.watches.iter().find(|(k, _)| k == w).map(|(_, v)| v.clone()).unwrap_or_else(|| "(at the next stop)".into());
             let color = if shown.starts_with('⚠') { theme::bad() } else { theme::text() };
             ui.label(RichText::new(format!("{} = {}", w, shown)).monospace().color(color));
-            if ui.small_button("✖").clicked() {
+            if ui.small_button("✖").tip("Stops watching this").clicked() {
                 remove = Some(i);
             }
         }
@@ -78,7 +78,7 @@ pub fn console(ui: &mut egui::Ui, st: &mut EditorState) {
         }
         let errors = st.logs.iter().filter(|l| l.kind == LogKind::Error).count();
         if errors > 0 {
-            ui.label(RichText::new(format!("{} error(s)", errors)).color(theme::bad()));
+            ui.label(RichText::new(crate::theme::count(errors, "error")).color(theme::bad()));
         }
     });
     ui.separator();

@@ -138,13 +138,13 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
     let length = file.clips[ci].length.max(0.05);
     let mut scrubbed = false;
     ui.horizontal(|ui| {
-        if ui.button(if tl.playing { "⏸" } else { "▶" }).tip("preview the clip in the blueprint").clicked() {
+        if ui.button(if tl.playing { "⏸" } else { "▶" }).tip("Previews the clip in the blueprint").clicked() {
             tl.playing = !tl.playing;
             if tl.playing {
                 st.will_change("timeline preview");
             }
         }
-        if ui.button("⏮").clicked() {
+        if ui.button("⏮").tip("Back to the start of the clip").clicked() {
             tl.time = 0.0;
             scrubbed = true;
         }

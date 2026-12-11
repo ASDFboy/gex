@@ -1268,7 +1268,7 @@ impl EditorState {
     pub fn copy_selected(&mut self) -> Option<String> {
         let t = self.copy_text()?;
         self.clipboard = t.clone();
-        self.status = format!("copied {} object(s)", self.selected_roots().len());
+        self.status = format!("copied {}", crate::theme::count(self.selected_roots().len(), "object"));
         Some(t)
     }
 

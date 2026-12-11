@@ -426,7 +426,7 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     let mut show_vars: bool = ui.data(|d| d.get_temp(vars_id)).unwrap_or(!sheet.variables.is_empty());
     let (mut save, mut commands, mut convert) = (false, false, false);
     ui.horizontal(|ui| {
-        if ui.add_enabled(dirty, egui::Button::new("Save")).tip("Saves this neoScript (Ctrl+S).").clicked() {
+        if ui.add_enabled(dirty, egui::Button::new("Save")).tip(crate::shortcuts::tip("Saves this neoScript", "save")).clicked() {
             save = true;
         }
         if ui.button("+ Event").tip("Adds a row: when something happens, check conditions, do actions").clicked() {
@@ -438,7 +438,7 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         if ui.button("JLB Docs").tip("The .jlb language itself, for the bits of JLB in rows. Searchable").clicked() {
             crate::jlb_docs::open(st);
         }
-        if ui.button("GEX Docs").tip("Every engine command, explained with examples (F1)").clicked() {
+        if ui.button("GEX Docs").tip(crate::shortcuts::tip("Every engine command, explained with examples", "docs")).clicked() {
             commands = true;
         }
         if ui.button("Convert to JLB…").tip("Turns this neoScript into a typed JLB script (it can't be turned back)").clicked() {

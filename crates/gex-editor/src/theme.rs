@@ -95,6 +95,11 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Re
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// "1 error", "3 errors": a count with its word (plain plural with s).
+pub fn count(n: usize, word: &str) -> String {
+    if n == 1 { format!("1 {}", word) } else { format!("{} {}s", n, word) }
+}
+
 /// What happened to a dialog this frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Answer {
@@ -570,4 +575,14 @@ pub fn tab_reorder(ui: &egui::Ui, salt: &str, rects: &[Rect], started: Option<us
     };
     ui.data_mut(|d| d.insert_temp(id, to));
     Some((i, to))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn counts_read_as_words() {
+        assert_eq!(super::count(1, "error"), "1 error");
+        assert_eq!(super::count(0, "file"), "0 files");
+        assert_eq!(super::count(3, "object"), "3 objects");
+    }
 }

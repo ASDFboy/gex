@@ -629,10 +629,10 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     let mut f1_command: Option<String> = None;
     let mut open_jlb = false;
     ui.horizontal(|ui| {
-        if ui.add_enabled(s.dirty(), egui::Button::new("Save")).tip("Saves this script (Ctrl+S).").clicked() {
+        if ui.add_enabled(s.dirty(), egui::Button::new("Save")).tip(crate::shortcuts::tip("Saves this script", "save")).clicked() {
             save = true;
         }
-        if ui.selectable_label(s.find.is_some(), "Find").tip("Find and replace in this script (Ctrl+H)").clicked() {
+        if ui.selectable_label(s.find.is_some(), "Find").tip(crate::shortcuts::tip("Find and replace in this script", "script.replace")).clicked() {
             s.find = if s.find.is_some() { None } else { Some((String::new(), String::new())) };
         }
         if ui.button("JLB Docs").tip("The .jlb language itself: syntax, values, operators, IF and loops, functions, tables, errors, built-in commands. Searchable").clicked() {
@@ -674,7 +674,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             next |= ui.button("Next").tip("Jumps to the next match.").clicked();
             replace_one = ui.button("Replace").tip("Replaces this match and moves to the next.").clicked();
             replace_all = ui.button("All").tip("Replaces every match in this script.").clicked();
-            close = ui.small_button("✖").clicked();
+            close = ui.small_button("✖").tip("Closes find and replace").clicked();
             let n = if q.is_empty() { 0 } else { s.text.matches(q.as_str()).count() };
             ui.label(RichText::new(format!("{} found", n)).small().color(theme::text_dim()));
         });

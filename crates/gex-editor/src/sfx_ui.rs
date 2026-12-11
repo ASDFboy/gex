@@ -64,7 +64,7 @@ pub fn sheet_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         if theme::primary_button(ui, "▶  Play", crate::themes::palette().play.c()).tip("Plays the sound (Space)").clicked() {
             play_now = true;
         }
-        if ui.add_enabled(dirty, egui::Button::new("Save")).tip("Writes the file (Ctrl+S)").clicked() {
+        if ui.add_enabled(dirty, egui::Button::new("Save")).tip(crate::shortcuts::tip("Writes the file", "save")).clicked() {
             st.save_script(res);
         }
         if ui.button("Export .wav").tip("Saves the sound as a .wav next to this file (for other programs)").clicked() {
