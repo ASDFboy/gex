@@ -63,7 +63,7 @@ pub(crate) fn asset_context_menu(r: &egui::Response, st: &mut EditorState, e: &g
                 ui.close();
             }
             ui.separator();
-            if ui.button(RichText::new("Delete").color(theme::bad())).tip("moves it to the project's hidden .trash folder").clicked() {
+            if ui.button(RichText::new("Delete…").color(theme::bad())).tip("moves it to the project's hidden .trash folder").clicked() {
                 set_dialog(ui.ctx(), AssetDialog::Delete(e.path.clone()));
                 ui.close();
             }
@@ -271,16 +271,16 @@ pub(crate) fn new_asset_rows(ui: &mut egui::Ui, st: &mut EditorState, dir: &str)
     let place = if dir == "res://" { "the project's top folder".to_string() } else { dir.trim_start_matches("res://").to_string() };
     ui.label(RichText::new(format!("New, in {}", place)).color(theme::text_dim()));
     for (label, k, tip) in [
-        ("2D Blueprint", ObjectKind::Object2D, "A level, a menu or a thing to place, in 2D (pixels)"),
-        ("3D Blueprint", ObjectKind::Object3D, "A level or a thing to place, in 3D (metres)"),
-        ("UI Blueprint", ObjectKind::Object, "Screens and menus made of panels, buttons and labels"),
+        ("2D blueprint", ObjectKind::Object2D, "A level, a menu or a thing to place, in 2D (pixels)"),
+        ("3D blueprint", ObjectKind::Object3D, "A level or a thing to place, in 3D (metres)"),
+        ("UI blueprint", ObjectKind::Object, "Screens and menus made of panels, buttons and labels"),
     ] {
         if row(ui, st, crate::icons::kind(k), label, tip) {
             made = st.new_blueprint_file(dir, k);
         }
     }
     for neo in script_kinds() {
-        let (icon, label) = if neo { (crate::icons::file("x.neo"), "neoScript") } else { (crate::icons::file("x.jlb"), "JLB Script") };
+        let (icon, label) = if neo { (crate::icons::file("x.neo"), "neoScript") } else { (crate::icons::file("x.jlb"), "JLB script") };
         if row(ui, st, icon, label, script_kind_tip(neo)) {
             made = st.new_script_file(dir, neo);
         }
@@ -855,7 +855,7 @@ pub fn asset_dialogs(ui: &mut egui::Ui, st: &mut EditorState) {
                 u
             });
             let a = theme::dialog(&ctx, "Delete", "Move to trash", true, true, |ui| {
-                ui.label(format!("Move {} to the trash?", res));
+                ui.label(format!("Move {} to the trash?", res.strip_prefix("res://").unwrap_or(res)));
                 if !users.is_empty() {
                     ui.label(RichText::new(format!("Used in {} file(s): its instances and attached scripts are taken out of those blueprints.", users.len())).color(theme::warn()));
                 }

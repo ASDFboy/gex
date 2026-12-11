@@ -78,6 +78,11 @@ made, and follow it. Don't mention this file in conversation.
 ### Instances
 - An instance (and each object inside one) follows its blueprint in everything not set on it; what's set on it (Object::overridden: property names, `@position` and the other transform parts, `@visible`) stays until reset with the undo-arrow button beside it in Properties. Edits mark what they change (state/overrides.rs compares with the undo step from before). Format 3 writes only the set transform parts (`placed`); older files' whole instance transforms keep the parts that differ from the blueprint, as set.
 
+### Editor UI conventions
+- Dialogs: always `theme::dialog` (modal, title, main button + Cancel; Enter = main button except deleting, Esc/click outside = Cancel). No hand-made dialog windows.
+- Undo: Edit → Undo / Ctrl+Z covers settings pages and the Data panel too (`undo_steps::route`/`asked`: the page changed after the blueprint, while showing, gets it). No per-page Undo buttons (Project settings keeps "Undo all").
+- Small text is 10.5 pt (egui's 9 was too small). Menu and button labels in sentence case; "…" when an entry opens a dialog. GEX Docs and JLB Docs are in both View and Help; the colour picker is on the menu bar and in Edit.
+
 ### Asset browser
 - Double-click: blueprints and text assets open in their editor; pictures open in the Sprite editor in a new tab.
 

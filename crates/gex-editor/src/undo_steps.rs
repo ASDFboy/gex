@@ -4,7 +4,7 @@
 //! blueprint, they go to that page (`route`, `asked`) instead of the blueprint.
 
 use eframe::egui;
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 #[derive(Clone, Default)]
 pub struct Steps<T> {
@@ -31,27 +31,29 @@ struct Routes {
     asked: Option<(egui::Id, Ask)>,
 }
 
-static ROUTES: Mutex<Routes> = Mutex::new(Routes { last: None, shown: Vec::new(), asked: None });
+thread_local! {
+    // (The editor's UI runs on one thread.)
+    static ROUTES: RefCell<Routes> = const { RefCell::new(Routes { last: None, shown: Vec::new(), asked: None }) };
+}
 
 /// The blueprint was changed: Undo goes to it again.
 pub fn blueprint_changed() {
-    if let Ok(mut r) = ROUTES.lock() {
-        r.last = None;
-    }
+    ROUTES.with_borrow_mut(|r| r.last = None);
 }
 
 /// Ctrl+Z (or Ctrl+Y): asks the page changed last for it, when that page is showing and has
 /// something to take back (or put back). False: it's the blueprint's.
 pub fn route(ctx: &egui::Context, ask: Ask) -> bool {
     let frame = ctx.cumulative_frame_nr();
-    let Ok(mut r) = ROUTES.lock() else { return false };
-    let Some(id) = r.last else { return false };
-    let ok = r.shown.iter().any(|(i, f, u, d)| *i == id && *f + 1 >= frame && if ask == Ask::Undo { *u } else { *d });
-    if ok {
-        r.asked = Some((id, ask));
-        ctx.request_repaint();
-    }
-    ok
+    ROUTES.with_borrow_mut(|r| {
+        let Some(id) = r.last else { return false };
+        let ok = r.shown.iter().any(|(i, f, u, d)| *i == id && *f + 1 >= frame && if ask == Ask::Undo { *u } else { *d });
+        if ok {
+            r.asked = Some((id, ask));
+            ctx.request_repaint();
+        }
+        ok
+    })
 }
 
 /// Called by a page every frame it shows: gives Undo or Redo when Ctrl+Z / Ctrl+Y (or the
@@ -59,16 +61,17 @@ pub fn route(ctx: &egui::Context, ask: Ask) -> bool {
 pub fn asked<T: Clone + PartialEq + Default + Send + Sync + 'static>(ui: &egui::Ui, id: egui::Id) -> Option<Ask> {
     let (u, d) = with(ui, id, |s: &mut Steps<T>| (s.can_undo(), s.can_redo()));
     let frame = ui.ctx().cumulative_frame_nr();
-    let mut r = ROUTES.lock().ok()?;
-    r.shown.retain(|e| e.0 != id && e.1 + 2 >= frame);
-    r.shown.push((id, frame, u, d));
-    match r.asked {
-        Some((i, a)) if i == id => {
-            r.asked = None;
-            Some(a)
+    ROUTES.with_borrow_mut(|r| {
+        r.shown.retain(|e| e.0 != id && e.1 + 2 >= frame);
+        r.shown.push((id, frame, u, d));
+        match r.asked {
+            Some((i, a)) if i == id => {
+                r.asked = None;
+                Some(a)
+            }
+            _ => None,
         }
-        _ => None,
-    }
+    })
 }
 
 /// How many steps back are kept.
@@ -131,7 +134,6 @@ impl<T: Clone + PartialEq> Steps<T> {
     }
 }
 
-
 /// Steps kept in the UI's memory under `id` (for pages without a struct of their own).
 pub fn with<T: Clone + PartialEq + Default + Send + Sync + 'static, R>(ui: &egui::Ui, id: egui::Id, f: impl FnOnce(&mut Steps<T>) -> R) -> R {
     with_ctx(ui.ctx(), id, f)
@@ -144,9 +146,48 @@ pub fn with_ctx<T: Clone + PartialEq + Default + Send + Sync + 'static, R>(ctx: 
         (out, std::mem::take(&mut s.stepped))
     });
     if stepped {
-        if let Ok(mut r) = ROUTES.lock() {
-            r.last = Some(id);
-        }
+        ROUTES.with_borrow_mut(|r| r.last = Some(id));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_undo_and_redo() {
+        let mut s = Steps::<i32>::default();
+        s.track(&1, 0.0);
+        s.track(&2, 5.0);
+        s.track(&3, 10.0);
+        assert_eq!(s.undo(), Some(2));
+        assert_eq!(s.undo(), Some(1));
+        assert!(s.can_redo());
+        assert_eq!(s.redo(), Some(2));
+        // A new change after undoing drops what could be redone.
+        s.track(&7, 20.0);
+        assert!(!s.can_redo());
+        assert_eq!(s.undo(), Some(2));
+    }
+
+    #[test]
+    fn ctrl_z_goes_to_the_page_changed_last_then_the_blueprint() {
+        let ctx = egui::Context::default();
+        let id = egui::Id::new("test page steps");
+        let mut asked_now = None;
+        let mut frame = |ctx: &egui::Context, v: i32| {
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                asked_now = asked::<i32>(ui, id);
+                with(ui, id, |s: &mut Steps<i32>| s.track(&v, 100.0 * v as f64));
+            });
+        };
+        frame(&ctx, 1);
+        frame(&ctx, 2);
+        assert!(route(&ctx, Ask::Undo), "the page was changed last");
+        frame(&ctx, 2);
+        assert_eq!(asked_now, Some(Ask::Undo));
+        blueprint_changed();
+        assert!(!route(&ctx, Ask::Undo), "the blueprint was changed last");
+    }
 }
