@@ -1061,10 +1061,8 @@ fn readability_ui(ui: &mut egui::Ui, t: &mut Theme) {
     let hard: Vec<(usize, f32)> = PAIRS.iter().enumerate().map(|(i, p)| (i, contrast(p.1(t), p.2(t)))).filter(|(i, r)| *r < PAIRS[*i].3).collect();
     let title = if hard.is_empty() { "Readability".to_string() } else { format!("Readability: {} hard to read", theme::count(hard.len(), "thing")) };
     group(ui, &title, false, |ui| {
-        if hard.is_empty() {
-            if hit(ui, "All text is easy to read", "readability contrast") {
-                ui.label(RichText::new("All text is easy to read on what's behind it.").color(theme::good()));
-            }
+        if hard.is_empty() && hit(ui, "All text is easy to read", "readability contrast") {
+            ui.label(RichText::new("All text is easy to read on what's behind it.").color(theme::good()));
         }
         let mut fix: Option<usize> = None;
         for (i, r) in &hard {
