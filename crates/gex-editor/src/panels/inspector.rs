@@ -5,6 +5,18 @@ use super::*;
 
 // ---------------------------------------------------------------- inspector
 
+/// Whether a joint setting does anything for this kind of joint (the rest stay hidden).
+fn joint_setting_used(joint: &str, key: &str) -> bool {
+    match key {
+        "joint" => true,
+        _ if matches!(joint, "" | "none") => false,
+        "joint_axis" => joint == "hinge",
+        "joint_length" => matches!(joint, "spring" | "rope"),
+        "joint_stiffness" | "joint_damping" => joint == "spring",
+        _ => true,
+    }
+}
+
 /// A number as people write it: up to 3 decimals, no trailing zeros ("320", "0.5", "1.25").
 pub fn num_text(n: f64) -> String {
     let s = format!("{:.3}", n);
@@ -783,8 +795,8 @@ fn inspector_one(ui: &mut egui::Ui, st: &mut EditorState) {
     for group in gex_core::props::groups(kind) {
         let mut in_group: Vec<&String> = order.iter().filter(|k| gex_core::props::info(kind, k).group == group).collect();
         // No joint: only the switch for one (its settings would be clutter).
-        if group == "Joint" && matches!(st.tree.objects[id].text("joint"), "" | "none") {
-            in_group.retain(|k| k.as_str() == "joint");
+        if group == "Joint" {
+            in_group.retain(|k| joint_setting_used(st.tree.objects[id].text("joint"), k));
         }
         // Faces of their own are a cube's.
         if in_group.is_empty() || (group == "Advanced texture settings" && st.tree.objects[id].text("mesh") != "cube") {
@@ -882,6 +894,19 @@ pub(crate) fn remember(st: &mut EditorState, key: &str, section: &str, openness:
         st.inspector_mem.set_open(key, section, true, now);
     } else if openness <= 0.0 {
         st.inspector_mem.set_open(key, section, false, now);
+    }
+}
+
+#[cfg(test)]
+mod joint_tests {
+    #[test]
+    fn only_the_joint_settings_a_kind_uses_show() {
+        let shown = |j: &str| ["joint", "joint_to", "joint_axis", "joint_length", "joint_stiffness"].into_iter().filter(|k| super::joint_setting_used(j, k)).collect::<Vec<_>>();
+        assert_eq!(shown("none"), ["joint"]);
+        assert_eq!(shown("hinge"), ["joint", "joint_to", "joint_axis"]);
+        assert_eq!(shown("ball"), ["joint", "joint_to"]);
+        assert_eq!(shown("rope"), ["joint", "joint_to", "joint_length"]);
+        assert_eq!(shown("spring"), ["joint", "joint_to", "joint_length", "joint_stiffness"]);
     }
 }
 

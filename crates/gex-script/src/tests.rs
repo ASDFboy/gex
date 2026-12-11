@@ -2185,6 +2185,35 @@ fn joints_hold_bodies() {
     assert!(b.y > 300.0 && b.y < 600.0, "bob at {:?}", b);
 }
 
+/// 3D joints: a rope holds a body under a point, a hinge swings an arm around its end on its
+/// own z axis only, a ball joint holds a lamp, a weld keeps a box where it was.
+#[test]
+fn joints_hold_bodies_in_3d() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object3D), children: [
+        (name: "hanging", kind: Some(Body3D), transform: Some((position: (0.0, 3.0, 0.0))), props: {"joint": Text("rope"), "joint_y": Num(1.0)}),
+        (name: "base", kind: Some(Body3D), transform: Some((position: (4.0, 3.0, 0.0))), props: {"body": Text("static"), "width": Num(0.2), "height": Num(0.2), "depth": Num(0.2)}),
+        (name: "arm", kind: Some(Body3D), transform: Some((position: (5.0, 3.0, 0.0))), props: {"width": Num(2.0), "height": Num(0.1), "depth": Num(0.1), "joint": Text("hinge"), "joint_to": Text("base"), "joint_x": Num(-1.0), "joint_axis": Text("z")}),
+        (name: "lamp", kind: Some(Body3D), transform: Some((position: (10.0, 3.0, 0.0))), props: {"shape": Text("sphere"), "vx": Num(2.0), "joint": Text("ball"), "joint_y": Num(1.5)}),
+        (name: "shelf", kind: Some(Body3D), transform: Some((position: (-5.0, 3.0, 0.0))), props: {"joint": Text("weld")}),
+    ]))"#;
+    let pr = project("joints3", &[("main.jblueprint", blueprint)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    for _ in 0..600 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    assert!(errors_of(&mut g).is_empty());
+    let at = |n: &str| { let t = g.tree(); t.objects[t.find_named(n).unwrap()].transform.position };
+    let h = at("hanging");
+    assert!(h.distance(glam::Vec3::new(0.0, 4.0, 0.0)) < 1.02 && h.y < 3.5, "hanging at {h:?}");
+    // The arm swings down around (4, 3, 0) and stays in its plane (z 0).
+    let a = at("arm");
+    assert!((a.distance(glam::Vec3::new(4.0, 3.0, 0.0)) - 1.0).abs() < 0.1 && a.y < 2.3 && a.z.abs() < 0.05, "arm at {a:?}");
+    let l = at("lamp");
+    assert!((l.distance(glam::Vec3::new(10.0, 4.5, 0.0)) - 1.5).abs() < 0.1, "lamp at {l:?}");
+    let w = at("shelf");
+    assert!(w.distance(glam::Vec3::new(-5.0, 3.0, 0.0)) < 0.05, "shelf at {w:?}");
+}
+
 /// A heavy 2D scene, timed (run with --ignored --nocapture): big tile maps, many sprites with
 /// scripts, colliders. Not a pass/fail test: it prints where the time goes.
 #[test]

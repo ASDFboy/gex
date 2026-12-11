@@ -34,6 +34,6 @@ Traps already hit are in LESSONS.md: add one when something cost real time.
 | `gex-export` | Exports: Windows, Linux, macOS, web, Android APK/AAB, iOS. |
 | `gex-editor` | The editor (egui), binary `gex`; the same code is the browser editor (wasm32, `web.rs`, `web/index.html`, `tools/web-editor.sh`, published to GitHub Pages /editor/ by `web-editor.yml`). |
 | `gex-android`, `gex-ios`, `gex-web`, `gex-game` | Thin per-platform player programs. |
-| `third_party/jlb` | The JLB interpreter (vendored; embedding patch in `third_party/jlb-rust-embed.patch`). `third_party/egui*`, `epaint`: patched egui. |
+| `third_party/jlb` | The JLB interpreter (vendored; embedding patch in `third_party/jlb-rust-embed.patch`). `third_party/egui*`, `epaint`: patched egui; `third_party/winit`: winit with Android gamepads kept (patch marked "GEX patch"). |
 
 More in `docs/ARCHITECTURE.md` (data flow, where to look, extension points).

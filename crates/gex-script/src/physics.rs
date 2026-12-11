@@ -755,6 +755,8 @@ pub struct World3 {
     statics: Vec<d3::ColliderHandle>,
     statics_key: Vec<StaticBox3>,
     controller: d3::KinematicCharacterController,
+    /// Bodies' joints, as in 2D.
+    joints: HashMap<ObjectId, (String, d3::ImpulseJointHandle, Option<d3::RigidBodyHandle>)>,
 }
 
 fn pose3(tree: &BlueprintTree, id: ObjectId) -> (Vec3, Quat, Vec3) {
@@ -774,7 +776,7 @@ impl World3 {
     fn new(settings: &PhysicsSettings) -> World3 {
         let world = d3::PhysicsWorld::new();
         let controller = d3::KinematicCharacterController { offset: d3::CharacterLength::Absolute(0.01), ..Default::default() };
-        let mut w = World3 { ragdolls: HashMap::new(), static_meshes: HashMap::new(), world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller };
+        let mut w = World3 { ragdolls: HashMap::new(), static_meshes: HashMap::new(), world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller, joints: HashMap::new() };
         w.configure(settings);
         w
     }
@@ -942,6 +944,87 @@ impl World3 {
                 b.set_angvel(spin, true);
                 e.spin = spin;
             }
+        }
+        self.sync_joints(tree, ids);
+    }
+
+    /// Bodies' joints, as in 2D (World2::sync_joints), in metres; a hinge turns around
+    /// `joint_axis` (the body's own x, y or z) and a ball turns every way around the point.
+    fn sync_joints(&mut self, tree: &BlueprintTree, ids: &[ObjectId]) {
+        let target = |id: ObjectId, bodies: &HashMap<ObjectId, Entry3>| match tree.objects[id].text("joint_to") {
+            "" => None,
+            path => tree.find_path(Some(id), path).or_else(|| tree.find_named(path)).filter(|t| *t != id && bodies.contains_key(t)),
+        };
+        let mut want: HashMap<ObjectId, String> = HashMap::new();
+        for &id in ids {
+            let n = &tree.objects[id];
+            let kind = n.text("joint");
+            if kind.is_empty() || kind == "none" || !self.bodies.contains_key(&id) {
+                continue;
+            }
+            let to = target(id, &self.bodies);
+            let mut key = format!("{kind}|{:?}|{:?}|{:?}", self.bodies[&id].body, to.map(|t| self.bodies[&t].body), to);
+            for k in ["joint_x", "joint_y", "joint_z", "joint_axis", "joint_length", "joint_stiffness", "joint_damping"] {
+                key.push_str(&format!("|{:?}", n.props.get(k)));
+            }
+            want.insert(id, key);
+        }
+        let stale: Vec<ObjectId> = self.joints.iter().filter(|(id, j)| want.get(id) != Some(&j.0)).map(|(id, _)| *id).collect();
+        for id in stale {
+            let (_, h, anchor) = self.joints.remove(&id).unwrap();
+            self.world.remove_impulse_joint(h);
+            if let Some(a) = anchor {
+                self.world.remove_body(a);
+            }
+        }
+        for (id, key) in want {
+            if self.joints.contains_key(&id) {
+                continue;
+            }
+            let n = &tree.objects[id];
+            let e = &self.bodies[&id];
+            let b1 = e.body;
+            let pose1 = *self.world.bodies[b1].position();
+            let mid = self.world.colliders.get(e.collider).and_then(|c| c.position_wrt_parent().map(|p| p.translation)).unwrap_or(Vec3::ZERO);
+            let off = Vec3::new(num(tree, id, "joint_x", 0.0), num(tree, id, "joint_y", 0.0), num(tree, id, "joint_z", 0.0));
+            let point = pose1 * (mid + off);
+            let (b2, anchor) = match target(id, &self.bodies) {
+                Some(t) => (self.bodies[&t].body, None),
+                None => {
+                    let a = self.world.insert_body(d3::RigidBodyBuilder::fixed().translation(point));
+                    (a, Some(a))
+                }
+            };
+            let pose2 = *self.world.bodies[b2].position();
+            let (a1, a2) = (pose1.inverse() * point, pose2.inverse() * point);
+            let len = num(tree, id, "joint_length", 0.0);
+            let len = if len > 0.0 { len } else { off.length() };
+            let joint: d3::GenericJoint = match n.text("joint") {
+                "spring" => d3::SpringJointBuilder::new(len, num(tree, id, "joint_stiffness", 20.0), num(tree, id, "joint_damping", 0.5)).local_anchor1(mid).local_anchor2(a2).into(),
+                "rope" => d3::RopeJointBuilder::new(len).local_anchor1(mid).local_anchor2(a2).into(),
+                "ball" => d3::SphericalJointBuilder::new().local_anchor1(a1).local_anchor2(a2).contacts_enabled(false).into(),
+                "weld" => {
+                    let turn = pose2.rotation.inverse() * pose1.rotation;
+                    d3::FixedJointBuilder::new().local_frame1(d3::Pose::from_parts(a1, Quat::IDENTITY)).local_frame2(d3::Pose::from_parts(a2, turn)).contacts_enabled(false).into()
+                }
+                _ => {
+                    let axis = match n.text("joint_axis") {
+                        "x" => Vec3::X,
+                        "z" => Vec3::Z,
+                        _ => Vec3::Y,
+                    };
+                    let world_axis = pose1.rotation * axis;
+                    d3::GenericJointBuilder::new(d3::JointAxesMask::LOCKED_REVOLUTE_AXES)
+                        .local_anchor1(a1)
+                        .local_anchor2(a2)
+                        .local_axis1(axis)
+                        .local_axis2(pose2.rotation.inverse() * world_axis)
+                        .contacts_enabled(false)
+                        .build()
+                }
+            };
+            let handle = self.world.insert_impulse_joint(b1, b2, joint);
+            self.joints.insert(id, (key, handle, anchor));
         }
     }
 
