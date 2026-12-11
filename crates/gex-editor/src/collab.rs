@@ -42,6 +42,8 @@ pub(crate) use blueprint_sync::*;
 mod text_sync;
 pub(crate) use text_sync::*;
 mod receive;
+mod relay;
+pub(crate) use relay::PREFIX as RELAY_PREFIX;
 mod share;
 mod window;
 pub(crate) use window::*;
@@ -362,6 +364,11 @@ pub struct Session {
     busy: bool,
     /// Hosting: this computer's addresses, labelled by network (ZeroTier first).
     pub addrs: Vec<(String, &'static str)>,
+    /// Through the relay: hosting, every joiner that came that way; joined, the host.
+    relay: Option<relay::Relay>,
+    /// Hosting: the relay address to give ("relay:<room>"); why the relay isn't working, if not.
+    pub relay_address: String,
+    pub relay_problem: Option<String>,
     /// Mounted files asked for (each once a session).
     asked_assets: HashSet<String>,
     /// Mounted files asked for and still on their way.
@@ -579,14 +586,25 @@ impl Session {
             playing_together: None,
             stop_play: false,
             host_ip: None,
+            relay: None,
+            relay_address: String::new(),
+            relay_problem: None,
         }
     }
 
     /// Shares the open project.
     pub fn host(ctx: &egui::Context, st: &EditorState, name: &str, port: u16) -> Result<Session, String> {
-        let l = TcpListener::bind(("0.0.0.0", port)).map_err(|e| format!("can't use port {}: {}", port, e))?;
         let mut s = Session::new(name, st.project.dir.clone(), ctx);
-        s.listener = Some(Listener::new(l, s.waker.clone()).map_err(|e| e.to_string())?);
+        // Directly (not in a browser, which can't take connections) and through the relay.
+        if !cfg!(target_arch = "wasm32") {
+            let l = TcpListener::bind(("0.0.0.0", port)).map_err(|e| format!("can't use port {}: {}", port, e))?;
+            s.listener = Some(Listener::new(l, s.waker.clone()).map_err(|e| e.to_string())?);
+        }
+        let room = relay::new_room();
+        s.relay = relay::Relay::host(&room, s.waker.clone());
+        if s.relay.is_some() {
+            s.relay_address = format!("{}{}", relay::PREFIX, room);
+        }
         s.me = 1;
         s.host = true;
         s.ready = true;
@@ -603,13 +621,43 @@ impl Session {
 
     /// Joins someone's session; the project is copied into `folder`.
     pub fn join(ctx: &egui::Context, name: &str, address: &str, code: &str, folder: &Path) -> Session {
-        let (h, p) = gex_script::wire::split_address(address, DEFAULT_PORT);
         let mut s = Session::new(name, folder.to_path_buf(), ctx);
         s.code = code.to_string();
+        // Through the relay ("relay:<room>").
+        if let Some(room) = address.trim().strip_prefix(relay::PREFIX) {
+            s.relay = Some(relay::Relay::join(room.trim(), s.waker.clone()));
+            s.status = "Connecting through the relay…".into();
+            s.address = (address.trim().to_string(), 0);
+            return s;
+        }
+        let (h, p) = gex_script::wire::split_address(address, DEFAULT_PORT);
         s.connecting = Some(gex_script::wire::connect(&h, p));
         s.status = format!("Connecting to {}:{}…", h, p);
         s.address = (h, p);
         s
+    }
+
+    /// Joined: the connection to the host is up; say hello.
+    fn joined_link(&mut self, link: Link) {
+        let mut p = Peer::new(link);
+        p.id = 1;
+        p.synced_sent = true;
+        p.asked = true;
+        p.nonce = random::<16>().to_vec();
+        p.hi(&Hi::Hi { v: PROTOCOL, nonce: p.nonce.clone() });
+        self.host_ip = p.ip;
+        self.hello_at = Some(Instant::now());
+        self.peers.push(p);
+        if self.reconnect.is_none() {
+            self.status = "Connected, checking the invite code…".into();
+        }
+    }
+
+    /// What's queued for links through the relay goes out (end of each look).
+    fn flush_relay(&mut self) {
+        if let Some(r) = &mut self.relay {
+            r.flush();
+        }
     }
 
     pub fn reconnecting(&self) -> bool {
@@ -976,6 +1024,7 @@ pub fn tick(ctx: &egui::Context, st: &mut EditorState) {
         s.follow(st);
         s.start_play(st);
     }
+    s.flush_relay();
     s.wake(ctx);
     st.collab = Some(s);
 }
@@ -984,6 +1033,7 @@ pub fn tick(ctx: &egui::Context, st: &mut EditorState) {
 pub fn tick_joining(ctx: &egui::Context, s: &mut Session) {
     s.frame = ctx.cumulative_frame_nr();
     s.pump(ctx, None);
+    s.flush_relay();
     s.wake(ctx);
 }
 
@@ -1035,8 +1085,11 @@ impl Session {
                 self.ended = Some("lost the connection to the host".into());
                 return;
             }
-            if self.connecting.is_none() && now >= next && self.peers.is_empty() {
-                self.connecting = Some(gex_script::wire::connect(&self.address.0, self.address.1));
+            if self.connecting.is_none() && self.relay.is_none() && now >= next && self.peers.is_empty() {
+                match self.address.0.strip_prefix(relay::PREFIX) {
+                    Some(room) => self.relay = Some(relay::Relay::join(room, self.waker.clone())),
+                    None => self.connecting = Some(gex_script::wire::connect(&self.address.0, self.address.1)),
+                }
                 self.reconnect = Some((deadline, now + Duration::from_secs(3)));
             }
         }
@@ -1046,20 +1099,7 @@ impl Session {
                 Ok(Ok(stream)) => {
                     self.connecting = None;
                     match Link::new(stream, self.waker.clone()) {
-                        Ok(link) => {
-                            let mut p = Peer::new(link);
-                            p.id = 1;
-                            p.synced_sent = true;
-                            p.asked = true;
-                            p.nonce = random::<16>().to_vec();
-                            p.hi(&Hi::Hi { v: PROTOCOL, nonce: p.nonce.clone() });
-                            self.host_ip = p.ip;
-                            self.hello_at = Some(Instant::now());
-                            self.peers.push(p);
-                            if self.reconnect.is_none() {
-                                self.status = "Connected, checking the invite code…".into();
-                            }
-                        }
+                        Ok(link) => self.joined_link(link),
                         Err(e) => self.lost_host(&e.to_string()),
                     }
                 }
@@ -1080,13 +1120,44 @@ impl Session {
                 }
             }
         }
-        if let Some(l) = &self.listener {
-            while let Ok(sock) = l.rx.try_recv() {
+        // The relay: joiners that came through it (hosting), or the host (joined).
+        let mut came: Vec<Link> = Vec::new();
+        if let Some(r) = &mut self.relay {
+            let links = r.pump();
+            let (down, refused) = (r.down.clone(), r.refused);
+            if self.host {
+                came = links;
+                if let Some(why) = down {
+                    // (Direct connections still work; the relay address doesn't, for now.)
+                    self.relay_problem = Some(why);
+                    self.relay = None;
+                }
+            } else {
+                for link in links {
+                    self.joined_link(link);
+                }
+                if let Some(why) = down {
+                    self.relay = None;
+                    // Never got in, or the relay says there's no such session: why. Otherwise the
+                    // link's end is noticed below.
+                    if (self.peers.is_empty() || (refused && !self.opened)) && self.reconnect.is_none() {
+                        self.ended = Some(why);
+                        return;
+                    }
+                }
+            }
+        }
+        let socks: Vec<Link> = match &self.listener {
+            Some(l) => l.rx.try_iter().filter_map(|sock| Link::new(sock, self.waker.clone()).ok()).collect(),
+            None => Vec::new(),
+        };
+        came.extend(socks);
+        {
+            for link in came {
                 // Too many connections that haven't proved the code: turned away.
                 if self.peers.iter().filter(|p| p.stage != Stage::Ready).count() >= MAX_PENDING {
                     continue;
                 }
-                let Ok(link) = Link::new(sock, self.waker.clone()) else { continue };
                 let mut p = Peer::new(link);
                 if p.ip.is_some_and(|ip| self.banned.contains(&ip)) {
                     p.hi(&Hi::Refused { reason: "you can't join this session".into() });

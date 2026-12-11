@@ -180,8 +180,11 @@ pub fn window(ctx: &egui::Context, panel: &mut Panel, mut st: Option<&mut Editor
         match st {
             Some(st) => {
                 ui.horizontal(|ui| {
-                    ui.label("Port");
-                    ui.add(egui::DragValue::new(&mut panel.port).range(1024..=65535));
+                    // (A browser shares only through the relay: no port.)
+                    if !cfg!(target_arch = "wasm32") {
+                        ui.label("Port");
+                        ui.add(egui::DragValue::new(&mut panel.port).range(1024..=65535));
+                    }
                     if ui.button("Start sharing").tip("Others can join and work on this project with you: they get a copy of it. You get an invite code to give them.").clicked() {
                         match Session::host(ctx, st, &panel.name, panel.port) {
                             Ok(s) => {
@@ -202,7 +205,7 @@ pub fn window(ctx: &egui::Context, panel: &mut Panel, mut st: Option<&mut Editor
         theme::title(ui, "Join someone");
         egui::Grid::new("join").num_columns(2).show(ui, |ui| {
             ui.label("Address");
-            let r = ui.add(egui::TextEdit::singleline(&mut panel.address).hint_text("192.168.1.20:7778").desired_width(280.0));
+            let r = ui.add(egui::TextEdit::singleline(&mut panel.address).hint_text(format!("{}… or 192.168.1.20:7778", super::RELAY_PREFIX)).desired_width(280.0));
             // A pasted invite ("address  code") fills both.
             if r.changed() {
                 let parts: Vec<String> = panel.address.split_whitespace().map(str::to_string).collect();
@@ -291,8 +294,17 @@ pub(crate) fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorSt
             ui.label("Invite code");
             ui.label(RichText::new(&s.code).color(theme::accent()).monospace());
         });
-        // Every address, by network: friends on ZeroTier use the ZeroTier one, and so on.
+        // Every address, by network: friends on ZeroTier use the ZeroTier one, and so on; the
+        // relay works from anywhere (and is the only way in from a browser).
         egui::Grid::new("invite").num_columns(3).show(ui, |ui| {
+            if !s.relay_address.is_empty() && s.relay_problem.is_none() {
+                ui.label(RichText::new("Anywhere").color(theme::text_dim()));
+                ui.label(RichText::new(&s.relay_address).color(theme::accent()).monospace());
+                if ui.small_button("Copy invite").tip("The relay address and the invite code together: works from anywhere, in GEX or in the browser (no port to open). The relay passes along only what's already encrypted.").clicked() {
+                    ui.ctx().copy_text(format!("{}  {}", s.relay_address, s.code));
+                }
+                ui.end_row();
+            }
             for (ip, label) in &s.addrs {
                 ui.label(RichText::new(*label).color(if *label == "ZeroTier" { theme::orange() } else { theme::text_dim() }));
                 let a = format!("{}:{}", ip, s.port);
@@ -303,14 +315,22 @@ pub(crate) fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorSt
                 ui.end_row();
             }
         });
-        if s.addrs.is_empty() {
+        if let Some(p) = &s.relay_problem {
+            ui.label(RichText::new(format!("The relay isn't working ({}): only the addresses below work.", p)).small().color(theme::warn()));
+        }
+        if s.addrs.is_empty() && !cfg!(target_arch = "wasm32") {
             ui.label(RichText::new("This computer isn't on a network.").color(theme::warn()));
         }
-        if ui.small_button("Look again").tip("Joined ZeroTier or another network just now? This finds its address").clicked() {
-            s.addrs = gex_script::wire::addresses();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if ui.small_button("Look again").tip("Joined ZeroTier or another network just now? This finds its address").clicked() {
+                s.addrs = gex_script::wire::addresses();
+            }
+            ui.label(RichText::new("Give these only to people you trust. \"Anywhere\" goes through GEX's relay; friends on your ZeroTier (or Tailscale, Hamachi) network can use that address; on the same Wi-Fi, the LAN one.").small().color(theme::text_dim()));
         }
-        ui.label(RichText::new("Give these only to people you trust. Friends on your ZeroTier (or Tailscale, Hamachi) network use that address; on the same Wi-Fi, the LAN one; otherwise forward this TCP port on your router.").small().color(theme::text_dim()));
         firewall_ui(ui, panel);
+        #[cfg(target_arch = "wasm32")]
+        ui.label(RichText::new("Give it only to people you trust. It goes through GEX's relay, which passes along only what's already encrypted.").small().color(theme::text_dim()));
     } else if !s.editor {
         ui.label(RichText::new("View only: the host decides who can make changes.").color(theme::warn()));
     }

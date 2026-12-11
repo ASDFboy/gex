@@ -569,7 +569,53 @@ pub struct Link {
     dead: std::sync::Arc<AtomicBool>,
     /// Closed from this side.
     closed: bool,
-    stream: TcpStream,
+    /// A direct connection's socket (None: through a relay).
+    stream: Option<TcpStream>,
+    /// Through a relay: who's at the other end (as the relay saw them), and how to hang up.
+    peer: Option<std::net::IpAddr>,
+    hang_up: Option<Box<dyn Fn() + Send>>,
+}
+
+/// What a link over something else (a relay) is made of: frames go out on `out` (already
+/// framed bytes, `queued` counting them until they've gone), and come in on `frames`; `dead`
+/// is set when nothing more can come.
+pub struct LinkParts {
+    pub out: std::sync::mpsc::Sender<Vec<u8>>,
+    pub frames: Receiver<Frame>,
+    pub queued: std::sync::Arc<AtomicUsize>,
+    pub dead: std::sync::Arc<AtomicBool>,
+    pub peer: Option<std::net::IpAddr>,
+    pub hang_up: Box<dyn Fn() + Send>,
+}
+
+/// Turns a byte stream back into frames (as they arrive, in pieces of any size).
+#[derive(Default)]
+pub struct Framer {
+    buf: Vec<u8>,
+}
+
+impl Framer {
+    /// Takes bytes in; gives the frames now complete. None: the stream is broken (a bad length).
+    pub fn push(&mut self, bytes: &[u8]) -> Option<Vec<Frame>> {
+        self.buf.extend_from_slice(bytes);
+        let mut out = Vec::new();
+        let mut at = 0;
+        while self.buf.len() - at >= 4 {
+            let len = u32::from_le_bytes([self.buf[at], self.buf[at + 1], self.buf[at + 2], self.buf[at + 3]]) as usize;
+            if len == 0 || len > MAX_FRAME {
+                return None;
+            }
+            if self.buf.len() - at - 4 < len {
+                break;
+            }
+            let kind = self.buf[at + 4];
+            let body = self.buf[at + 5..at + 4 + len].to_vec();
+            out.push(if kind == 1 { Frame::Bytes(body) } else { Frame::Json(body) });
+            at += 4 + len;
+        }
+        self.buf.drain(..at);
+        Some(out)
+    }
 }
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -645,7 +691,12 @@ impl Link {
                 wake();
             })?;
         }
-        Ok(Link { tx, rx, queued, dead, closed: false, stream })
+        Ok(Link { tx, rx, queued, dead, closed: false, stream: Some(stream), peer: None, hang_up: None })
+    }
+
+    /// A link over something else (a relay).
+    pub fn from_parts(p: LinkParts) -> Link {
+        Link { tx: p.out, rx: p.frames, queued: p.queued, dead: p.dead, closed: false, stream: None, peer: p.peer, hang_up: Some(p.hang_up) }
     }
 
     fn frame(&mut self, kind: u8, body: &[u8]) {
@@ -690,7 +741,10 @@ impl Link {
 
     /// The other end's address.
     pub fn peer_ip(&self) -> Option<std::net::IpAddr> {
-        self.stream.peer_addr().ok().map(|a| a.ip())
+        match &self.stream {
+            Some(s) => s.peer_addr().ok().map(|a| a.ip()),
+            None => self.peer,
+        }
     }
 
     /// Every frame that has arrived.
@@ -712,7 +766,12 @@ impl Link {
 
     pub fn close(&mut self) {
         self.closed = true;
-        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        if let Some(s) = &self.stream {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+        if let Some(h) = &self.hang_up {
+            h();
+        }
     }
 }
 

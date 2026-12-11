@@ -1,0 +1,14 @@
+# The GEX relay (see worker.js). Deploy: `npx wrangler deploy` in this folder (free plan is enough).
+name = "gex-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "relay.ogb2.net", custom_domain = true }]
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]

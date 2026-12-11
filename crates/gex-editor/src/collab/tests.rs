@@ -249,6 +249,48 @@ fn two_editors_work_together() {
     let _ = gex_core::disk::remove_dir_all(&tmp);
 }
 
+/// Through the relay (relay/worker.js, run locally: `npx wrangler dev` there, then
+/// GEX_RELAY=ws://127.0.0.1:8787): a wrong code gets nothing, the right one gets the project, and
+/// changes cross over. Skipped without GEX_RELAY.
+#[test]
+fn editors_work_together_through_the_relay() {
+    if std::env::var("GEX_RELAY").is_err() {
+        return;
+    }
+    let tmp = std::env::temp_dir().join(format!("gex-collab-relay-{}", gex_core::disk::pid()));
+    let _ = gex_core::disk::remove_dir_all(&tmp);
+    let a_dir = tmp.join("a");
+    crate::templates::create_demo(&a_dir).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let ctx = egui::Context::default();
+    let mut a = EditorState::new(gex_core::project::Project::open(&a_dir).unwrap());
+    a.collab = Some(Session::host(&ctx, &a, "Ann", port).unwrap());
+    let (code, addr) = (a.collab.as_ref().unwrap().code.clone(), a.collab.as_ref().unwrap().relay_address.clone());
+    assert!(addr.starts_with(RELAY_PREFIX), "{}", addr);
+    let mut wrong = Session::join(&ctx, "Eve", &addr, "AAAA-AAAA-AAAA-AAAA", &tmp.join("e"));
+    wait_end(&ctx, &mut a, &mut wrong);
+    assert!(wrong.ended.as_deref().unwrap().contains("code"), "{:?}", wrong.ended);
+    let mut j = Session::join(&ctx, "Bob", &addr, &code, &tmp.join("b"));
+    wait_join(&ctx, &mut a, &mut j);
+    for (rel, _, _) in walk(&a_dir) {
+        assert_eq!(gex_core::disk::read(a_dir.join(&rel)).unwrap(), gex_core::disk::read(j.dir.join(&rel)).unwrap_or_default(), "{}", rel);
+    }
+    let mut b = EditorState::new(gex_core::project::Project::open(&j.dir).unwrap());
+    j.opened = true;
+    b.collab = Some(j);
+    run(&ctx, &mut a, &mut b, 400);
+    let root = a.tree.root.unwrap();
+    let first = a.tree.objects[root].children[0];
+    a.tree.objects[first].transform.position.x = 4321.0;
+    run(&ctx, &mut a, &mut b, 600);
+    assert_eq!(flat(&a.tree), flat(&b.tree), "the blueprints match");
+    // Nobody sharing there: said so.
+    let mut none = Session::join(&ctx, "Cy", &format!("{}00000000000000000000", RELAY_PREFIX), &code, &tmp.join("c"));
+    wait_end(&ctx, &mut a, &mut none);
+    assert!(none.ended.as_deref().unwrap().contains("nobody"), "{:?}", none.ended);
+    let _ = gex_core::disk::remove_dir_all(&tmp);
+}
+
 /// The connection drops: the joined editor gets back in by itself, keeping what it changed
 /// meanwhile.
 #[test]
