@@ -919,7 +919,18 @@ impl EditorApp {
             (copy, cut, all, rename, paste, close, tool, !typing && pressed(i, "bp.origin"))
         });
         let (f8, f10) = ctx.input_mut(|i| (consume(i, "resume"), consume(i, "step")));
+        let (pause, next_frame) = ctx.input_mut(|i| (consume(i, "pause"), consume(i, "next_frame")));
         if let Some(p) = &mut st.playing {
+            if pause {
+                p.frozen = !p.frozen;
+            }
+            if next_frame {
+                p.frozen = true;
+                p.steps += 1;
+            }
+            if pause || next_frame {
+                ctx.request_repaint();
+            }
             if f8 {
                 p.handle.resume();
             }
@@ -1770,7 +1781,11 @@ impl eframe::App for EditorApp {
             }
             st.pump_game();
             if let Some(p) = &st.playing {
-                repaint_capped(&ctx, p.list.graphics.fps_cap, frame_start);
+                if p.frozen && p.steps == 0 && !p.handle.waiting {
+                    // Paused: nothing moves, so no redrawing until something happens.
+                } else {
+                    repaint_capped(&ctx, p.list.graphics.fps_cap, frame_start);
+                }
             }
             // MOUSE_LOCK: hold the mouse while the game wants it; Escape lets go until the
             // game view is clicked again.
@@ -1960,8 +1975,35 @@ fn play_controls(ui: &mut egui::Ui, st: &mut EditorState, rtl: bool) {
             }
         }
     };
+    // While playing in the editor: tiny Pause and Next frame, between Play/Stop and Build.
+    let frame_controls = |ui: &mut egui::Ui, st: &mut EditorState| {
+        let Some(p) = &mut st.playing else { return };
+        let pause = |ui: &mut egui::Ui, p: &mut crate::state::Playing| {
+            let r = ui.add(egui::Button::selectable(p.frozen, if p.frozen { "▶" } else { "⏸" }).small());
+            if r.tip(crate::shortcuts::tip(if p.frozen { "Go on" } else { "Pause the game" }, "pause")).clicked() {
+                p.frozen = !p.frozen;
+                ui.ctx().request_repaint();
+            }
+        };
+        let next = |ui: &mut egui::Ui, p: &mut crate::state::Playing| {
+            if ui.add(egui::Button::new("⏭").small()).tip(crate::shortcuts::tip("Next frame: pauses and runs one frame", "next_frame")).clicked() {
+                p.frozen = true;
+                p.steps += 1;
+                ui.ctx().request_repaint();
+            }
+        };
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if rtl {
+            next(ui, p);
+            pause(ui, p);
+        } else {
+            pause(ui, p);
+            next(ui, p);
+        }
+    };
     if rtl {
         build(ui, st);
+        frame_controls(ui, st);
     }
     let playing = st.playing.is_some();
     let r = if !playing {
@@ -1980,6 +2022,7 @@ fn play_controls(ui: &mut egui::Ui, st: &mut EditorState, rtl: bool) {
     };
     crate::docs::mark(ui, r.rect, "ui:play");
     if !rtl {
+        frame_controls(ui, st);
         build(ui, st);
     }
 }

@@ -14,6 +14,9 @@ paths:
 - Undo: Edit → Undo / Ctrl+Z covers settings pages and the Data panel too (`undo_steps::route`/`asked`: the page changed after the blueprint, while showing, gets it). No per-page Undo buttons (Project settings keeps "Undo all").
 - Small text is 10.5 pt (egui's 9 was too small). Main action of a window or dialog = `theme::primary_button`. Save buttons are plain text. Tabs drop GEX's own endings (.jblueprint, .jshader). Icon-only buttons always get a tip. Asset path fields use `panels::asset_field` (type, drop, or pick with the … button). Menu and button labels in sentence case; "…" when an entry opens a dialog. GEX Docs and JLB Docs are in both View and Help; the colour picker is on the menu bar and in Edit.
 
+## Playing in the editor
+- While playing with Play (not Build), tiny Pause and Next frame buttons sit between Play/Stop and Build, gone when stopped (`Playing.frozen`/`steps`; keys `pause` F7, `next_frame` Shift+F7). Paused = no frames are asked for and no redrawing; Next frame runs one 1/60 s frame.
+
 ## Asset browser
 - Double-click: blueprints and text assets open in their editor; pictures open in the Sprite editor in a new tab.
 
