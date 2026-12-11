@@ -134,7 +134,7 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
     ("AXIS", "Input",
      "Two ways:\n\n\
       AXIS(\"a\", \"d\"): a pair of keys as a number: -1 while the first is held, 1 while the second is, 0 for neither or both. The quickest way to write movement.\n\n\
-      AXIS(\"left_x\"): a gamepad stick or trigger from -1 to 1: left_x, left_y, right_x, right_y, lt, rt.",
+      AXIS(\"left_x\"): a gamepad stick or trigger from -1 to 1: left_x, left_y, right_x, right_y, lt, rt. One pad's own: AXIS(\"pad2_left_x\") (pads are numbered as they're plugged in).",
      "DEF on_step(dt) {\n\tx += AXIS(\"left\", \"right\") * 300 * dt\n\ty += AXIS(\"up\", \"down\") * 300 * dt\n}"),
     ("MOUSE_X", "Input",
      "The mouse's x in the game world (2D), following the camera. Use with MOUSE_Y to aim at the mouse.",
@@ -142,6 +142,15 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
     ("MOUSE_Y", "Input",
      "The mouse's y in the game world (2D); y goes down.",
      "DRAW_CIRCLE(MOUSE_X(), MOUSE_Y(), 6, \"#ffffff\")"),
+    ("FOCUS", "Input",
+     "Puts the keyboard and gamepad focus on a Button, Checkbox or Slider: then arrow keys, a pad's d-pad or left stick move it to the nearest one that way, and Enter, Space or A press it (a Slider takes left and right itself). FOCUS(NULL) lets go. Project settings → Display → ui_navigation does this without any FOCUS. The focused one gets a ring (Display → focus_color).",
+     "DEF on_create() {\n\tFOCUS(\"Play\")\n}"),
+    ("FOCUSED", "Input",
+     "The UI object with the keyboard and gamepad focus, or NULL.",
+     "IF FOCUSED() == OBJECT(\"Quit\") { SET(\"Hint\", \"text\", \"Leave the game\") }"),
+    ("TOUCHES", "Input",
+     "Every finger on a touch screen now, as a list of tables {id, x, y}: x and y are in the world, like MOUSE_X and MOUSE_Y, and id stays the same while that finger stays down. A tap shorter than a frame still shows for one frame. (One finger also works as the mouse: mouse_left and MOUSE_X/Y.)",
+     "FOR t IN TOUCHES() {\n\tIF t.x < 400 { x -= 200 * DELTA_TIME() } ELSE { x += 200 * DELTA_TIME() }\n}"),
     ("MOUSE_WHEEL", "Input",
      "How far the mouse wheel turned this frame: positive away from you, 0 when it didn't.",
      "zoom += MOUSE_WHEEL() * 0.1"),
@@ -280,7 +289,7 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
 
     // ---------------------------------------------------------------- tiles
     ("TILE", "Tiles",
-     "The tile id at a cell of a TileMap2D: TILE(tilemap, col, row). -1 means empty. Columns and rows count from 0 at the tilemap's top-left.",
+     "The tile id at a cell of a TileMap2D: TILE(tilemap, col, row). -1 means empty. Columns and rows count from 0 at the tilemap's origin; cells left of or above it are below 0.",
      "IF TILE(\"Ground\", 3, 7) == -1 { PRINT(\"hole\") }"),
     ("SET_TILE", "Tiles",
      "Changes a tile: SET_TILE(tilemap, col, row, id). -1 (or leaving id out) clears it. Solid tiles' collisions follow the change.",

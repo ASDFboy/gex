@@ -184,7 +184,7 @@ fn page_inner(ui: &mut egui::Ui) {
     if let Some(mut text) = ui.data(|d| d.get_temp::<String>(paste_id)) {
         let ready = !text.trim().is_empty();
         let answer = theme::dialog(ui.ctx(), "Paste a theme", "Add it", false, ready, |ui| {
-            ui.label(RichText::new("Paste the theme's text here (Ctrl+V).").small().color(theme::text_dim()));
+            ui.label(RichText::new(format!("Paste the theme's text here ({}).", crate::shortcuts::system("V"))).small().color(theme::text_dim()));
             egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
                 ui.add(egui::TextEdit::multiline(&mut text).font(egui::TextStyle::Monospace).desired_rows(8).desired_width(f32::INFINITY));
             });

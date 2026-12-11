@@ -25,7 +25,17 @@ pub enum ToGame {
     /// Holds every sound where it is (the game's window lost focus, with pause_unfocused), or
     /// carries them on.
     HoldSounds(bool),
+    /// A change from the editor's Properties while playing (see `Game::live_edit`).
+    Edit(gex_core::ObjectId, LiveEdit),
     Stop,
+}
+
+/// What the editor changed in a running game's object.
+#[derive(Clone, Debug)]
+pub enum LiveEdit {
+    Transform(gex_core::Transform),
+    Visible(bool),
+    Prop(String, gex_core::Variant),
 }
 
 /// How a game started from the editor goes online by itself.
@@ -136,6 +146,11 @@ impl GameHandle {
     /// See `ToGame::HoldSounds`.
     pub fn hold_sounds(&self, on: bool) {
         self.send(ToGame::HoldSounds(on));
+    }
+
+    /// Changes an object in the running game (Properties while playing).
+    pub fn edit(&self, id: gex_core::ObjectId, e: LiveEdit) {
+        self.send(ToGame::Edit(id, e));
     }
 
     pub fn reload(&self, res: &str) {
@@ -277,6 +292,7 @@ impl Runner {
         match msg {
             ToGame::Stop => self.done = true,
             ToGame::HoldSounds(on) => game.st.borrow_mut().audio.hold(on),
+            ToGame::Edit(id, e) => game.live_edit(id, e),
             ToGame::Reload(res) => {
                 if gex_core::neo::is_script(&res) {
                     game.reload_script(&res);

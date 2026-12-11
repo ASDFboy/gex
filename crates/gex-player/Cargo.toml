@@ -19,8 +19,11 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 serde.workspace = true
 serde_json.workspace = true
 
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
+# Gamepads (the web player too: gilrs reads the browser's).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 gilrs.workspace = true
+
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
 # Windows installers (setup.rs, install.rs): their setup.json.
 serde.workspace = true
 serde_json.workspace = true
@@ -29,8 +32,12 @@ serde_json.workspace = true
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSError", "NSObject"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSEnumerator", "NSError", "NSObject"] }
 objc2-game-kit = { version = "0.3", default-features = false, features = ["std", "block2", "GKAchievement", "GKLeaderboard", "GKLocalPlayer", "GKPlayer", "GKBasePlayer"] }
+
+# Gamepads on iPhone and iPad.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-game-controller = { version = "0.3", default-features = false, features = ["std", "GCController", "GCExtendedGamepad", "GCPhysicalInputProfile", "GCControllerButtonInput", "GCControllerElement", "GCControllerDirectionPad", "GCControllerAxisInput"] }
 
 [target.'cfg(windows)'.dependencies]
 # Installers: Start menu shortcuts, the Settings → Apps entry, and error message boxes.

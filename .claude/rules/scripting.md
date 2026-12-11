@@ -17,7 +17,7 @@ paths:
 - Docs windows (GEX and JLB): search looks inside every category, not just category names.
 - Code folding: { } [ ] ( ) blocks spanning lines fold from an arrow in the gutter (arrows show while the mouse is near; a folded one always shows, with a "⋯" after the line that opens it). Folded lines stay in the text, drawn with no height (`folds.rs`); Up/Down step over them, an edit or a jump into them opens the fold. Kept per script in the project's `.gex/folds.ron`.
 - Tab on a selection spanning lines indents each by one tab; Shift+Tab outdents (one tab or up to four spaces), the selected lines or the cursor's line (`script.indent` / `script.outdent` in shortcuts.rs).
-- While playing in the editor, Assets → Data shows every GLOBAL variable's live value (the project's data first, then ones scripts made), read-only like Properties shows the selected object.
+- While playing in the editor, Assets → Data shows every GLOBAL variable's live value (the project's data first, then ones scripts made), read-only. Properties shows the selected object's live values and can change them (position, rotation, scale, Visible, numbers, switches, colors, text): the change goes into the running game (`ToGame::Edit`, `Game::live_edit`) for that run only.
 
 ## Script coloring
 - `code.rs` `highlight` must follow JLB's lexer exactly (raw multi-line "..." with no escapes; '...' with \n \t \' \" \\; 0x/exponent numbers; >> and >>> <<< comments) and GEX casing (lowercase built-ins coloured unless the script's own name, via `casing::own_names`).

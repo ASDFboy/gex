@@ -26,6 +26,7 @@ impl Game {
             st.axes = input.axes;
             st.wheel = input.wheel;
             st.mouse_delta = input.mouse_delta;
+            st.touches = input.touches;
             paused = st.paused;
             // While paused, the objects that still run see real time; the rest is frozen.
             dt = if paused { real_dt } else { real_dt * st.time_scale.max(0.0) };
@@ -44,6 +45,7 @@ impl Game {
         for ev in input.ui {
             self.ui_event(ev);
         }
+        self.ui_navigate();
         // Input events.
         let (pressed, released, clicks, mouse) = {
             let st = self.st.borrow();

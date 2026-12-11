@@ -138,6 +138,16 @@ pub struct BlueprintDoc {
     pub cam3: EditorCamera3D,
 }
 
+/// The tile painting tools (Tiles in Properties).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum TileTool {
+    #[default]
+    Pen,
+    Box,
+    Fill,
+    Pick,
+}
+
 pub struct EditorState {
     pub project: Project,
     pub vfs: Vfs,
@@ -153,6 +163,8 @@ pub struct EditorState {
     /// The view's handles move and turn the selected object's origin instead of the object
     /// (the toolbar's Object / Origin switch).
     pub origin_mode: bool,
+    /// Move and Rotate handles follow the selected object's own axes (the toolbar's Local).
+    pub local_axes: bool,
     pub undo: Vec<BlueprintTree>,
     pub redo: Vec<BlueprintTree>,
     last_change: Option<(String, Instant)>,
@@ -197,6 +209,9 @@ pub struct EditorState {
     pub animate_particles: bool,
     /// Painting tiles into the selected TileMap2D with this tile (-1 erases).
     pub tile_brush: Option<i32>,
+    /// How tiles are painted: Pen, Box (drag a rectangle), Fill (bucket), Pick (take the tile
+    /// under the pointer as the brush).
+    pub tile_tool: TileTool,
     /// The view moves to show the selected objects (the bp.frame key), next frame.
     pub frame_selected: bool,
     /// Textures for UI Image objects and tile palettes.
@@ -280,6 +295,7 @@ impl EditorState {
             docs: Vec::new(),
             tool: Tool::Move,
             origin_mode: false,
+            local_axes: false,
             snap2: 0.0,
             snap3: 0.0,
             snap_angle: 0.0,
@@ -308,6 +324,7 @@ impl EditorState {
             collider_color: crate::view_tools::COLLIDER_COLOR,
             animate_particles: true,
             tile_brush: None,
+            tile_tool: TileTool::Pen,
             frame_selected: false,
             ui_images: Default::default(),
             cam_fitted: false,

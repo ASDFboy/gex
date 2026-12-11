@@ -986,6 +986,28 @@ fn animator_clips_play_and_end() {
     assert!(r.z.abs() > 1.0, "the spin clip turns the Animator's parent");
 }
 
+/// An event track's keys run on_<name>() on their object as the clip passes them, each time
+/// round a looping clip.
+#[test]
+fn animation_event_keys_run_events() {
+    use gex_core::anim::{AnimFile, Clip, Key, Track, CALL};
+    let k = |t: f32, n: &str| Key { t, value: Variant::Text(n.into()), ease: "step".into() };
+    let file = AnimFile { clips: vec![Clip { name: "walk".into(), length: 0.5, looped: true, tracks: vec![Track { target: String::new(), prop: CALL.into(), keys: vec![k(0.25, "footstep")] }] }] };
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://a.jlb"], children: [
+        (name: "Anim", kind: Some(Animator), props: {"clips": Res("res://a.anim"), "autoplay": Text("walk")}),
+    ]))"#;
+    let script = "steps = 0\nDEF on_footstep() {\n    GLOBAL steps += 1\n    self.steps = steps\n}\n";
+    let text = file.to_text();
+    let p = project("anim-events", &[("main.jblueprint", blueprint), ("a.jlb", script), ("a.anim", &text)]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    for _ in 0..60 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let root = g.tree().root.unwrap();
+    let steps = g.tree().objects[root].props.get("steps").cloned();
+    assert_eq!(steps, Some(Variant::Num(2.0)), "one step each half second: {:?}", g.take_logs());
+}
+
 #[test]
 fn colors_from_text_and_lists() {
     let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://a.jlb"], children: [
@@ -2021,6 +2043,146 @@ fn turned_tile_maps_have_turned_walls() {
     assert_eq!(hits("b") + hits("c"), 1.0);
     // Inside the box around a slanted row, but not on the row itself (either way it turns).
     assert_eq!(hits("d"), 0.0);
+}
+
+/// Tiles can sit left of or above a map's origin (an "@col,row" first line), and ramp tiles
+/// are solid only below their slant: touching and bodies both go by it.
+#[test]
+fn tiles_left_of_the_origin_and_ramps() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "map", kind: Some(TileMap2D), props: {"tiles": Text("@-1,0\n0,3"), "ramps_up": Text("3"), "tile_width": Num(64.0), "tile_height": Num(64.0)}),
+        (name: "w", kind: Some(Collider2D), transform: Some((position: (-32.0, 32.0, 0.0))), scripts: ["res://p.jlb"], props: {"width": Num(4.0), "height": Num(4.0)}),
+        (name: "lo", kind: Some(Collider2D), transform: Some((position: (50.0, 50.0, 0.0))), scripts: ["res://p.jlb"], props: {"width": Num(4.0), "height": Num(4.0)}),
+        (name: "hi", kind: Some(Collider2D), transform: Some((position: (10.0, 10.0, 0.0))), scripts: ["res://p.jlb"], props: {"width": Num(4.0), "height": Num(4.0)}),
+        (name: "ball", kind: Some(Body2D), transform: Some((position: (40.0, -200.0, 0.0))), props: {"width": Num(16.0), "height": Num(16.0)}),
+    ]))"#;
+    let p = "def on_step(dt) {\n\tself.hits = len(colliding())\n}\n";
+    let pr = project("ramps", &[("main.jblueprint", blueprint), ("p.jlb", p)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    for _ in 0..240 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let hits = |n: &str| match prop_of(&g, n, "hits") { Some(Variant::Num(v)) => v, other => panic!("{:?}", other) };
+    assert_eq!(hits("w"), 1.0, "the tile left of the origin is a wall");
+    assert_eq!(hits("lo"), 1.0, "below the slant is solid");
+    assert_eq!(hits("hi"), 0.0, "above the slant is open");
+    // The box lands on the slant, slides down it and stops against the wall.
+    let t = g.tree();
+    let b = t.objects[t.find_named("ball").unwrap()].transform.position;
+    assert!(b.x > 4.0 && b.x < 20.0 && b.y > 30.0 && b.y < 50.0, "box at {:?}", b);
+}
+
+/// Properties changed in the editor while the game runs reach the game and its scripts.
+#[test]
+fn live_edits_reach_the_running_game() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "a", kind: Some(Object2D), scripts: ["res://p.jlb"], props: {"speed": Num(1.0)}),
+    ]))"#;
+    let p = "def on_step(dt) {\n\tself.seen = self.speed\n}\n";
+    let pr = project("live_edit", &[("main.jblueprint", blueprint), ("p.jlb", p)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    let id = g.tree().find_named("a").unwrap();
+    g.live_edit(id, crate::thread::LiveEdit::Prop("speed".into(), Variant::Num(5.0)));
+    let mut t = g.tree().objects[id].transform;
+    t.position.x = 42.0;
+    g.live_edit(id, crate::thread::LiveEdit::Transform(t));
+    // A property the object doesn't have isn't made.
+    g.live_edit(id, crate::thread::LiveEdit::Prop("nope".into(), Variant::Num(1.0)));
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    assert_eq!(prop_of(&g, "a", "seen"), Some(Variant::Num(5.0)));
+    assert_eq!(prop_of(&g, "a", "nope"), None);
+    assert_eq!(g.tree().objects[id].transform.position.x, 42.0);
+}
+
+/// TOUCHES() gives every finger on the screen.
+#[test]
+fn touches_give_every_finger() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://p.jlb"]))"#;
+    let p = "def on_step(dt) {\n\tt = TOUCHES()\n\tself.n = LEN(t)\n\tIF LEN(t) > 1 { self.second = t[2].x + t[2].id }\n}\n";
+    let pr = project("touches", &[("main.jblueprint", blueprint), ("p.jlb", p)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    g.step(crate::FrameInput { dt: 1.0 / 60.0, touches: vec![(3, [10.0, 20.0]), (7, [100.0, 5.0])], ..Default::default() });
+    assert_eq!(prop_of(&g, "Root", "n"), Some(Variant::Num(2.0)));
+    assert_eq!(prop_of(&g, "Root", "second"), Some(Variant::Num(107.0)));
+    g.step(crate::FrameInput { dt: 1.0 / 60.0, ..Default::default() });
+    assert_eq!(prop_of(&g, "Root", "n"), Some(Variant::Num(0.0)));
+}
+
+/// Keys move the UI focus between buttons and press the focused one; FOCUSED() tells which.
+#[test]
+fn keys_move_the_ui_focus_and_press() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://p.jlb"], children: [
+        (name: "Play", kind: Some(Button), transform: Some((position: (100.0, 100.0, 0.0))), props: {"width": Num(120.0), "height": Num(40.0)}),
+        (name: "Quit", kind: Some(Button), transform: Some((position: (100.0, 200.0, 0.0))), props: {"width": Num(120.0), "height": Num(40.0)}),
+    ]))"#;
+    let p = "def on_create() {\n\tFOCUS(\"Play\")\n}\ndef on_step(dt) {\n\tself.at = NAME_OF(FOCUSED())\n}\ndef on_pressed_quit() {\n\tself.quit = TRUE\n}\n";
+    let pr = project("ui_focus", &[("main.jblueprint", blueprint), ("p.jlb", p)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    let key = |g: &mut Game, k: &[&str]| g.frame(1.0 / 60.0, k.iter().map(|s| s.to_string()).collect(), [0.0; 2], HashSet::new());
+    key(&mut g, &[]);
+    assert_eq!(prop_of(&g, "Root", "at"), Some(Variant::Text("Play".into())));
+    assert_eq!(g.render_list().ui_focus, g.tree().find_named("Play"));
+    key(&mut g, &["down"]);
+    key(&mut g, &[]);
+    assert_eq!(prop_of(&g, "Root", "at"), Some(Variant::Text("Quit".into())));
+    assert_eq!(prop_of(&g, "Root", "quit"), None);
+    key(&mut g, &["enter"]);
+    assert_eq!(prop_of(&g, "Root", "quit"), Some(Variant::Bool(true)));
+    assert!(errors_of(&mut g).is_empty(), "{:?}", errors_of(&mut g));
+}
+
+/// One-way platforms (a tile, a body): a body jumps up through them and lands on top; MOVE
+/// does the same.
+#[test]
+fn one_way_platforms_let_things_up_through() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "map", kind: Some(TileMap2D), props: {"tiles": Text("\n\n\n0,0,0,0,0"), "one_way_tiles": Text("0")}),
+        (name: "ledge", kind: Some(Body2D), transform: Some((position: (300.0, 96.0, 0.0))), props: {"body": Text("static"), "width": Num(160.0), "height": Num(32.0), "one_way": Bool(true)}),
+        (name: "jumper", kind: Some(Body2D), transform: Some((position: (48.0, 200.0, 0.0))), props: {"vy": Num(-700.0)}),
+        (name: "walker", kind: Some(Body2D), transform: Some((position: (330.0, 200.0, 0.0))), scripts: ["res://w.jlb"], props: {"body": Text("kinematic")}),
+    ]))"#;
+    // Up for a while, then down.
+    let w = "t = 0\ndef on_step(dt) {\n\tGLOBAL t += dt\n\tIF t < 0.4 { MOVE(NULL, 0, -500 * dt) } ELSE { MOVE(NULL, 0, 300 * dt) }\n}\n";
+    let pr = project("one_way", &[("main.jblueprint", blueprint), ("w.jlb", w)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    for _ in 0..180 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let errs = errors_of(&mut g);
+    assert!(errs.is_empty(), "{:?}", errs);
+    let y = |n: &str| { let t = g.tree(); t.objects[t.find_named(n).unwrap()].transform.position.y };
+    // Both stand on top (the tiles' top is y 96, the ledge's 80; a body's middle is 16 above).
+    assert!((y("jumper") - 80.0).abs() < 3.0, "jumper at {}", y("jumper"));
+    assert!((y("walker") - 64.0).abs() < 3.0, "walker at {}", y("walker"));
+}
+
+/// Joints: a rope holds a body under a point in the world, a hinge keeps a body's point on
+/// another body, a spring settles at its length.
+#[test]
+fn joints_hold_bodies() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "hanging", kind: Some(Body2D), transform: Some((position: (100.0, 300.0, 0.0))), props: {"joint": Text("rope"), "joint_y": Num(-100.0)}),
+        (name: "base", kind: Some(Body2D), transform: Some((position: (400.0, 300.0, 0.0))), props: {"body": Text("static"), "width": Num(20.0), "height": Num(20.0)}),
+        (name: "arm", kind: Some(Body2D), transform: Some((position: (460.0, 300.0, 0.0))), props: {"width": Num(120.0), "height": Num(10.0), "joint": Text("hinge"), "joint_to": Text("base"), "joint_x": Num(-60.0)}),
+        (name: "bob", kind: Some(Body2D), transform: Some((position: (700.0, 300.0, 0.0))), props: {"joint": Text("spring"), "joint_y": Num(-80.0), "joint_damping": Num(4.0)}),
+    ]))"#;
+    let pr = project("joints", &[("main.jblueprint", blueprint)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    for _ in 0..600 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    assert!(errors_of(&mut g).is_empty());
+    let at = |n: &str| { let t = g.tree(); t.objects[t.find_named(n).unwrap()].transform.position };
+    // The rope's point is (100, 200): the body hangs at most 100 below it, not fallen away.
+    let h = at("hanging");
+    assert!((h.truncate() - glam::Vec2::new(100.0, 200.0)).length() < 102.0 && h.y > 250.0, "hanging at {:?}", h);
+    // The arm swings down around its left end, which stays at (400, 300).
+    let a = at("arm");
+    assert!((a.truncate() - glam::Vec2::new(400.0, 300.0)).length() > 50.0 && (a.truncate() - glam::Vec2::new(400.0, 300.0)).length() < 70.0 && a.y > 340.0, "arm at {:?}", a);
+    // The spring stretches under the weight but holds it (not fallen away).
+    let b = at("bob");
+    assert!(b.y > 300.0 && b.y < 600.0, "bob at {:?}", b);
 }
 
 /// A heavy 2D scene, timed (run with --ignored --nocapture): big tile maps, many sprites with

@@ -110,6 +110,9 @@ pub struct Prefs {
     pub undo_steps: u32,
     /// Earlier versions kept of each file (Assets → Earlier versions).
     pub backups_kept: u32,
+    /// Box select in the blueprint view takes only what's wholly inside the box (else: what
+    /// it touches).
+    pub box_inside: bool,
 }
 
 /// How wide the side panels and how tall Properties/Events were dragged to (0: the theme's own).
@@ -139,7 +142,7 @@ pub fn keep_panel_size(ctx: &eframe::egui::Context, which: fn(&mut PanelSizes) -
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { scope: Scope::default(), defaults: ViewTools::default(), neo_scripts: false, more_prefabs: false, grid: Grid::default(), ui_zoom: 1.0, code_zoom: 1.0, panels: PanelSizes::default(), oxygen_icons: false, autosave_minutes: 2.0, indent_spaces: 0, auto_close: false, open_last: false, undo_steps: 200, backups_kept: crate::backups::KEEP as u32 }
+        Prefs { scope: Scope::default(), defaults: ViewTools::default(), neo_scripts: false, more_prefabs: false, grid: Grid::default(), ui_zoom: 1.0, code_zoom: 1.0, panels: PanelSizes::default(), oxygen_icons: false, autosave_minutes: 2.0, indent_spaces: 0, auto_close: false, open_last: false, undo_steps: 200, backups_kept: crate::backups::KEEP as u32, box_inside: false }
     }
 }
 

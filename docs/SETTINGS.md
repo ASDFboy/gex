@@ -61,6 +61,13 @@ exported game starts with them next time (playing in the editor always uses the 
 | `scale_filter` | `"pixel"` | When the picture is scaled: smooth blends neighbouring pixels; pixel keeps them sharp squares (pixel art). (smooth, pixel) |
 | `bar_color` | `[0.0, 0.0, 0.0, 1.0]` | The color of the bars around the picture (fit and pixel). |
 
+### UI
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ui_navigation` | `false` | Arrow keys, a gamepad's d-pad or left stick, and Enter, Space or A move between and press Buttons, Checkboxes and Sliders (like a console menu). Off: only once a script calls FOCUS. |
+| `focus_color` | `[1.0, 0.85, 0.25, 1.0]` | The ring around the UI object keys and gamepads act on. |
+
 ## Graphics
 
 ### Picture

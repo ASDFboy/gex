@@ -33,6 +33,7 @@ impl Game {
             }
         }
         list.mouse_locked = st.mouse_locked;
+        list.ui_focus = st.ui_focus.filter(|f| list.ui.iter().any(|u| u.object == *f));
         list.display = st.project.config.display.clone();
         list.window_title = st.window_title.clone();
         list.window = st.window.clone();

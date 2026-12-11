@@ -34,8 +34,9 @@ const COLORS: [Color32; 3] = [Color32::from_rgb(0xe5, 0x48, 0x4d), Color32::from
 
 impl Gizmo {
     /// `rot` is the selected object's world rotation: scaling works along the object's own axes.
-    pub fn new(cams: &Cameras, mode_3d: bool, tool: Tool, pivot: Vec3, rot: Quat, ppp: f32) -> Option<Gizmo> {
-        let axes = if tool == Tool::Scale { [rot * Vec3::X, rot * Vec3::Y, rot * Vec3::Z] } else { [Vec3::X, Vec3::Y, Vec3::Z] };
+    /// `local`: Move and Rotate use the object's own axes (Scale always does).
+    pub fn new(cams: &Cameras, mode_3d: bool, tool: Tool, pivot: Vec3, rot: Quat, ppp: f32, local: bool) -> Option<Gizmo> {
+        let axes = if tool == Tool::Scale || local { [rot * Vec3::X, rot * Vec3::Y, rot * Vec3::Z] } else { [Vec3::X, Vec3::Y, Vec3::Z] };
         let mut g = Gizmo { pivot, axes, k: 1.0, mode_3d, tool };
         let right = if mode_3d { (cams.focus - cams.eye).cross(Vec3::Y).try_normalize().unwrap_or(Vec3::X) } else { Vec3::X };
         let per_unit = (g.px(cams, pivot + right)? - g.px(cams, pivot)?).length();

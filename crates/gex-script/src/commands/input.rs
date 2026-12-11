@@ -12,6 +12,16 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(Value::Bool(crate::hit::point_on(st, id, p, truthy(a.get(3), false))))
         }
         "MOUSE_WHEEL" => Ok(num(st.wheel as f64)),
+        "FOCUS" => {
+            st.ui_focus = match a.first() {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(target(st, a.first())?),
+            };
+            Ok(Value::Null)
+        }
+        "FOCUSED" => Ok(st.ui_focus.filter(|f| st.tree.contains(*f)).map(id_value).unwrap_or(Value::Null)),
+        // Every finger on a touch screen: [{id, x, y}...], in the world like MOUSE_X/Y.
+        "TOUCHES" => Ok(jlb::embed::list_table(st.touches.iter().map(|(id, p)| jlb::embed::named_table(vec![("id", num(*id as f64)), ("x", num(p[0] as f64)), ("y", num(p[1] as f64))])).collect())),
         "MOUSE_LOCK" => {
             st.mouse_locked = a.first().is_none_or(|v| !matches!(v, Value::Bool(false) | Value::Null));
             Ok(Value::Null)

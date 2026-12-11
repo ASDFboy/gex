@@ -208,10 +208,12 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
 /// The object under a point in the view.
 fn pick(st: &EditorState, list: &RenderList, cams: &Cameras, screen: Vec2) -> Option<ObjectId> {
     let tree = &st.tree;
+    // Locked or hidden in the view: clicks pass through to what's behind.
+    let free = |id: ObjectId| !st.view_flag(id, crate::panels::LOCKED_PROP) && !st.view_flag(id, crate::panels::HIDDEN_PROP);
     if st.mode_3d {
         let (o, d) = cams.ray(screen);
         let mut best: Option<(f32, ObjectId)> = None;
-        for m in &list.meshes {
+        for m in list.meshes.iter().filter(|m| free(m.object)) {
             let model = if gex_render::mesh::primitive(&m.mesh) == "plane" { m.model * Mat4::from_scale(Vec3::new(1.0, 0.02, 1.0)) } else { m.model };
             if let Some(t) = ray_box(o, d, model) {
                 if best.is_none_or(|b| t < b.0) {
@@ -227,7 +229,7 @@ fn pick(st: &EditorState, list: &RenderList, cams: &Cameras, screen: Vec2) -> Op
     let [dw, dh] = list.display.size();
     for u in list.ui.iter().rev() {
         let tl = u.top_left(Vec2::new(dw as f32, dh as f32));
-        if w.x >= tl.x && w.y >= tl.y && w.x <= tl.x + u.size.x && w.y <= tl.y + u.size.y {
+        if w.x >= tl.x && w.y >= tl.y && w.x <= tl.x + u.size.x && w.y <= tl.y + u.size.y && free(u.object) {
             return Some(u.object);
         }
     }
@@ -241,28 +243,28 @@ fn pick(st: &EditorState, list: &RenderList, cams: &Cameras, screen: Vec2) -> Op
     let mut labels = list.labels.iter().rev().filter(|l| !l.text.is_empty()).peekable();
     for s in list.sprites.iter().rev() {
         while let Some(l) = labels.next_if(|l| l.layer >= s.layer) {
-            if label_hit(l) {
+            if label_hit(l) && free(l.object) {
                 return Some(l.object);
             }
         }
         let off = -s.pivot * s.size;
         let local = s.model.inverse().transform_point3(w.extend(0.0)).truncate() - off;
-        if local.x >= 0.0 && local.y >= 0.0 && local.x <= s.size.x && local.y <= s.size.y {
+        if local.x >= 0.0 && local.y >= 0.0 && local.x <= s.size.x && local.y <= s.size.y && free(s.object) {
             return Some(s.object);
         }
     }
-    if let Some(l) = labels.find(|l| label_hit(l)) {
+    if let Some(l) = labels.find(|l| label_hit(l) && free(l.object)) {
         return Some(l.object);
     }
     for c in &list.colliders {
         let local = c.model.inverse().transform_point3(w.extend(0.0)).truncate();
-        if local.x.abs() <= c.size.x / 2.0 && local.y.abs() <= c.size.y / 2.0 {
+        if local.x.abs() <= c.size.x / 2.0 && local.y.abs() <= c.size.y / 2.0 && free(c.object) {
             return Some(c.object);
         }
     }
     tree.walk().into_iter().find(|id| {
         let n = &tree.objects[*id];
-        matches!(n.kind, ObjectKind::Object2D | ObjectKind::Camera2D) && tree.pivot(*id).truncate().distance(w) * zoom < 10.0
+        matches!(n.kind, ObjectKind::Object2D | ObjectKind::Camera2D) && tree.pivot(*id).truncate().distance(w) * zoom < 10.0 && free(*id)
     })
 }
 
@@ -304,9 +306,71 @@ fn frame_selected(st: &mut EditorState, list: &RenderList, px: [u32; 2]) {
     }
 }
 
+/// Painting into the selected TileMap2D with the Tiles tool picked (Pen, Box, Fill, Pick; Shift
+/// erases, Alt picks). `boxed`: the Box tool's rectangle while it's dragged, in world corners.
+fn paint_tiles(ui: &egui::Ui, st: &mut EditorState, resp: &egui::Response, at: Option<Vec2>, boxed: &mut Option<[Vec2; 4]>) {
+    use crate::state::TileTool;
+    let Some(id) = st.selected else { return };
+    let start_id = egui::Id::new("tile box start");
+    let (down, pressed, shift, alt) = ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed(), i.modifiers.shift, i.modifiers.alt));
+    let n = &st.tree.objects[id];
+    let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
+    // (Tiles are drawn from the map's origin point: content_matrix, as the renderer does.)
+    let m = st.tree.content_matrix(id);
+    let cell = at.map(|w| {
+        let local = m.inverse().transform_point3(w.extend(0.0));
+        ((local.x / tw).floor() as i32, (local.y / th).floor() as i32)
+    });
+    let over = resp.hovered() || resp.dragged();
+    let brush = if shift { -1 } else { st.tile_brush.unwrap_or(-1) };
+    let mut grid = gex_core::tiles::parse(n.text("tiles"));
+    let tool = if alt { TileTool::Pick } else { st.tile_tool };
+    let mut changed = false;
+    match (tool, cell) {
+        (TileTool::Pen, Some((c, r))) if down && over => {
+            if grid.get(c, r) != brush {
+                grid.set(c, r, brush);
+                changed = true;
+            }
+        }
+        (TileTool::Pick, Some((c, r))) if pressed && over => {
+            st.tile_brush = Some(grid.get(c, r).max(-1));
+            if st.tile_tool == TileTool::Pick {
+                st.tile_tool = TileTool::Pen;
+            }
+        }
+        (TileTool::Fill, Some((c, r))) if pressed && over => changed = grid.flood(c, r, brush, 100_000) > 0,
+        (TileTool::Box, Some((c, r))) => {
+            if pressed && over {
+                ui.data_mut(|d| d.insert_temp(start_id, (c, r)));
+            }
+            if let Some((c0, r0)) = ui.data(|d| d.get_temp::<(i32, i32)>(start_id)) {
+                if !down {
+                    ui.data_mut(|d| d.remove::<(i32, i32)>(start_id));
+                    grid.fill_rect(c0, r0, c, r, brush);
+                    changed = true;
+                } else {
+                    let (a, b) = ((c0.min(c) as f32 * tw, r0.min(r) as f32 * th), ((c0.max(c) + 1) as f32 * tw, (r0.max(r) + 1) as f32 * th));
+                    let w = |x: f32, y: f32| m.transform_point3(Vec3::new(x, y, 0.0)).truncate();
+                    *boxed = Some([w(a.0, a.1), w(b.0, a.1), w(b.0, b.1), w(a.0, b.1)]);
+                }
+            }
+        }
+        _ => {}
+    }
+    if changed {
+        let text = grid.to_text();
+        if text != st.tree.objects[id].text("tiles") {
+            st.will_change(&format!("paint {:?}", id));
+            st.tree.objects[id].props.insert("tiles".into(), Variant::Text(text));
+        }
+    }
+}
+
 /// Every object whose drawing overlaps a rectangle of the view (box select), in view pixels.
 fn pick_box(st: &EditorState, list: &RenderList, cams: &Cameras, a: Vec2, b: Vec2) -> Vec<ObjectId> {
     let (lo, hi) = (a.min(b), a.max(b));
+    let inside = crate::view_tools::prefs().box_inside;
     let mut out: Vec<ObjectId> = Vec::new();
     let mut take = |id: ObjectId, pts: &[Vec2]| {
         if pts.is_empty() || out.contains(&id) {
@@ -317,7 +381,8 @@ fn pick_box(st: &EditorState, list: &RenderList, cams: &Cameras, a: Vec2, b: Vec
             mn = mn.min(*p);
             mx = mx.max(*p);
         }
-        if mn.x <= hi.x && mx.x >= lo.x && mn.y <= hi.y && mx.y >= lo.y {
+        let hit = if inside { mn.x >= lo.x && mx.x <= hi.x && mn.y >= lo.y && mx.y <= hi.y } else { mn.x <= hi.x && mx.x >= lo.x && mn.y <= hi.y && mx.y >= lo.y };
+        if hit {
             out.push(id);
         }
     };
@@ -361,7 +426,9 @@ fn pick_box(st: &EditorState, list: &RenderList, cams: &Cameras, a: Vec2, b: Vec
             }
         }
     }
-    // Not the blueprint's root, and objects of the other mode stay out.
+    // Not the blueprint's root, nothing locked or hidden in the view, and objects of the other
+    // mode stay out.
+    out.retain(|i| !st.view_flag(*i, crate::panels::LOCKED_PROP) && !st.view_flag(*i, crate::panels::HIDDEN_PROP));
     out.retain(|i| Some(*i) != st.tree.root && st.tree.get(*i).is_some_and(|n| n.kind.is_3d() == st.mode_3d || n.kind.is_ui()));
     out
 }
@@ -418,13 +485,16 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
             if st.origin_mode && st.tool == Tool::Scale {
                 st.tool = Tool::Move;
             }
-            for (t, label, key) in [(Tool::Move, "Move", "1"), (Tool::Rotate, "Rotate", "2"), (Tool::Scale, "Scale", "3")] {
+            for (t, label, key) in [(Tool::Move, "Move", "bp.move"), (Tool::Rotate, "Rotate", "bp.rotate"), (Tool::Scale, "Scale", "bp.scale")] {
                 if st.origin_mode && t == Tool::Scale {
                     continue;
                 }
-                if crate::docs::on(ui.selectable_label(st.tool == t, label).tip(format!("Key: {}", key)), ui, "ui:tools").clicked() {
+                if crate::docs::on(ui.selectable_label(st.tool == t, label).tip(crate::shortcuts::tip(label, key)), ui, "ui:tools").clicked() {
                     st.tool = t;
                 }
+            }
+            if ui.selectable_label(st.local_axes, "Local").tip(crate::shortcuts::tip("Move and Rotate handles follow the object's own axes (on) or the world's (off). Scale always uses the object's own.", "bp.local")).clicked() {
+                st.local_axes = !st.local_axes;
             }
             ui.separator();
             let snap0 = ui.label("Snap").rect;
@@ -482,7 +552,21 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     let mut list = match taken {
         Some(l) => l,
         None => {
-            let mut l = extract(&st.tree);
+            // Objects hidden in the view (the Hierarchy's eye) aren't drawn while editing.
+            let hidden: Vec<ObjectId> = st.tree.objects.iter().filter(|(_, n)| n.prop(crate::panels::HIDDEN_PROP).is_some_and(|v| v.as_bool())).map(|(i, _)| i).collect();
+            let mut l = if hidden.is_empty() {
+                extract(&st.tree)
+            } else {
+                let mut t = st.tree.clone();
+                for h in hidden {
+                    let mut under = Vec::new();
+                    t.walk_from(h, &mut under);
+                    for o in under.into_iter().chain([h]) {
+                        t.objects[o].visible = false;
+                    }
+                }
+                extract(&t)
+            };
             let tree = &st.tree;
             gex_core::render::apply_picture_settings(&mut l.sprites, &|id| tree.get(id).map_or(0.0, |n| n.num("frame", 0.0)), &mut |t: &str| st.picture_meta(t));
             l.graphics = st.project.config.graphics.clone();
@@ -600,24 +684,9 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
 
     // Painting tiles into the selected TileMap2D.
     let painting = !playing && !st.mode_3d && st.tile_brush.is_some() && st.selected.is_some_and(|s| st.tree.get(s).is_some_and(|n| n.kind == ObjectKind::TileMap2D));
+    let mut tile_box: Option<[Vec2; 4]> = None;
     if painting {
-        let down = ui.input(|i| i.pointer.primary_down());
-        if let (true, true, Some(pp)) = (down, resp.hovered() || resp.dragged(), pointer) {
-            let id = st.selected.unwrap();
-            let w = cams.screen_to_2d(to_px(pp));
-            let n = &st.tree.objects[id];
-            let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
-            // (Tiles are drawn from the map's origin point: content_matrix, as the renderer does.)
-            let local = st.tree.content_matrix(id).inverse().transform_point3(w.extend(0.0));
-            let (c, r) = ((local.x / tw).floor() as i32, (local.y / th).floor() as i32);
-            let brush = if ui.input(|i| i.modifiers.shift) { -1 } else { st.tile_brush.unwrap() };
-            let mut grid = gex_core::tiles::parse(n.text("tiles"));
-            if c >= 0 && r >= 0 && gex_core::tiles::get(&grid, c, r) != brush {
-                st.will_change(&format!("paint {:?}", id));
-                gex_core::tiles::set(&mut grid, c, r, brush);
-                st.tree.objects[id].props.insert("tiles".into(), Variant::Text(gex_core::tiles::to_text(&grid)));
-            }
-        }
+        paint_tiles(ui, st, &resp, pointer.map(|pp| cams.screen_to_2d(to_px(pp))), &mut tile_box);
     }
     // Select, drag objects (move / rotate / scale), box select, drop assets (editing only).
     let mut gizmo_draw: Option<(Gizmo, Option<Handle>)> = None;
@@ -630,7 +699,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         let placed = |s: ObjectId| st.tree.objects[s].parent.is_some_and(|p| st.tree.objects[p].kind.is_layout());
         let giz = st.selected.filter(|s| st.tree.contains(*s) && (st.tree.objects[*s].kind.is_3d() == st.mode_3d) && !placed(*s)).and_then(|s| {
             let m = st.tree.global_matrix(s);
-            Gizmo::new(&cams, st.mode_3d, st.tool, st.tree.pivot(s), m.to_scale_rotation_translation().1, ppp)
+            Gizmo::new(&cams, st.mode_3d, st.tool, st.tree.pivot(s), m.to_scale_rotation_translation().1, ppp, st.local_axes)
         });
         let dragging = ui.data(|m| m.get_temp::<Drag>(drag_id));
         gizmo_draw = match (&dragging, giz, pointer) {
@@ -665,7 +734,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                     let objects: Vec<(ObjectId, Mat4)> = st.selected_roots().into_iter().map(|i| (i, st.tree.global_matrix(i))).collect();
                     let hm = st.tree.global_matrix(h);
                     let pivot = st.tree.pivot(h);
-                    if let Some(g) = Gizmo::new(&cams, st.mode_3d, st.tool, pivot, hm.to_scale_rotation_translation().1, ppp) {
+                    if let Some(g) = Gizmo::new(&cams, st.mode_3d, st.tool, pivot, hm.to_scale_rotation_translation().1, ppp, st.local_axes) {
                         let starts = objects.iter().map(|(i, _)| (*i, st.tree.objects[*i].transform)).collect();
                         st.begin_change(if st.origin_mode { "drag origin" } else { "drag" });
                         ui.data_mut(|d| d.insert_temp(drag_id, Drag { objects, pivot, screen_start: to_px(pp), handle: Handle::Free, giz: g, starts }));
@@ -915,7 +984,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         // Seen through the game camera, anchored UI sticks to the view's edges as in the game.
         let pinned = if world_ui { None } else { gex_core::render::pin_to_window(&list.ui, design, ui_visible(&list.display, design, view_rect)) };
         let ui_items = pinned.as_deref().unwrap_or(&list.ui);
-        let ev = crate::ui_layer::paint_ui(&mut child, ui_items, design, &map, scale, playing && game_cam, &mut st.ui_images, &st.vfs);
+        let ev = crate::ui_layer::paint_ui(&mut child, ui_items, design, &map, scale, playing && game_cam, &mut st.ui_images, &st.vfs, list.ui_focus.map(|f| (f, list.display.focus_color)));
         // Editing: on top of the UI, faint outlines of Rows, Columns, Grids and ScrollBoxes (they
         // show nothing in the game) and the selected UI objects' outlines.
         if !playing && !st.mode_3d {
@@ -962,6 +1031,14 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     }
     if let Some((g, lit)) = gizmo_draw {
         g.paint(&ui.painter_at(rect), &cams, rect.min, ppp, lit);
+    }
+    if let Some(corners) = tile_box {
+        let pts: Vec<Pos2> = corners.iter().map(|p| {
+            let s = cams.world_2d_to_screen(*p);
+            rect.min + egui::vec2(s.x, s.y) / ppp
+        }).collect();
+        let c = theme::accent();
+        ui.painter_at(rect).add(egui::Shape::convex_polygon(pts, c.gamma_multiply(0.15), egui::Stroke::new(1.0, c)));
     }
     if let Some((a, b)) = box_draw {
         let r = Rect::from_two_pos(rect.min + egui::vec2(a.x, a.y) / ppp, rect.min + egui::vec2(b.x, b.y) / ppp);

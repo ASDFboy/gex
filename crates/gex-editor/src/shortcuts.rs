@@ -74,6 +74,7 @@ pub const ACTIONS: &[Action] = &[
     a("bp.rotate", B, "Rotate tool", &["2"]),
     a("bp.scale", B, "Scale tool", &["3"]),
     a("bp.origin", B, "Object / Origin handles", &[]),
+    a("bp.local", B, "Local / world axes for Move and Rotate", &[]),
     a("bp.frame", B, "Show the selected objects in the view", &["F"]),
     a("script.replace", C, "Find and replace", &["Ctrl+H"]),
     a("script.help", C, "The command's page (under the cursor)", &["F1"]),
@@ -280,6 +281,12 @@ pub fn keys(id: &str) -> Vec<Chord> {
             })
             .clone()
     })
+}
+
+/// A system key that can't be changed (Cut, Copy, Paste: the clipboard's own), written the
+/// way the registry's keys are ("Ctrl+C"; "Cmd+C" on a Mac).
+pub fn system(key: &str) -> String {
+    format!("{}{}", if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" }, key)
 }
 
 /// The first key, as shown in menus and tips ("" when it has none).

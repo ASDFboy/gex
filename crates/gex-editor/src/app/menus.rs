@@ -148,20 +148,20 @@ impl EditorApp {
                 ui.separator();
                 let editing = st.playing.is_none();
                 let any = st.selected.is_some();
-                if ui.add_enabled_ui(editing && any, |ui| crate::icons::menu_item(ui, "cut", "Cut", "Ctrl+X")).inner.tip("Copies the selected objects and removes them.").clicked() {
+                if ui.add_enabled_ui(editing && any, |ui| crate::icons::menu_item(ui, "cut", "Cut", &crate::shortcuts::system("X"))).inner.tip("Copies the selected objects and removes them.").clicked() {
                     if let Some(t) = st.copy_selected() {
                         ui.ctx().copy_text(t);
                         st.delete_selected();
                     }
                     ui.close();
                 }
-                if ui.add_enabled_ui(any, |ui| crate::icons::menu_item(ui, "page_copy", "Copy", "Ctrl+C")).inner.tip("Copies the selected objects (with what's inside them), to paste here or in another blueprint.").clicked() {
+                if ui.add_enabled_ui(any, |ui| crate::icons::menu_item(ui, "page_copy", "Copy", &crate::shortcuts::system("C"))).inner.tip("Copies the selected objects (with what's inside them), to paste here or in another blueprint.").clicked() {
                     if let Some(t) = st.copy_selected() {
                         ui.ctx().copy_text(t);
                     }
                     ui.close();
                 }
-                if ui.add_enabled_ui(editing && !st.clipboard.is_empty(), |ui| crate::icons::menu_item(ui, "page_paste", "Paste", "Ctrl+V")).inner.tip("Puts the copied objects in, next to the selection.").clicked() {
+                if ui.add_enabled_ui(editing && !st.clipboard.is_empty(), |ui| crate::icons::menu_item(ui, "page_paste", "Paste", &crate::shortcuts::system("V"))).inner.tip("Puts the copied objects in, next to the selection.").clicked() {
                     let t = st.clipboard.clone();
                     if st.paste_text(&t) {
                         st.status = "pasted".into();

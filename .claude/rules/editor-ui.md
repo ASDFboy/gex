@@ -31,3 +31,8 @@ paths:
 - Find by clicking: theme_pick.rs (GEX's own surfaces note themselves through `effects::paint`/`note_own`; panels through `theme::panel_inside`). Panel colors: `theme::panel_frame` + `panel_inside`.
 - Follow the system's light/dark: `themes::follow_system` each frame, choices in config dir/appearance-follow.ron.
 - GEX settings → Editor: indent (tabs or 2/4 spaces), auto-close, open last project (not after a crash), undo steps per blueprint (default 200), backups kept.
+
+## Hierarchy and blueprint view
+- Hierarchy: Filter box (names, shows what matches are in), Shift+click range, Ctrl+click toggle; drop on a row's top/bottom edge = before/after, middle = child; the selection moves together. Eye/lock on hover (`editor_hidden`/`editor_locked` props, inherited by children): hidden = not drawn while editing (game unaffected), locked = view clicks/boxes pass through.
+- View: drag on empty space = box select (Ctrl adds); F (`bp.frame`) shows the selection; Local switch (`bp.local`) = Move/Rotate along the object's own axes.
+- Properties with several selected: a change goes to each selected object that has that property (`edit_like`), one undo step.

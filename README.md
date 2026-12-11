@@ -100,7 +100,7 @@ and start it again.
   2D/3D view with move / rotate / scale tools, undo/redo, copy/paste, a Neovim-style
   `:` command line, optional Vim keys in the script editor, completion, go to definition,
   find/replace, find in files, breakpoints (with conditions and watches) and a debugger, a
-  profiler, an animation Timeline, Play/Stop with live values in the inspector, and scripts that
+  profiler, an animation Timeline, Play/Stop with live values you can change in the inspector, and scripts that
   reload while the game runs. Its windows are tabs: keep several together in one window, or drag
   one into the tabs at the top to fill the whole area.
 - **Project files:** the Assets panel makes folders, blueprints and scripts, imports files dropped on

@@ -14,10 +14,10 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             let (c, r) = (num_arg(a, 1, 0.0).floor() as i32, num_arg(a, 2, 0.0).floor() as i32);
             let mut grid = gex_core::tiles::parse(st.tree.objects[id].text("tiles"));
             if name == "TILE" {
-                return Ok(num(gex_core::tiles::get(&grid, c, r) as f64));
+                return Ok(num(grid.get(c, r) as f64));
             }
-            gex_core::tiles::set(&mut grid, c, r, num_arg(a, 3, -1.0) as i32);
-            st.tree.objects[id].props.insert("tiles".into(), gex_core::Variant::Text(gex_core::tiles::to_text(&grid)));
+            grid.set(c, r, num_arg(a, 3, -1.0) as i32);
+            st.tree.objects[id].props.insert("tiles".into(), gex_core::Variant::Text(grid.to_text()));
             Ok(Value::Null)
         }
         "TILE_AT" => {

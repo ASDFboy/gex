@@ -158,8 +158,39 @@ pub fn target(tree: &BlueprintTree, animator: ObjectId, path: &str) -> Option<Ob
 }
 
 /// Puts every track of a clip at time `t`.
+/// The "property" of a track whose keys call events: a key's value is a name, and when the clip
+/// passes it, `on_<name>()` runs on the track's object (a footstep, a hitbox, a sound).
+pub const CALL: &str = "call";
+
+/// The event keys a clip passed moving from `from` to `to` seconds: (track's object path, event
+/// name). A key counts from its own time, so one at 0 runs as the clip starts. `wrapped`: a
+/// looping clip went past its end and started over; `ended`: it reached its end and stops
+/// (keys at the very end count).
+pub fn calls(clip: &Clip, from: f32, to: f32, wrapped: bool, ended: bool) -> Vec<(String, String)> {
+    let len = clip.length.max(0.001);
+    let passed = |k: f32| {
+        if wrapped {
+            k >= from || k < to
+        } else {
+            (k >= from && k < to) || (ended && k >= from && k <= len)
+        }
+    };
+    let mut out = Vec::new();
+    for tr in clip.tracks.iter().filter(|t| t.prop == CALL) {
+        for k in tr.keys.iter().filter(|k| passed(k.t)) {
+            if let Variant::Text(name) = &k.value {
+                let name = name.trim().trim_start_matches("on_");
+                if !name.is_empty() {
+                    out.push((tr.target.clone(), name.to_string()));
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn apply(tree: &mut BlueprintTree, animator: ObjectId, clip: &Clip, t: f32) {
-    for tr in &clip.tracks {
+    for tr in clip.tracks.iter().filter(|t| t.prop != CALL) {
         if let (Some(id), Some(v)) = (target(tree, animator, &tr.target), tr.sample(t)) {
             write(tree, id, &tr.prop, &v);
         }
@@ -169,6 +200,19 @@ pub fn apply(tree: &mut BlueprintTree, animator: ObjectId, clip: &Clip, t: f32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn event_keys_run_once_as_the_clip_passes_them() {
+        let key = |t: f32, n: &str| Key { t, value: Variant::Text(n.into()), ease: "linear".into() };
+        let clip = Clip { name: "walk".into(), length: 1.0, looped: true, tracks: vec![Track { target: String::new(), prop: CALL.into(), keys: vec![key(0.0, "start"), key(0.5, "on_step_sound"), key(1.0, "end")] }] };
+        let names = |v: Vec<(String, String)>| v.into_iter().map(|c| c.1).collect::<Vec<_>>();
+        assert_eq!(names(calls(&clip, 0.0, 0.1, false, false)), ["start"], "a key at 0 runs as it starts");
+        assert!(calls(&clip, 0.1, 0.4, false, false).is_empty());
+        assert_eq!(names(calls(&clip, 0.4, 0.6, false, false)), ["step_sound"], "on_ is optional");
+        assert_eq!(names(calls(&clip, 0.9, 0.05, true, false)), ["start", "end"], "looping: past the end to the start again");
+        assert!(calls(&clip, 0.6, 0.9, false, false).is_empty());
+        assert_eq!(names(calls(&clip, 0.9, 1.0, false, true)), ["end"], "the last key when it ends");
+    }
 
     #[test]
     fn tracks_blend_and_step() {

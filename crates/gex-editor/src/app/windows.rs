@@ -205,7 +205,7 @@ impl EditorApp {
             if f.tab == 4 {
             theme::title(ui, "Input actions");
             ui.label(
-                RichText::new("Name an action once and give it any keys: then KEY_DOWN(\"jump\") and on_press_jump() work with all of them. Keys: a–z, 0–9, space, enter, escape, shift, left, right, up, down, mouse_left, mouse_right, pad_a, pad_b, pad_x, pad_y, pad_left, pad_start… Scripts rebind keys while playing with SET_ACTION(\"jump\", [\"space\", \"w\"]).")
+                RichText::new("Name an action once and give it any keys: then KEY_DOWN(\"jump\") and on_press_jump() work with all of them. Keys: a–z, 0–9, space, enter, escape, shift, left, right, up, down, mouse_left, mouse_right, pad_a, pad_b, pad_x, pad_y, pad_left, pad_start… (one pad's own: pad1_a, pad2_start…). Scripts rebind keys while playing with SET_ACTION(\"jump\", [\"space\", \"w\"]).")
                     .small()
                     .color(theme::text_dim()),
             );

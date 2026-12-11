@@ -113,6 +113,8 @@ pub(super) enum AreaShape {
     Turned(glam::Vec2, glam::Vec2, f32),
     Box(glam::Vec3, glam::Vec3),
     Ball(glam::Vec3, f32),
+    /// A ramp tile: middle, half size, angle, and its slant's corners around the middle (unturned).
+    Ramp(glam::Vec2, glam::Vec2, f32, [glam::Vec2; 3]),
 }
 
 impl AreaShape {
@@ -120,7 +122,7 @@ impl AreaShape {
     pub(super) fn bounds(&self) -> [f32; 4] {
         match *self {
             AreaShape::Rect(r) => r,
-            AreaShape::Turned(c, h, _) => {
+            AreaShape::Turned(c, h, _) | AreaShape::Ramp(c, h, _, _) => {
                 let r = h.length();
                 [c.x - r, c.y - r, c.x + r, c.y + r]
             }
@@ -149,7 +151,27 @@ impl AreaShape {
                 d.dot(*ax).abs() < ra + rb
             })
         };
+        // Corners in the world, for a ramp against a box or another ramp (separating axes: the
+        // edges' normals).
+        let corners = |s: &AreaShape| -> Option<Vec<glam::Vec2>> {
+            match s {
+                Ramp(c, _, a, pts) => Some(pts.iter().map(|p| *c + glam::Vec2::from_angle(*a).rotate(*p)).collect()),
+                _ => as_turned(s).map(|(c, h, a)| [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(x, y)| c + glam::Vec2::from_angle(a).rotate(h * glam::Vec2::new(*x, *y))).collect()),
+            }
+        };
+        let polygons = |a: &[glam::Vec2], b: &[glam::Vec2]| {
+            let edges = |p: &[glam::Vec2]| (0..p.len()).map(|i| (p[(i + 1) % p.len()] - p[i]).perp()).collect::<Vec<_>>();
+            edges(a).into_iter().chain(edges(b)).all(|ax| {
+                let span = |p: &[glam::Vec2]| p.iter().fold((f32::MAX, f32::MIN), |(lo, hi), q| (lo.min(q.dot(ax)), hi.max(q.dot(ax))));
+                let ((al, ah), (bl, bh)) = (span(a), span(b));
+                al < bh && bl < ah
+            })
+        };
         match (self, o) {
+            (Ramp(..), Rect(_) | Turned(..) | Ramp(..)) | (Rect(_) | Turned(..), Ramp(..)) => match (corners(self), corners(o)) {
+                (Some(a), Some(b)) => polygons(&a, &b),
+                _ => false,
+            },
             (Rect(a), Rect(b)) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3],
             (Turned(..), Rect(_) | Turned(..)) | (Rect(_), Turned(..)) => match (as_turned(self), as_turned(o)) {
                 (Some(a), Some(b)) => turned(a, b),
@@ -230,7 +252,9 @@ pub(super) fn solid_areas(st: &WorldState) -> Vec<Area> {
         .filter(|b| st.tree.contains(b.owner))
         .map(|b| {
             // Turned walls as turned boxes (a circle by the box around it).
-            let shape = if b.circle || b.angle == 0.0 {
+            let shape = if b.ramp != 0 {
+                AreaShape::Ramp(b.center, b.half, b.angle, b.ramp_corners())
+            } else if b.circle || b.angle == 0.0 {
                 let (lo, hi) = (b.center - b.half, b.center + b.half);
                 AreaShape::Rect([lo.x, lo.y, hi.x, hi.y])
             } else {

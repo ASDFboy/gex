@@ -201,6 +201,21 @@ fn tile_palette(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId) {
             st.tile_brush = Some(-1);
         }
     });
+    if st.tile_brush.is_some() {
+        use crate::state::TileTool;
+        ui.horizontal(|ui| {
+            for (tool, name, tip) in [
+                (TileTool::Pen, "Pen", "Paints the cells the pointer goes over"),
+                (TileTool::Box, "Box", "Drag a rectangle: every cell in it"),
+                (TileTool::Fill, "Fill", "Click: the joined cells holding the same tile"),
+                (TileTool::Pick, "Pick", "Click a tile in the view to paint with it (Alt+click does this with any tool)"),
+            ] {
+                if ui.selectable_label(st.tile_tool == tool, name).tip(tip).clicked() {
+                    st.tile_tool = tool;
+                }
+            }
+        });
+    }
     if path.is_empty() {
         ui.label(RichText::new("Set a tileset image to pick tiles from.").color(theme::text_dim()));
         return;

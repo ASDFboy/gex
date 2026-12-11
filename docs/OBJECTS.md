@@ -20,7 +20,7 @@ at 0, 0 sits right on it). New sprites and 2D shapes start with it in their midd
 | Kind | What it is | Main properties |
 |---|---|---|
 | `Object` | an empty object: a folder, or a holder for scripts (game managers) | |
-| `Animator` | plays clips made in the Timeline: property values (position, color, any number, text or switch) keyed over time, on its parent and the objects under it | `clips` (the .anim file the Timeline saves), `autoplay` (a clip to start with), `speed`. Scripts use `PLAY_CLIP`, `STOP_CLIP`, `CLIP_PLAYING` and get `on_clip_end(clip)`. Put it under the thing it animates. |
+| `Animator` | plays clips made in the Timeline: property values (position, color, any number, text or switch) keyed over time, on its parent and the objects under it | `clips` (the .anim file the Timeline saves), `autoplay` (a clip to start with), `speed`. An **events** track (+ Track → events) runs `on_<name>()` on its object when the clip passes each of its keys (a footstep sound, a hitbox). Scripts use `PLAY_CLIP`, `STOP_CLIP`, `CLIP_PLAYING` and get `on_clip_end(clip)`. Put it under the thing it animates. |
 | `Timer` | counts down, then runs `on_timeout(name)` on itself and its parent and `on_timeout_<name>()` on every script | `wait_time` (seconds), `running` (counting from the start when on; off pauses it), `repeat` (starts over each time; off stops after once); live: `time_left`. `PLAY(timer)` starts it over, `STOP(timer)` stops it. Simpler than `TIMER()` in a script when you want to see and tweak it in the editor. |
 | `Sound` | a sound you can start and stop | `stream` (a sound file: see [File formats](#file-formats)), `volume`, `pitch`, `loop`, `autoplay`; `spatial` makes it quieter the farther it is from the camera (silent at `range`: 0 = 25 m in 3D, 1000 px in 2D) and moves it left or right to where it is; `pan` (-1 left to 1 right) when not spatial; `echo` (0 to 1) and `echo_delay` (seconds) for caves and halls. Put it under the thing making the noise. |
 
@@ -35,15 +35,15 @@ on top. `layer` adds to z, for drawing order that scripts change without moving 
 
 | Kind | What it is | Main properties |
 |---|---|---|
-| `Object2D` | an empty 2D object to group others | |
+| `Object2D` | an empty 2D object to group others; `y_sort` on: what's directly in it draws lower-on-the-screen on top (top-down and isometric games; z still counts first) | `y_sort` |
 | `Sprite2D` | a picture or a colored rectangle | `texture`, `width`, `height`, `color` (tint), `layer` (higher draws on top), `flip_h`, `flip_v`, `parallax_x/y`, `repeat_x/y`, `slice` (nine-slice: that many of the picture's pixels on each side keep their size when it's stretched, for panels and frames), `video` (an .mp4 shown as its picture, with its sound) with `video_playing`, `video_loop`, `video_volume`, `solid` (a wall its own size, turning with it) and `solid_shape` (box or circle), `mouse_precise`; effects `brightness`, `hue`, `saturation`, `invert`, and a custom `shader` with `value_1`–`value_4` (see SHADERS.md) |
 | `Label2D` | text in the world (moves with the camera), in layer order with sprites | `text`, `size`, `color`, `font`, `layer`, `align` (left, center, right), `valign` (top, middle, bottom), `wrap_width`, `outline` and `outline_color`; turns and scales with its transform |
 | `Camera2D` | what the game shows; follows its parent | `zoom`, `current`, `smoothing` (0 = locked on, higher = catches up faster), `limits` with `limit_left/top/right/bottom` (the view stays inside), `ambient` (below white darkens the blueprint for Light2Ds) |
 | `Light2D` | a light in a dark 2D blueprint | `color`, `energy`, `radius`, `texture` (a soft glow if empty) |
 | `Canvas2D` | a picture scripts draw into, kept from frame to frame (Scratch's pen layer) | `width`, `height` (its pixels), `solid` and `solid_shape` (a wall its own size, as for sprites), `clear_color` (what it starts as; see-through by default), `color`, `opacity`, `layer`. Draw into it with any `DRAW_*` and `target: "<its name>"`; `CLEAR_CANVAS` empties it |
 | `Collider2D` | an area that reports overlaps (pickups, triggers) with other colliders and bodies | `width`, `height`, `layer`, `mask` |
-| `Body2D` | a physics object | `body` (dynamic / kinematic / static), `shape` (box / circle), `width`, `height`, `radius`, `friction`, `bounce`, `density`, `gravity_scale`, `fixed_rotation`; live: `vx`, `vy`, `on_floor` |
-| `TileMap2D` | a grid of tiles from one tileset picture | `tileset`, `tile_width`, `tile_height`, `solid`, `solid_tiles` |
+| `Body2D` | a physics object | `body` (dynamic / kinematic / static), `shape` (box / circle), `width`, `height`, `radius`, `friction`, `bounce`, `density`, `gravity_scale`, `fixed_rotation`, `one_way` (a platform solid only from above), `joint` (hinge / spring / rope / weld to a point in the world or to `joint_to`'s body, at `joint_x`, `joint_y` from its middle; `joint_length`, `joint_stiffness`, `joint_damping`); live: `vx`, `vy`, `on_floor` |
+| `TileMap2D` | a grid of tiles from one tileset picture | `tileset`, `tile_width`, `tile_height`, `solid`, `solid_tiles`, `ramps_up`, `ramps_down` |
 | `Particles2D` | sparks, smoke, dust, trails | `emitting`, `rate` (per second), `lifetime`, `direction` (degrees, -90 = up), `spread`, `speed`, `speed_random`, `gravity`, `size` → `size_end`, `color` → `color_end`, `spin`, `area` (radius they start in) or `area_width`/`area_height` (a rectangle), `texture` (a soft dot if empty); also `three_colors` with `color_mid`, `size_random`, `aspect`, `lifetime_random`, `acceleration`, `damping`, `gravity_direction`, `direction_wiggle`, `start_rotation` and `start_rotation_random`, `align` (face the way they fly), and animated textures: `hframes`, `vframes`, `frame_count`, `anim_fps` (0: once over their life), `frame_random` |
 
 **Sprite animation.** A sprite sheet is one picture cut into `hframes` × `vframes` cells; `frame`
@@ -116,9 +116,15 @@ for one-off effects (an explosion, a coin pickup). Particles stay where they wer
 moving emitter leaves a trail.
 
 **Tilemaps.** Select a TileMap2D and the Inspector shows its tileset as a palette: click a tile,
-then paint in the blueprint view (Shift-drag erases). Tile ids count left to right, top to bottom,
-from 0. Solid tiles collide with bodies; `solid_tiles` like `"0-3, 7"` limits which ones.
-`FIND_PATH` walks around the solid tiles.
+then paint in the blueprint view (Shift erases). The tools under it: Pen paints what the
+pointer goes over, Box fills a dragged rectangle, Fill fills the joined cells holding the same
+tile, and Pick (or Alt+click with any tool) takes the tile under the pointer as the brush. Tile ids count left to right, top to bottom,
+from 0. Paint anywhere, left of and above the map's origin too (the `tiles` text then starts
+with a line like `@-3,-2`: the first cell's column and row). Solid tiles collide with bodies;
+`solid_tiles` like `"0-3, 7"` limits which ones. Tiles listed in `ramps_up` or `ramps_down` are
+ramps, solid only below the slant (going up or down to the right), so bodies walk and slide on
+them. Tiles in `one_way_tiles` are platforms: solid only to what lands on them from above, so
+bodies (and `MOVE`) jump up through them. `FIND_PATH` walks around the solid tiles.
 
 ## UI
 
@@ -134,10 +140,15 @@ a `bottom_right` minimap in its bottom-right corner when the window is wider or 
 game (scale mode `expand`, and phones). What's under it comes along. Off (the default), it stays
 in the game's own window-sized box in the middle.
 
+**Menus with keys and gamepads.** Turn on Project settings → Display → `ui_navigation` (or call
+`FOCUS("Play")` from a script) and arrow keys, a pad's d-pad or left stick move a ring between
+Buttons, Checkboxes and Sliders, to the nearest one that way; Enter, Space or A presses it, and a
+Slider takes left and right itself. `focus_color` sets the ring's color.
+
 | Kind | What it is | Main properties | Events |
 |---|---|---|---|
 | `Panel` | a box to put other UI on | `width`, `height`, `color`, `border_color`, `border`, `radius`, `texture`, `slice` | |
-| `Label` | text | `text`, `size`, `color`, `align`, `width`, `font` | |
+| `Label` | text | `text`, `size`, `color`, `align`, `width` (lines wrap to fit it; 0: as wide as its text), `font` | |
 | `Button` | a clickable button | `text`, `width`, `height`, `size`, `color`, `text_color`, `disabled`, `font`, `texture`, `slice` | `on_pressed()`, `on_pressed_<name>()` |
 | `TextInput` | a box to type in | `text`, `placeholder`, `width`, `height` | `on_text_changed(text)`, `on_text_submitted(text)` |
 | `ProgressBar` | a bar (health, loading) | `value`, `max`, `color`, `back_color` | |

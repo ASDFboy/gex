@@ -18,6 +18,8 @@ pub struct TimelineState {
     pub selected: Option<(usize, usize)>,
     pub new_target: String,
     pub new_prop: String,
+    /// The event name the next key of an event track calls (on_<name>).
+    pub new_call: String,
 }
 
 /// The Animator to edit: the selected object, or its first Animator child.
@@ -56,11 +58,13 @@ fn save(st: &mut EditorState, id: ObjectId, file: &AnimFile) {
 /// Every property a track could animate on an object.
 fn props_of(st: &EditorState, id: ObjectId) -> Vec<String> {
     let n = &st.tree.objects[id];
-    let mut v: Vec<String> = if n.kind.is_3d() {
-        ["x", "y", "z", "rotation_x", "rotation_y", "rotation_z", "scale_x", "scale_y", "scale_z", "visible"].iter().map(|s| s.to_string()).collect()
+    // First: a track of event keys (on_<name>() runs when the clip passes one).
+    let mut v: Vec<String> = vec![anim::CALL.to_string()];
+    v.extend(if n.kind.is_3d() {
+        ["x", "y", "z", "rotation_x", "rotation_y", "rotation_z", "scale_x", "scale_y", "scale_z", "visible"].iter().map(|s| s.to_string()).collect::<Vec<_>>()
     } else {
-        ["x", "y", "rotation", "scale_x", "scale_y", "visible"].iter().map(|s| s.to_string()).collect()
-    };
+        ["x", "y", "rotation", "scale_x", "scale_y", "visible"].iter().map(|s| s.to_string()).collect::<Vec<_>>()
+    });
     v.extend(n.props.iter().filter(|(_, val)| matches!(val, Variant::Num(_) | Variant::Color(_) | Variant::Bool(_) | Variant::Text(_) | Variant::Res(_))).map(|(k, _)| k.clone()));
     v
 }
@@ -190,10 +194,20 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
                     Some(t) => st.tree.objects[t].name.clone(),
                     None => format!("{} (missing)", tr.target),
                 };
-                let label = format!("{} · {}", who, tr.prop);
-                ui.add_sized([label_w - 50.0, row_h], egui::Label::new(RichText::new(label).monospace()).truncate());
-                if ui.small_button("+ Key").tip("key the property's current value at the playhead").clicked() {
-                    key_track = Some(ti);
+                let is_call = tr.prop == anim::CALL;
+                let label = if is_call { format!("{} · events", who) } else { format!("{} · {}", who, tr.prop) };
+                if is_call {
+                    // The event a new key calls.
+                    ui.add_sized([label_w - 130.0, row_h], egui::Label::new(RichText::new(label).monospace()).truncate());
+                    ui.add(egui::TextEdit::singleline(&mut tl.new_call).hint_text("footstep").desired_width(72.0)).tip("The event a new key runs: footstep runs on_footstep() on this object's scripts");
+                    if ui.add_enabled(!tl.new_call.trim().is_empty(), egui::Button::new("+ Key").small()).tip("a key at the playhead that runs this event").clicked() {
+                        key_track = Some(ti);
+                    }
+                } else {
+                    ui.add_sized([label_w - 50.0, row_h], egui::Label::new(RichText::new(label).monospace()).truncate());
+                    if ui.small_button("+ Key").tip("key the property's current value at the playhead").clicked() {
+                        key_track = Some(ti);
+                    }
                 }
                 if ui.small_button("✖").tip("remove this track").clicked() {
                     remove_track = Some(ti);
@@ -213,6 +227,11 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
                 for (ki, k) in keys.iter().enumerate() {
                     let c = egui::pos2(to_x(k.t), rect.center().y);
                     let sel = tl.selected == Some((ti, ki));
+                    if is_call {
+                        if let Variant::Text(n) = &k.value {
+                            painter.text(c + egui::vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, n, egui::FontId::proportional(10.5), theme::text_dim());
+                        }
+                    }
                     let s = 6.0;
                     let pts = vec![c + egui::vec2(0.0, -s), c + egui::vec2(s, 0.0), c + egui::vec2(0.0, s), c + egui::vec2(-s, 0.0)];
                     painter.add(egui::Shape::convex_polygon(pts, if sel { theme::accent() } else { Color32::from_rgb(220, 190, 90) }, egui::Stroke::NONE));
@@ -252,7 +271,8 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
                     if let Some(k) = hit.or(tl.selected.filter(|s| s.0 == ti).map(|s| s.1)) {
                         let mut e = file.clips[ci].tracks[ti].keys[k].ease.clone();
                         ui.label(format!("key at {:.2} s", file.clips[ci].tracks[ti].keys[k].t));
-                        for name in ["linear", "in", "out", "in_out", "step"] {
+                        let eases: &[&str] = if is_call { &[] } else { &["linear", "in", "out", "in_out", "step"] };
+                        for &name in eases {
                             if ui.radio_value(&mut e, name.to_string(), name).clicked() {
                                 file.clips[ci].tracks[ti].keys[k].ease = e.clone();
                                 changed = true;
@@ -272,7 +292,17 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
             });
         }
     });
-    if let Some(ti) = key_track {
+    if let Some(ti) = key_track.filter(|ti| file.clips[ci].tracks[*ti].prop == anim::CALL) {
+        let t = (tl.time * 100.0).round() / 100.0;
+        let v = Variant::Text(tl.new_call.trim().trim_start_matches("on_").to_string());
+        let tr = &mut file.clips[ci].tracks[ti];
+        match tr.keys.iter_mut().find(|k| (k.t - t).abs() < 0.005) {
+            Some(k) => k.value = v,
+            None => tr.keys.push(Key { t, value: v, ease: "step".into() }),
+        }
+        tr.sort();
+        changed = true;
+    } else if let Some(ti) = key_track {
         let tr = &file.clips[ci].tracks[ti];
         if let Some(target) = anim::target(&st.tree, anim_id, &tr.target) {
             if let Some(mut v) = anim::read(&st.tree, target, &tr.prop) {
@@ -320,9 +350,10 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
         });
         let target = anim::target(&st.tree, anim_id, &tl.new_target);
         let props = target.map(|t| props_of(st, t)).unwrap_or_default();
-        egui::ComboBox::from_id_salt("track prop").selected_text(if tl.new_prop.is_empty() { "property" } else { tl.new_prop.as_str() }).width(110.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("track prop").selected_text(if tl.new_prop.is_empty() { "property" } else if tl.new_prop == anim::CALL { "events" } else { tl.new_prop.as_str() }).width(110.0).show_ui(ui, |ui| {
             for p in props {
-                ui.selectable_value(&mut tl.new_prop, p.clone(), p);
+                let label = if p == anim::CALL { "events (run on_name)".to_string() } else { p.clone() };
+                ui.selectable_value(&mut tl.new_prop, p, label);
             }
         });
         if ui.add_enabled(target.is_some() && !tl.new_prop.is_empty(), egui::Button::new("Add")).clicked() {

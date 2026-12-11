@@ -278,6 +278,9 @@ impl ObjectKind {
                 ("tiles", Text(String::new())),
                 ("solid", Bool(true)),
                 ("solid_tiles", Text(String::new())),
+                ("ramps_up", Text(String::new())),
+                ("ramps_down", Text(String::new())),
+                ("one_way_tiles", Text(String::new())),
                 ("layer", Num(0.0)),
                 ("color", Color([1.0; 4])),
                 ("parallax_x", Num(1.0)),
@@ -359,6 +362,7 @@ impl ObjectKind {
             ObjectKind::Label => vec![
                 ("text", Text("Label".into())),
                 ("size", Num(18.0)),
+                ("width", Num(0.0)),
                 ("color", Color([1.0; 4])),
                 ("align", Text("left".into())),
                 ("font", Res(String::new())),
@@ -658,6 +662,14 @@ impl ObjectKind {
                 ("modulate", Color([1.0; 4])),
                 ("layer", Text(String::new())),
                 ("mask", Text(String::new())),
+                ("one_way", Bool(false)),
+                ("joint", Text("none".into())),
+                ("joint_to", Text(String::new())),
+                ("joint_x", Num(0.0)),
+                ("joint_y", Num(0.0)),
+                ("joint_length", Num(0.0)),
+                ("joint_stiffness", Num(20.0)),
+                ("joint_damping", Num(0.5)),
                 ("clickable", Bool(true)),
             ],
             ObjectKind::Body3D => vec![
@@ -692,7 +704,8 @@ impl ObjectKind {
                 ("layer", Text(String::new())),
                 ("mask", Text(String::new())),
             ],
-            ObjectKind::Object2D | ObjectKind::Object3D => vec![("modulate", Color([1.0; 4]))],
+            ObjectKind::Object2D => vec![("modulate", Color([1.0; 4])), ("y_sort", Bool(false))],
+            ObjectKind::Object3D => vec![("modulate", Color([1.0; 4]))],
             _ => vec![],
         }
     }

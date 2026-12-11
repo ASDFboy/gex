@@ -116,6 +116,9 @@ impl EditorApp {
         if origin {
             st.origin_mode = !st.origin_mode;
         }
+        if !typing && ctx.input(|i| crate::shortcuts::pressed(i, "bp.local")) {
+            st.local_axes = !st.local_axes;
+        }
         if !typing && ctx.input(|i| crate::shortcuts::pressed(i, "bp.frame")) {
             st.frame_selected = true;
         }

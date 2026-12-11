@@ -170,11 +170,11 @@ pub(crate) fn origin_box(n: &gex_core::Object) -> Option<gex_core::glam::Vec2> {
         ObjectKind::Body2D => Some(wh(32.0)),
         ObjectKind::Canvas2D => Some(wh(256.0)),
         ObjectKind::TileMap2D => {
-            let rows: Vec<&str> = n.text("tiles").lines().filter(|l| !l.trim().is_empty()).collect();
+            let rows: Vec<&str> = n.text("tiles").lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('@')).collect();
             let cols = rows.iter().map(|r| r.split(',').count()).max().unwrap_or(0);
             Some(Vec2::new(cols as f32 * n.num("tile_width", 32.0) as f32, rows.len() as f32 * n.num("tile_height", 32.0) as f32)).filter(|s| s.x > 0.0)
         }
-        _ if n.kind.is_ui() && n.props.contains_key("width") => Some(wh(100.0)),
+        _ if n.kind.is_ui() && n.num("width", 0.0) > 0.0 => Some(wh(100.0)),
         _ => None,
     }
 }
@@ -517,37 +517,99 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
     }
 }
 
+/// Properties while the game runs: its live values, and changes go straight into the running
+/// game (for this run only; the blueprint stays as it was).
+fn live_inspector(ui: &mut egui::Ui, p: &mut crate::state::Playing, id: ObjectId) {
+    use gex_script::thread::LiveEdit;
+    let Some(n) = p.tree.get(id) else {
+        ui.label("This object isn't in the running game (it was destroyed).");
+        return;
+    };
+    let mut n = n.clone();
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(&n.name).strong());
+        if ui.checkbox(&mut n.visible, "Visible").changed() {
+            p.handle.edit(id, LiveEdit::Visible(n.visible));
+        }
+    });
+    ui.label(RichText::new("Live values from the running game. Changes here last until it stops.").small().color(theme::good()));
+    ui.separator();
+    let mut edits = Vec::new();
+    egui::Grid::new("live").num_columns(2).show(ui, |ui| {
+        let mut t = n.transform;
+        let row = |ui: &mut egui::Ui, name: &str, v: &mut gex_core::glam::Vec3, speed: f64| {
+            ui.label(name);
+            let r = ui.horizontal(|ui| [&mut v.x, &mut v.y, &mut v.z].into_iter().map(|f| ui.add(egui::DragValue::new(f).speed(speed)).changed()).collect::<Vec<_>>().contains(&true)).inner;
+            ui.end_row();
+            r
+        };
+        let moved = row(ui, "Position", &mut t.position, 1.0) | row(ui, "Rotation", &mut t.rotation, 1.0) | row(ui, "Scale", &mut t.scale, 0.01);
+        if moved {
+            edits.push(LiveEdit::Transform(t));
+        }
+        // The object's own look settings (editor_icon...) aren't shown.
+        for (k, v) in n.props.iter().filter(|(k, _)| !k.starts_with("editor_")) {
+            ui.label(prop_label(k)).tip(format!("In scripts: self.{}", k));
+            let mut v = v.clone();
+            let changed = match &mut v {
+                Variant::Num(x) => ui.add(egui::DragValue::new(x).speed(0.1)).changed(),
+                Variant::Bool(b) => ui.checkbox(b, "").changed(),
+                Variant::Color(c) => ui.color_edit_button_rgba_unmultiplied(c).changed(),
+                Variant::Text(s) => {
+                    // (What's typed stays while the box has the keyboard; the game's value
+                    // coming back each moment would undo it.)
+                    let key = ui.id().with(("live text", id, k.as_str()));
+                    let mut buf = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| s.clone());
+                    let r = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(160.0));
+                    if r.has_focus() {
+                        ui.data_mut(|d| d.insert_temp(key, buf.clone()));
+                    } else {
+                        ui.data_mut(|d| d.remove::<String>(key));
+                    }
+                    if r.lost_focus() && buf != *s {
+                        *s = buf;
+                        true
+                    } else {
+                        false
+                    }
+                }
+                other => {
+                    ui.label(show_variant(other));
+                    false
+                }
+            };
+            if changed {
+                edits.push(LiveEdit::Prop(k.clone(), v));
+            }
+            ui.end_row();
+        }
+    });
+    // Shown changed at once (the game's own copy comes back a moment later).
+    for e in edits {
+        if let Some(o) = p.tree.objects.get_mut(id) {
+            match &e {
+                LiveEdit::Transform(t) => o.transform = *t,
+                LiveEdit::Visible(v) => o.visible = *v,
+                LiveEdit::Prop(k, v) => {
+                    o.props.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        p.handle.edit(id, e);
+    }
+    if let Some(o) = p.tree.objects.get_mut(id) {
+        o.visible = n.visible;
+    }
+}
+
 fn inspector_one(ui: &mut egui::Ui, st: &mut EditorState) {
     crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:properties");
     let Some(id) = st.selected else {
         ui.label("Select an object to see its properties.");
         return;
     };
-    if let Some(p) = &st.playing {
-        // Live, read-only view of the running game.
-        let Some(n) = p.tree.get(id) else {
-            ui.label("This object isn't in the running game (it was destroyed).");
-            return;
-        };
-        ui.label(RichText::new(&n.name).strong());
-        ui.label(RichText::new("Live values from the running game").small().color(theme::good()));
-        ui.separator();
-        let t = n.transform;
-        egui::Grid::new("live").num_columns(2).show(ui, |ui| {
-            let v3 = |v: gex_core::glam::Vec3| format!("{}, {}, {}", num_text(v.x as f64), num_text(v.y as f64), num_text(v.z as f64));
-            ui.label("Position");
-            ui.label(v3(t.position));
-            ui.end_row();
-            ui.label("Rotation");
-            ui.label(v3(t.rotation));
-            ui.end_row();
-            // The object's own look settings (editor_icon...) aren't shown.
-            for (k, v) in n.props.iter().filter(|(k, _)| !k.starts_with("editor_")) {
-                ui.label(prop_label(k)).tip(format!("In scripts: self.{}", k));
-                ui.label(show_variant(v));
-                ui.end_row();
-            }
-        });
+    if let Some(p) = &mut st.playing {
+        live_inspector(ui, p, id);
         return;
     }
     if !st.tree.contains(id) {
@@ -657,7 +719,7 @@ fn inspector_one(ui: &mut egui::Ui, st: &mut EditorState) {
         }
     }
     let custom = egui::CollapsingHeader::new("Custom properties").id_salt(("insp", &okey, "Custom properties")).default_open(st.inspector_mem.is_open(&okey, "Custom properties")).show(ui, |ui| {
-        let keys: Vec<String> = st.tree.objects[id].props.keys().filter(|k| !defaults.contains(&k.as_str()) && k.as_str() != crate::icons::PROP && k.as_str() != crate::panels::OBJECT_TYPE_PROP && k.as_str() != COLOR_PROP && !vars.contains(k)).cloned().collect();
+        let keys: Vec<String> = st.tree.objects[id].props.keys().filter(|k| !defaults.contains(&k.as_str()) && k.as_str() != crate::icons::PROP && k.as_str() != crate::panels::OBJECT_TYPE_PROP && k.as_str() != COLOR_PROP && !k.starts_with("editor_") && !vars.contains(k)).cloned().collect();
         let mut remove = None;
         let mut reset: Option<String> = None;
         let from_blueprint: Vec<String> = st.instance_base(id).map(|b| b.props.keys().cloned().collect()).unwrap_or_default();
@@ -719,7 +781,11 @@ fn inspector_one(ui: &mut egui::Ui, st: &mut EditorState) {
     let keys: Vec<String> = st.tree.objects[id].props.keys().cloned().collect();
     let order: Vec<String> = defaults.iter().map(|d| d.to_string()).filter(|d| keys.contains(d)).collect();
     for group in gex_core::props::groups(kind) {
-        let in_group: Vec<&String> = order.iter().filter(|k| gex_core::props::info(kind, k).group == group).collect();
+        let mut in_group: Vec<&String> = order.iter().filter(|k| gex_core::props::info(kind, k).group == group).collect();
+        // No joint: only the switch for one (its settings would be clutter).
+        if group == "Joint" && matches!(st.tree.objects[id].text("joint"), "" | "none") {
+            in_group.retain(|k| k.as_str() == "joint");
+        }
         // Faces of their own are a cube's.
         if in_group.is_empty() || (group == "Advanced texture settings" && st.tree.objects[id].text("mesh") != "cube") {
             continue;
