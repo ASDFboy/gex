@@ -663,6 +663,13 @@ impl ObjectKind {
                 ("layer", Text(String::new())),
                 ("mask", Text(String::new())),
                 ("one_way", Bool(false)),
+                ("joint", Text("none".into())),
+                ("joint_to", Text(String::new())),
+                ("joint_x", Num(0.0)),
+                ("joint_y", Num(0.0)),
+                ("joint_length", Num(0.0)),
+                ("joint_stiffness", Num(20.0)),
+                ("joint_damping", Num(0.5)),
                 ("clickable", Bool(true)),
             ],
             ObjectKind::Body3D => vec![

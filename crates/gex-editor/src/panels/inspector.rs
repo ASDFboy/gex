@@ -781,7 +781,11 @@ fn inspector_one(ui: &mut egui::Ui, st: &mut EditorState) {
     let keys: Vec<String> = st.tree.objects[id].props.keys().cloned().collect();
     let order: Vec<String> = defaults.iter().map(|d| d.to_string()).filter(|d| keys.contains(d)).collect();
     for group in gex_core::props::groups(kind) {
-        let in_group: Vec<&String> = order.iter().filter(|k| gex_core::props::info(kind, k).group == group).collect();
+        let mut in_group: Vec<&String> = order.iter().filter(|k| gex_core::props::info(kind, k).group == group).collect();
+        // No joint: only the switch for one (its settings would be clutter).
+        if group == "Joint" && matches!(st.tree.objects[id].text("joint"), "" | "none") {
+            in_group.retain(|k| k.as_str() == "joint");
+        }
         // Faces of their own are a cube's.
         if in_group.is_empty() || (group == "Advanced texture settings" && st.tree.objects[id].text("mesh") != "cube") {
             continue;

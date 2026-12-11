@@ -226,6 +226,9 @@ pub struct World2 {
     controller: d2::KinematicCharacterController,
     /// One-way platforms (bodies and tiles): solid only from above.
     one_way: HashSet<d2::ColliderHandle>,
+    /// Bodies' joints (`joint`...): what they were made from, the joint, and the fixed point
+    /// in the world one is held by (no `joint_to`).
+    joints: HashMap<ObjectId, (String, d2::ImpulseJointHandle, Option<d2::RigidBodyHandle>)>,
 }
 
 /// Lets contacts with a one-way platform through unless they push the other thing up out of
@@ -254,7 +257,7 @@ impl World2 {
     fn new(settings: &PhysicsSettings) -> World2 {
         let world = d2::PhysicsWorld::new();
         let controller = d2::KinematicCharacterController { up: d2::Vector::new(0.0, -1.0), offset: d2::CharacterLength::Absolute(0.01), ..Default::default() };
-        let mut w = World2 { world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller, one_way: HashSet::new() };
+        let mut w = World2 { world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller, one_way: HashSet::new(), joints: HashMap::new() };
         w.configure(settings);
         w
     }
@@ -423,6 +426,76 @@ impl World2 {
                 b.set_angvel(spin.to_radians(), true);
                 e.spin = spin;
             }
+        }
+        self.sync_joints(tree, ids);
+    }
+
+    /// Makes, remakes or drops bodies' joints to match their `joint` properties. The joint
+    /// point (`joint_x`, `joint_y` from the body's middle, where it is when the joint is made)
+    /// is where it's held: a hinge turns around it, a weld holds there, a spring or rope pulls
+    /// the body's middle toward it. It's fixed in the world, or to `joint_to`'s body.
+    fn sync_joints(&mut self, tree: &BlueprintTree, ids: &[ObjectId]) {
+        let mut want: HashMap<ObjectId, String> = HashMap::new();
+        for &id in ids {
+            let n = &tree.objects[id];
+            let kind = n.text("joint");
+            if kind.is_empty() || kind == "none" || !self.bodies.contains_key(&id) {
+                continue;
+            }
+            let to = match n.text("joint_to") {
+                "" => None,
+                path => tree.find_path(Some(id), path).or_else(|| tree.find_named(path)).filter(|t| *t != id && self.bodies.contains_key(t)),
+            };
+            let mut key = format!("{kind}|{:?}|{:?}|{:?}", self.bodies[&id].body, to.map(|t| self.bodies[&t].body), to);
+            for k in ["joint_x", "joint_y", "joint_length", "joint_stiffness", "joint_damping"] {
+                key.push_str(&format!("|{:?}", n.props.get(k)));
+            }
+            want.insert(id, key);
+        }
+        let stale: Vec<ObjectId> = self.joints.iter().filter(|(id, j)| want.get(id) != Some(&j.0)).map(|(id, _)| *id).collect();
+        for id in stale {
+            let (_, h, anchor) = self.joints.remove(&id).unwrap();
+            self.world.remove_impulse_joint(h);
+            if let Some(a) = anchor {
+                self.world.remove_body(a);
+            }
+        }
+        for (id, key) in want {
+            if self.joints.contains_key(&id) {
+                continue;
+            }
+            let n = &tree.objects[id];
+            let e = &self.bodies[&id];
+            let b1 = e.body;
+            let pose1 = *self.world.bodies[b1].position();
+            let mid = self.world.colliders.get(e.collider).and_then(|c| c.position_wrt_parent().map(|p| p.translation)).unwrap_or(d2::Vector::ZERO);
+            let off = d2::Vector::new(num(tree, id, "joint_x", 0.0), num(tree, id, "joint_y", 0.0)) / PIXELS_PER_METRE;
+            let point = pose1 * (mid + off);
+            let to = match n.text("joint_to") {
+                "" => None,
+                path => tree.find_path(Some(id), path).or_else(|| tree.find_named(path)).filter(|t| *t != id).and_then(|t| self.bodies.get(&t)).map(|t| t.body),
+            };
+            let (b2, anchor) = match to {
+                Some(b) => (b, None),
+                None => {
+                    let a = self.world.insert_body(d2::RigidBodyBuilder::fixed().translation(point));
+                    (a, Some(a))
+                }
+            };
+            let pose2 = *self.world.bodies[b2].position();
+            let (a1, a2) = (pose1.inverse() * point, pose2.inverse() * point);
+            let len = num(tree, id, "joint_length", 0.0) / PIXELS_PER_METRE;
+            let len = if len > 0.0 { len } else { off.length() };
+            let handle = match n.text("joint") {
+                "spring" => self.world.insert_impulse_joint(b1, b2, d2::SpringJointBuilder::new(len, num(tree, id, "joint_stiffness", 20.0), num(tree, id, "joint_damping", 0.5)).local_anchor1(mid).local_anchor2(a2)),
+                "rope" => self.world.insert_impulse_joint(b1, b2, d2::RopeJointBuilder::new(len).local_anchor1(mid).local_anchor2(a2)),
+                "weld" => {
+                    let turn = pose1.rotation.angle() - pose2.rotation.angle();
+                    self.world.insert_impulse_joint(b1, b2, d2::FixedJointBuilder::new().local_frame1(d2::Pose::new(a1, 0.0)).local_frame2(d2::Pose::new(a2, turn)).contacts_enabled(false))
+                }
+                _ => self.world.insert_impulse_joint(b1, b2, d2::RevoluteJointBuilder::new().local_anchor1(a1).local_anchor2(a2).contacts_enabled(false)),
+            };
+            self.joints.insert(id, (key, handle, anchor));
         }
     }
 

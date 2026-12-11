@@ -2090,6 +2090,34 @@ fn one_way_platforms_let_things_up_through() {
     assert!((y("walker") - 64.0).abs() < 3.0, "walker at {}", y("walker"));
 }
 
+/// Joints: a rope holds a body under a point in the world, a hinge keeps a body's point on
+/// another body, a spring settles at its length.
+#[test]
+fn joints_hold_bodies() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "hanging", kind: Some(Body2D), transform: Some((position: (100.0, 300.0, 0.0))), props: {"joint": Text("rope"), "joint_y": Num(-100.0)}),
+        (name: "base", kind: Some(Body2D), transform: Some((position: (400.0, 300.0, 0.0))), props: {"body": Text("static"), "width": Num(20.0), "height": Num(20.0)}),
+        (name: "arm", kind: Some(Body2D), transform: Some((position: (460.0, 300.0, 0.0))), props: {"width": Num(120.0), "height": Num(10.0), "joint": Text("hinge"), "joint_to": Text("base"), "joint_x": Num(-60.0)}),
+        (name: "bob", kind: Some(Body2D), transform: Some((position: (700.0, 300.0, 0.0))), props: {"joint": Text("spring"), "joint_y": Num(-80.0), "joint_damping": Num(4.0)}),
+    ]))"#;
+    let pr = project("joints", &[("main.jblueprint", blueprint)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    for _ in 0..600 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    assert!(errors_of(&mut g).is_empty());
+    let at = |n: &str| { let t = g.tree(); t.objects[t.find_named(n).unwrap()].transform.position };
+    // The rope's point is (100, 200): the body hangs at most 100 below it, not fallen away.
+    let h = at("hanging");
+    assert!((h.truncate() - glam::Vec2::new(100.0, 200.0)).length() < 102.0 && h.y > 250.0, "hanging at {:?}", h);
+    // The arm swings down around its left end, which stays at (400, 300).
+    let a = at("arm");
+    assert!((a.truncate() - glam::Vec2::new(400.0, 300.0)).length() > 50.0 && (a.truncate() - glam::Vec2::new(400.0, 300.0)).length() < 70.0 && a.y > 340.0, "arm at {:?}", a);
+    // The spring stretches under the weight but holds it (not fallen away).
+    let b = at("bob");
+    assert!(b.y > 300.0 && b.y < 600.0, "bob at {:?}", b);
+}
+
 /// A heavy 2D scene, timed (run with --ignored --nocapture): big tile maps, many sprites with
 /// scripts, colliders. Not a pass/fail test: it prints where the time goes.
 #[test]
