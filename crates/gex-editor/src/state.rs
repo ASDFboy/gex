@@ -71,6 +71,9 @@ impl FileOp {
 
 pub struct Playing {
     pub handle: GameHandle,
+    /// Paused with the Pause button: no frames run, except `steps` more (Next frame).
+    pub frozen: bool,
+    pub steps: u32,
     /// When the profiler was last shown (it asks the game to time every event).
     pub profiled: Option<Instant>,
     pub list: RenderList,
@@ -1395,6 +1398,8 @@ impl EditorState {
         self.sync_breakpoints();
         let handle = GameHandle::start_with(self.project.clone(), self.tree.clone(), self.blueprint_res.as_deref().unwrap_or(""), self.game_breakpoints.clone());
         self.playing = Some(Playing {
+            frozen: false,
+            steps: 0,
             handle,
             profiled: None,
             list: gex_core::render::extract(&self.tree),
@@ -1486,7 +1491,7 @@ impl EditorState {
             if let Some(res) = self.project.dir.canonicalize().ok().and_then(|d| std::path::Path::new(&at.file).strip_prefix(&d).ok().map(|r| format!("res://{}", r.to_string_lossy().replace('\\', "/")))) {
                 self.open_script(&res, Some(at.line));
             }
-            self.status = format!("paused at line {}: F8 continue, F10 step, F5 or F6 stop", at.line);
+            self.status = format!("paused at line {}: {} continue, {} step, {} stop", at.line, crate::shortcuts::label("resume"), crate::shortcuts::label("step"), crate::shortcuts::label("stop"));
             return;
         }
         let Some(p) = &mut self.playing else { return };
@@ -1494,8 +1499,18 @@ impl EditorState {
             return;
         }
         let now = Instant::now();
+        if p.frozen && p.steps == 0 {
+            // Paused: time doesn't pass for the game.
+            p.last = now;
+            return;
+        }
         if !p.handle.waiting {
-            let dt = now.duration_since(p.last).as_secs_f64();
+            let mut dt = now.duration_since(p.last).as_secs_f64();
+            if p.frozen {
+                // Next frame: one ordinary frame's time.
+                dt = 1.0 / 60.0;
+                p.steps -= 1;
+            }
             p.last = now;
             let mut keys = p.keys.clone();
             keys.extend(p.taps.drain());

@@ -60,6 +60,8 @@ pub const ACTIONS: &[Action] = &[
     a("stop", G, "Stop the game", &["Shift+F5", "Shift+F6"]),
     a("resume", G, "Go on (paused at a breakpoint)", &["F8"]),
     a("step", G, "Step one line (paused at a breakpoint)", &["F10"]),
+    a("pause", G, "Pause or go on (while playing)", &["F7"]),
+    a("next_frame", G, "Next frame (while paused)", &["Shift+F7"]),
     a("find", G, "Find in files", &["Ctrl+F", "Ctrl+Shift+F"]),
     a("docs", G, "GEX Docs (every command)", &["F1"]),
     a("command_line", G, "Command line", &[":"]),
