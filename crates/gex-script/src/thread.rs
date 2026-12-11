@@ -22,6 +22,9 @@ pub enum ToGame {
     Reload(String),
     /// Go online before the scripts start (playing together from the editor).
     Net(NetStart),
+    /// Holds every sound where it is (the game's window lost focus, with pause_unfocused), or
+    /// carries them on.
+    HoldSounds(bool),
     Stop,
 }
 
@@ -124,6 +127,11 @@ impl GameHandle {
     /// Hosts or joins a multiplayer game as it starts (see `NetStart`).
     pub fn go_online(&self, how: NetStart) {
         self.send(ToGame::Net(how));
+    }
+
+    /// See `ToGame::HoldSounds`.
+    pub fn hold_sounds(&self, on: bool) {
+        self.send(ToGame::HoldSounds(on));
     }
 
     pub fn reload(&self, res: &str) {
@@ -264,6 +272,7 @@ impl Runner {
         let game = &mut self.game;
         match msg {
             ToGame::Stop => self.done = true,
+            ToGame::HoldSounds(on) => game.st.borrow_mut().audio.hold(on),
             ToGame::Reload(res) => {
                 if gex_core::neo::is_script(&res) {
                     game.reload_script(&res);

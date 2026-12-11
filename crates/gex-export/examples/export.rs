@@ -27,7 +27,7 @@ fn main() -> Result<(), String> {
     let pack = gex_player::pack::pack(&stage, &text)?;
     let _ = std::fs::remove_dir_all(&stage);
     let d = &p.config.display;
-    let game = gex_export::Game { name: p.config.name.clone(), pack, icon: image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../gex-editor/assets/game-icon.png")).ok().map(|i| i.to_rgba8()), landscape: d.width >= d.height, play_games: gex_export::PlayGames::from_player(std::path::Path::new(player), &std::env::var("GEX_PLAY_GAMES_ID").unwrap_or_else(|_| p.config.online.google_play_app.clone())) };
+    let game = gex_export::Game { name: p.config.name.clone(), pack, icon: image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../gex-editor/assets/game-icon.png")).ok().map(|i| i.to_rgba8()), landscape: d.width >= d.height, play_games: gex_export::PlayGames::from_player(std::path::Path::new(player), &std::env::var("GEX_PLAY_GAMES_ID").unwrap_or_else(|_| p.config.online.google_play_app.clone())) , version: p.config.version.clone() };
     let player = std::path::Path::new(player);
     let out = std::path::Path::new(out);
     match kind.as_str() {

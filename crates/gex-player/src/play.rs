@@ -69,6 +69,8 @@ pub struct PlayerApp {
     applied_window: gex_core::render::WindowWish,
     /// Full screen as the window last reported it.
     last_real_full: Option<bool>,
+    /// Stopped while the window isn't in front (pause_unfocused).
+    held: bool,
     /// The player switched full screen: hold it until the game's frames agree...
     pending_full: Option<bool>,
     /// ...and tell the game in the next frame's input.
@@ -97,7 +99,7 @@ impl PlayerApp {
         if list.display.transparent {
             list.clear = [0.0; 4];
         }
-        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices })
+        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices })
     }
 }
 
@@ -387,7 +389,15 @@ impl eframe::App for PlayerApp {
             let view = egui::Rect::from_min_size(rect.min + egui::vec2(gv.rect[0], gv.rect[1]) / ppp, egui::vec2(gv.rect[2], gv.rect[3]) / ppp);
             let cams = gex_render::Cameras::for_game(&self.list, gv.render, design);
             let m = ctx.input(|i| i.pointer.hover_pos()).map(|p| cams.screen_to_2d(gv.to_render(gex_core::glam::Vec2::new((p.x - rect.min.x) * ppp, (p.y - rect.min.y) * ppp)))).unwrap_or_default();
-            if !self.handle.waiting {
+            // pause_unfocused: no frames (and sounds held) while another window is in front.
+            let held = self.list.display.pause_unfocused && !ctx.input(|i| i.focused);
+            if held != self.held {
+                self.handle.hold_sounds(held);
+                self.held = held;
+            }
+            if held {
+                self.last = now;
+            } else if !self.handle.waiting {
                 keys.extend(self.taps.drain());
                 buttons.extend(self.tap_buttons.drain());
                 self.handle.request_frame(gex_script::FrameInput {
@@ -431,7 +441,10 @@ impl eframe::App for PlayerApp {
             viewport::paint_fade(ui, rect, self.list.fade);
             self.paint_notices(ui, view);
         });
-        repaint_capped(&ctx, self.list.graphics.fps_cap, frame_start);
+        // (Held: drawn again only when something happens, like the window coming back in front.)
+        if !self.held {
+            repaint_capped(&ctx, self.list.graphics.fps_cap, frame_start);
+        }
     }
 
     fn on_exit(&mut self) {

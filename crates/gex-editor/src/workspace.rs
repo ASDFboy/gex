@@ -266,8 +266,11 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
     l.was_playing = playing;
     let glass = egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(6.0).surface(egui::epaint::surface::PANEL);
     let layout = crate::themes::current().layout.clone();
+    let console_glass = theme::panel_frame(glass, crate::themes::PanelPart::Console);
+    let glass = theme::panel_frame(glass, crate::themes::PanelPart::Assets);
     if l.show_assets {
         let assets = |ui: &mut egui::Ui, st: &mut EditorState| {
+            theme::panel_inside(ui, crate::themes::PanelPart::Assets);
             // In a child that can't widen the panel (the asset grid fills whatever width it gets).
             let r = ui.available_rect_before_wrap();
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("ws assets inner"));
@@ -306,7 +309,8 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
     if l.show_console && (printed || paused) {
         if l.console_min && !paused {
             let panel = if layout.console_top { egui::Panel::top("ws console bar") } else { egui::Panel::bottom("ws console bar") };
-            panel.resizable(false).exact_size(30.0).frame(glass).show(ui, |ui| {
+            panel.resizable(false).exact_size(30.0).frame(console_glass).show(ui, |ui| {
+                theme::panel_inside(ui, crate::themes::PanelPart::Console);
                 let r = ui.interact(ui.max_rect(), ui.id().with("open"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 ui.horizontal(|ui| {
                     theme::title(ui, "Console");
@@ -321,7 +325,8 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
             });
         } else {
             let panel = if layout.console_top { egui::Panel::top("ws console") } else { egui::Panel::bottom("ws console") };
-            let shown = panel.resizable(true).default_size(130.0).frame(glass).show(ui, |ui| {
+            let shown = panel.resizable(true).default_size(130.0).frame(console_glass).show(ui, |ui| {
+                theme::panel_inside(ui, crate::themes::PanelPart::Console);
                 theme::title(ui, "Console");
                 panels::console(ui, st);
             });
@@ -657,11 +662,15 @@ fn blueprint_tab(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, res: &
     }
     let glass = egui::Frame::new().fill(theme::glass_fill()).stroke(theme::glass_edge()).inner_margin(6.0).surface(egui::epaint::surface::PANEL);
     let layout = crate::themes::current().layout.clone();
+    let view_frame = glass.surface(0);
+    let glass = theme::panel_frame(glass, crate::themes::PanelPart::Blueprint);
+    let props = theme::panel_frame(egui::Frame::NONE, crate::themes::PanelPart::Properties);
     let side_ui = |ui: &mut egui::Ui, st: &mut EditorState| {
         // (Kept from covering the object list when the column gets shorter, as when the
         // console opens.)
         let room = ui.available_height();
-        let shown = (if layout.properties_above { egui::Panel::top("blueprint tab inspector") } else { egui::Panel::bottom("blueprint tab inspector") }).resizable(true).default_size(kept(|p| p.inspector, room * 0.5)).size_range(80.0..=(room - 90.0).max(80.0)).frame(egui::Frame::NONE.inner_margin(if layout.properties_above { egui::Margin { bottom: 6, ..Default::default() } } else { egui::Margin { top: 6, ..Default::default() } })).show(ui, |ui| {
+        let shown = (if layout.properties_above { egui::Panel::top("blueprint tab inspector") } else { egui::Panel::bottom("blueprint tab inspector") }).resizable(true).default_size(kept(|p| p.inspector, room * 0.5)).size_range(80.0..=(room - 90.0).max(80.0)).frame(props.inner_margin(if layout.properties_above { egui::Margin { bottom: 6, ..Default::default() } } else { egui::Margin { top: 6, ..Default::default() } })).show(ui, |ui| {
+            theme::panel_inside(ui, crate::themes::PanelPart::Properties);
             let id = egui::Id::new("blueprint tab side events");
             let mut page: usize = ui.data(|d| d.get_temp(id).unwrap_or(0));
             theme::tab_row(ui, &["Properties", "Events"], &mut page);
@@ -690,6 +699,7 @@ fn blueprint_tab(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, res: &
             }
         });
         crate::view_tools::keep_panel_size(ui.ctx(), |p| &mut p.inspector, shown.response.rect.height());
+        theme::panel_inside(ui, crate::themes::PanelPart::Blueprint);
         theme::title(ui, "Blueprint");
         panels::hierarchy(ui, st);
         };
@@ -705,7 +715,7 @@ fn blueprint_tab(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, res: &
     // Messages (bottom left) take the width of this column.
     crate::app::status_column(ui.ctx(), side_rect);
     // (Not a themed panel: the view covers it.)
-    egui::CentralPanel::default().frame(glass.surface(0)).show(ui, |ui| viewport::viewport(ui, st, rs, viewport_tex)).response.rect
+    egui::CentralPanel::default().frame(view_frame).show(ui, |ui| viewport::viewport(ui, st, rs, viewport_tex)).response.rect
 }
 
 /// A panel the theme puts in a window of its own (moved and sized freely). Gives its area.

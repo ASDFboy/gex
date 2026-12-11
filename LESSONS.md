@@ -13,6 +13,7 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 
 ## Editor
 - Dialogs go through `theme::dialog`; settings pages take Ctrl+Z through `undo_steps::asked` (no Undo buttons of their own).
+- GEX writes editor.ron (and other settings) back when it closes: stop it and wait before editing them for a test run.
 - Headless tests: keys need `xdotool windowfocus` + `--window`; a viewport click starts (then drops) an undo step.
 - Key names in tips and labels come from `shortcuts::tip`/`label` (never typed in text: people rebind keys). Counts use `theme::count` ("1 error", not "1 error(s)").
 

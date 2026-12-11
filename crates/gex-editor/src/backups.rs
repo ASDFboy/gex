@@ -53,7 +53,7 @@ pub fn keep(project: &Path, res: &str, path: &Path, new: &[u8]) {
     }
     if gex_core::disk::write(&f, &old).is_ok() {
         let mut all = versions(project, res);
-        while all.len() > KEEP {
+        while all.len() > (crate::view_tools::prefs().backups_kept.max(1) as usize) {
             let (p, _) = all.remove(all.len() - 1);
             let _ = gex_core::disk::remove_file(p);
         }

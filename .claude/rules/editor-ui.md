@@ -24,4 +24,10 @@ paths:
 - Silk icons in the main menus (File/Edit/View). Context menus and the Sprite editor (Aseprite has none) left plain on purpose.
 - Icon packs: Silk, used with discretion (only where an icon helps). Oxygen (KDE, LGPL) is the alternative: `icons.rs` TO_OXYGEN maps each Silk name GEX uses; add a mapping when using a new Silk icon.
 - Tutorials (tutorial.rs): pop-ups point at what `docs::find` finds from the last frame's marks (`ui:`, `named:`, `tip:`, `tab:`); a step waits for Next or a condition. Tutorial projects live in config dir/tutorials, aren't remembered or backed up. `the_tutorials_games_work` checks their scripts.
-- Backups: backups.rs (config dir/backups, KEEP 30; Assets → Earlier versions). Logs and crash reports: logs.rs.
+- Backups: backups.rs (config dir/backups, keeps GEX settings → Editor's count, default 30; Assets → Earlier versions). Logs and crash reports: logs.rs.
+
+## Themes (Appearance)
+- Theme data in themes.rs (new fields need serde defaults that look exactly as before; empty maps skipped). Appearance page rows go through `color_row`/`slider`/`check`/`hit` so the search box finds them; anything else is hidden while searching (`searching()`).
+- Find by clicking: theme_pick.rs (GEX's own surfaces note themselves through `effects::paint`/`note_own`; panels through `theme::panel_inside`). Panel colors: `theme::panel_frame` + `panel_inside`.
+- Follow the system's light/dark: `themes::follow_system` each frame, choices in config dir/appearance-follow.ron.
+- GEX settings → Editor: indent (tabs or 2/4 spaces), auto-close, open last project (not after a crash), undo steps per blueprint (default 200), backups kept.

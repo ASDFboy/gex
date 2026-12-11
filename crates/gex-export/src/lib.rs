@@ -32,6 +32,8 @@ pub struct Game {
     /// Google Play Games on Android: the game's project id and the player's Java part for it
     /// (None: not used, or the player doesn't have it).
     pub play_games: Option<PlayGames>,
+    /// The game's version as players see it ("" for "1.0").
+    pub version: String,
 }
 
 /// What an Android app needs for Google Play Games: the game's project id (Play Console), and
@@ -71,6 +73,12 @@ pub const PLAY_ACTIVITIES: [&str; 2] = ["com.google.android.gms.common.api.Googl
 pub const PLAY_QUERIES: [&str; 2] = ["com.google.android.gms", "com.android.vending"];
 
 impl Game {
+    /// The version players see ("1.0" when the project has none).
+    pub fn version_name(&self) -> &str {
+        let v = self.version.trim();
+        if v.is_empty() { "1.0" } else { v }
+    }
+
     /// An id for app stores and phones (`gex.game.<name>`): letters and digits only.
     pub fn app_id(&self) -> String {
         let n: String = self.name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();

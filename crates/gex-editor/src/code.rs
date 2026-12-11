@@ -443,11 +443,26 @@ fn find_definition(st: &EditorState, res: &str, name: &str) -> Option<(String, u
 /// After a line break typed at `at` (just after the '\n'): the text with the new line indented,
 /// and where the cursor goes. None when nothing changes.
 fn indent_after_enter(c: &[char], at: usize) -> Option<(String, usize)> {
+    indent_after_enter_with(c, at, &indent_unit())
+}
+
+/// One step of indenting, as GEX settings → Editor has it: a tab, or spaces.
+fn indent_unit() -> String {
+    match crate::view_tools::prefs().indent_spaces {
+        0 => "\t".to_string(),
+        n => " ".repeat(n.min(8) as usize),
+    }
+}
+
+/// `indent_after_enter` with `unit` as the step for a line that isn't indented yet.
+fn indent_after_enter_with(c: &[char], at: usize, unit: &str) -> Option<(String, usize)> {
     let ls = c[..at - 1].iter().rposition(|x| *x == '\n').map(|p| p + 1).unwrap_or(0);
     let prev: String = c[ls..at - 1].iter().collect();
     let base: String = prev.chars().take_while(|x| *x == ' ' || *x == '\t').collect();
-    // One step more: a tab, or four spaces where the line is indented with spaces.
-    let unit = if base.contains(' ') { "    " } else { "\t" };
+    // One step more, the way the line is indented already: a tab, or spaces (as many as a step
+    // has when the step is spaces, otherwise four).
+    let spaces = if unit.starts_with(' ') { unit.to_string() } else { "    ".to_string() };
+    let unit = if base.contains(' ') { spaces.as_str() } else if base.contains('\t') { "\t" } else { unit };
     let opener = prev.trim_end().chars().last().filter(|x| matches!(x, '{' | '(' | '['));
     let mut indent = base.clone();
     if opener.is_some() {
@@ -477,10 +492,47 @@ fn indent_after_enter(c: &[char], at: usize) -> Option<(String, usize)> {
     Some((out.into_iter().collect(), cursor))
 }
 
+/// After `c[at - 1]` was typed: with an opening bracket or quote, its closing one goes in at
+/// `at` (when nothing but space or a closer follows, and a quote doesn't end a word); a closer
+/// typed just before the one GEX put in (`auto_at`) takes its place instead. Gives the text and
+/// where an auto closer now is (None: none).
+fn auto_close(c: &[char], at: usize, auto_at: Option<usize>) -> Option<(String, Option<usize>)> {
+    let ch = *c.get(at - 1)?;
+    let next = c.get(at).copied();
+    if matches!(ch, ')' | ']' | '}' | '"' | '\'') && next == Some(ch) && auto_at == Some(at) {
+        let mut out = c.to_vec();
+        out.remove(at);
+        return Some((out.into_iter().collect(), None));
+    }
+    let close = match ch {
+        '(' => ')',
+        '[' => ']',
+        '{' => '}',
+        '"' | '\'' => ch,
+        _ => return None,
+    };
+    if !next.is_none_or(|n| n.is_whitespace() || matches!(n, ')' | ']' | '}' | ',' | ';')) {
+        return None;
+    }
+    if matches!(ch, '"' | '\'') && at >= 2 && (c[at - 2].is_alphanumeric() || c[at - 2] == '_' || c[at - 2] == '\\') {
+        return None;
+    }
+    let mut out = c.to_vec();
+    out.insert(at, close);
+    Some((out.into_iter().collect(), Some(at)))
+}
+
 /// Indents (one tab) or outdents (one tab, or up to four spaces) the lines from `anchor`'s to
 /// `head`'s (a selection ending at a line's very start leaves that line out; empty lines aren't
 /// indented). Gives back the text and the selection's new ends.
 fn shift_lines(text: &str, anchor: usize, head: usize, outdent: bool) -> (String, usize, usize) {
+    shift_lines_with(text, anchor, head, outdent, &indent_unit())
+}
+
+/// `shift_lines` with `unit` as one step (a tab, or spaces).
+fn shift_lines_with(text: &str, anchor: usize, head: usize, outdent: bool, unit: &str) -> (String, usize, usize) {
+    let width = unit.chars().count() as i64;
+    let max_spaces = if unit.starts_with(' ') { unit.len() } else { 4 };
     let c: Vec<char> = text.chars().collect();
     let (lo, hi) = (anchor.min(head).min(c.len()), anchor.max(head).min(c.len()));
     let first = c[..lo].iter().rposition(|x| *x == '\n').map(|p| p + 1).unwrap_or(0);
@@ -496,14 +548,14 @@ fn shift_lines(text: &str, anchor: usize, head: usize, outdent: bool) -> (String
         if outdent {
             let n = match c.get(st) {
                 Some('\t') => 1,
-                Some(' ') => c[st..].iter().take(4).take_while(|x| **x == ' ').count(),
+                Some(' ') => c[st..].iter().take(max_spaces).take_while(|x| **x == ' ').count(),
                 _ => 0,
             };
             if n > 0 {
                 changes.push((st, -(n as i64)));
             }
         } else if c.get(st).is_some_and(|x| *x != '\n') {
-            changes.push((st, 1));
+            changes.push((st, width));
         }
     }
     let mut out = String::with_capacity(text.len() + starts.len());
@@ -511,7 +563,7 @@ fn shift_lines(text: &str, anchor: usize, head: usize, outdent: bool) -> (String
     for &(st, d) in &changes {
         out.extend(&c[i..st]);
         if d > 0 {
-            out.push('\t');
+            out.push_str(unit);
             i = st;
         } else {
             i = st + (-d) as usize;
@@ -819,6 +871,19 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 let many = s.text.chars().skip(anchor.min(head)).take(anchor.abs_diff(head)).any(|c| c == '\n');
                 let indent = many && ui.input_mut(|i| crate::shortcuts::consume(i, "script.indent"));
                 let outdent = !indent && ui.input_mut(|i| crate::shortcuts::consume(i, "script.outdent"));
+                let unit = indent_unit();
+                // Tab on one line, when a step is spaces: the spaces (over anything selected).
+                if !many && !outdent && unit != "\t" && ui.input_mut(|i| crate::shortcuts::consume(i, "script.indent")) {
+                    let (lo, hi) = (anchor.min(head), anchor.max(head));
+                    let mut c: Vec<char> = s.text.chars().collect();
+                    let (lo, hi) = (lo.min(c.len()), hi.min(c.len()));
+                    // Up to the next step's column.
+                    let col = lo - c[..lo].iter().rposition(|x| *x == '\n').map(|p| p + 1).unwrap_or(0);
+                    let n = unit.len() - col % unit.len();
+                    c.splice(lo..hi, std::iter::repeat_n(' ', n));
+                    s.text = c.into_iter().collect();
+                    select = Some((lo + n, lo + n));
+                }
                 if indent || outdent {
                     let (text, a, h) = shift_lines(&s.text, anchor, head, outdent);
                     s.text = text;
@@ -843,7 +908,10 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         }
     }
     let font = FontId::monospace((k.size * zoom).round().max(6.0));
-    let row_h = ui.fonts_mut(|f| f.row_height(&font));
+    let spacing = k.line_spacing.clamp(0.5, 3.0);
+    let row_h = (ui.fonts_mut(|f| f.row_height(&font)) * spacing).round();
+    // Lines further apart (or closer) than the font has them: every line the same height.
+    let line_height = (spacing != 1.0).then_some(row_h);
     let lines = s.text.lines().count().max(1) + usize::from(s.text.ends_with('\n'));
     let bad_lines: Vec<usize> = s.problems.iter().map(|p| p.0).collect();
     let goto = s.goto_line.take().or(paused_here.filter(|_| ui.data(|d| d.get_temp::<usize>(id.with("shown pause"))) != paused_here));
@@ -972,6 +1040,11 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             let _ = g_resp;
             let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
                 let mut job = highlight(text.as_str(), font.clone());
+                if let Some(h) = line_height {
+                    for sec in &mut job.sections {
+                        sec.format.line_height = Some(h);
+                    }
+                }
                 // (Typing this frame may have moved lines: the folds follow it.)
                 if fold_view.is_for(text.as_str()) {
                     crate::folds::hide(&mut job, text.as_str(), &hidden);
@@ -1209,6 +1282,23 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             }
         }
     }
+    // Closing brackets and quotes typed for you (GEX settings → Editor), and typed over when
+    // you type them yourself right before one GEX put in.
+    if typed && grew == 1 && now_cursor > 0 && crate::view_tools::prefs().auto_close && (!vim_on || s.vim.mode == Mode::Insert) {
+        let auto_id = id.with("auto closed");
+        let auto_at: Option<usize> = ui.data(|d| d.get_temp(auto_id));
+        let c: Vec<char> = s.text.chars().collect();
+        if let Some((text, at)) = auto_close(&c, now_cursor, auto_at) {
+            s.text = text;
+            ui.data_mut(|d| d.insert_temp(auto_id, at));
+            if at.is_none() {
+                // Typed over: the cursor is past the one that was there already.
+                let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+                state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(now_cursor))));
+                state.store(ui.ctx(), id);
+            }
+        }
+    }
     if typed && (!vim_on || s.vim.mode == Mode::Insert) {
         let c: Vec<char> = s.text.chars().collect();
         let (a, _) = word_at(&c, now_cursor);
@@ -1384,6 +1474,35 @@ mod tests {
     }
 
     use super::indent_after_enter;
+
+    #[test]
+    fn indent_steps_can_be_spaces() {
+        let (s, a, h) = super::shift_lines_with("a\nb", 0, 3, false, "  ");
+        assert_eq!((s.as_str(), a, h), ("  a\n  b", 0, 7));
+        assert_eq!(super::shift_lines_with(&s, a, h, true, "  ").0, "a\nb");
+        let c: Vec<char> = "if x {\n".chars().collect();
+        assert_eq!(super::indent_after_enter_with(&c, 7, "  ").unwrap().0, "if x {\n  ");
+        // A line indented with a tab keeps tabs.
+        let c: Vec<char> = "\tif x {\n".chars().collect();
+        assert_eq!(super::indent_after_enter_with(&c, 8, "  ").unwrap().0, "\tif x {\n\t\t");
+    }
+
+    #[test]
+    fn brackets_and_quotes_close_themselves() {
+        let typed = |t: &str, auto: Option<usize>| {
+            let at = t.find('|').unwrap();
+            let c: Vec<char> = t.replace('|', "").chars().collect();
+            super::auto_close(&c, at, auto)
+        };
+        assert_eq!(typed("f(|", None), Some(("f()".into(), Some(2))));
+        assert_eq!(typed("say(\"|)", None), Some(("say(\"\")".into(), Some(5))));
+        // Not before a word, not a quote ending a word.
+        assert_eq!(typed("(|x", None), None);
+        assert_eq!(typed("don'|", None), None);
+        // Typing the closer GEX put in goes over it.
+        assert_eq!(typed("f()|)", Some(3)), Some(("f()".into(), None)));
+        assert_eq!(typed("f()|)", None), None);
+    }
 
     fn enter(text: &str) -> (String, usize) {
         // `|` marks the cursor; a line break is typed there.

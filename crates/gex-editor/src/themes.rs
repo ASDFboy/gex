@@ -203,6 +203,29 @@ impl Default for Palette {
     }
 }
 
+impl Palette {
+    /// Every color, to change them all the same way.
+    pub fn all_mut(&mut self) -> Vec<&mut Col> {
+        vec![&mut self.pink, &mut self.green, &mut self.orange, &mut self.yellow, &mut self.purple, &mut self.cyan, &mut self.accent, &mut self.accent_dim, &mut self.text, &mut self.text_dim, &mut self.good, &mut self.warn, &mut self.bad, &mut self.gray, &mut self.gray_light, &mut self.bg_deep, &mut self.backdrop_top, &mut self.backdrop_bottom, &mut self.start_top, &mut self.start_bottom, &mut self.panel, &mut self.edge, &mut self.window, &mut self.window_edge, &mut self.shadow, &mut self.header_top, &mut self.header_bottom, &mut self.header_line, &mut self.view_top, &mut self.view_bottom, &mut self.field, &mut self.faint, &mut self.code_bg, &mut self.selection, &mut self.selection_edge, &mut self.link, &mut self.button, &mut self.button_weak, &mut self.button_edge, &mut self.button_hover, &mut self.button_hover_weak, &mut self.button_hover_edge, &mut self.button_down, &mut self.button_open, &mut self.tab, &mut self.tab_hover, &mut self.tab_active, &mut self.tab_edge, &mut self.close_hover, &mut self.switch_track, &mut self.switch_track_hover, &mut self.switch_edge, &mut self.play, &mut self.stop, &mut self.build]
+    }
+}
+
+impl CodeLook {
+    /// Every color, to change them all the same way.
+    pub fn all_mut(&mut self) -> Vec<&mut Col> {
+        let mut v = vec![&mut self.keyword.color, &mut self.builtin.color, &mut self.engine.color, &mut self.event.color, &mut self.string.color, &mut self.number.color, &mut self.comment.color, &mut self.plain.color, &mut self.punctuation.color, &mut self.keyword.back, &mut self.builtin.back, &mut self.engine.back, &mut self.event.back, &mut self.string.back, &mut self.number.back, &mut self.comment.back, &mut self.plain.back, &mut self.punctuation.back, &mut self.background, &mut self.line_numbers, &mut self.gutter, &mut self.current_line, &mut self.indent_guide, &mut self.cursor, &mut self.selection, &mut self.row, &mut self.sub_row, &mut self.row_edge];
+        if let Some(i) = &mut self.function {
+            v.push(&mut i.color);
+            v.push(&mut i.back);
+        }
+        if let Some(i) = &mut self.constant {
+            v.push(&mut i.color);
+            v.push(&mut i.back);
+        }
+        v
+    }
+}
+
 /// How one kind of code word looks.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -248,6 +271,8 @@ pub struct CodeLook {
     pub size: f32,
     /// Extra room between letters (points).
     pub letter_spacing: f32,
+    /// Room between lines, times the font's own (1: as the font has it).
+    pub line_spacing: f32,
     /// Behind the code (see-through for none).
     pub background: Col,
     pub line_numbers: Col,
@@ -289,6 +314,7 @@ impl Default for CodeLook {
             font: String::new(),
             size: 14.0,
             letter_spacing: 0.0,
+            line_spacing: 1.0,
             background: Col::CLEAR,
             line_numbers: comment,
             gutter: Col::CLEAR,
@@ -374,12 +400,43 @@ pub struct Fonts {
     pub heading: String,
     /// All text sizes are multiplied by this.
     pub scale: f32,
+    /// Points, before `scale`: ordinary text (and buttons, and fixed-width text with it),
+    /// small text, headings.
+    pub text_size: f32,
+    pub small_size: f32,
+    pub heading_size: f32,
 }
 
 impl Default for Fonts {
     fn default() -> Self {
-        Fonts { ui: String::new(), heading: String::new(), scale: 1.0 }
+        Fonts { ui: String::new(), heading: String::new(), scale: 1.0, text_size: 13.0, small_size: 10.5, heading_size: 18.0 }
     }
+}
+
+/// A panel whose colors a theme can set apart from the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum PanelPart {
+    Blueprint,
+    Properties,
+    Assets,
+    Console,
+}
+
+impl PanelPart {
+    pub const ALL: [(PanelPart, &'static str, &'static str); 4] = [
+        (PanelPart::Blueprint, "Blueprint panel", "The list of the blueprint's objects"),
+        (PanelPart::Properties, "Properties panel", "Properties and Events of the picked object"),
+        (PanelPart::Assets, "Assets panel", "The project's files, and Data"),
+        (PanelPart::Console, "Console", "What games print, and errors"),
+    ];
+}
+
+/// A panel's own colors (None: the theme's usual ones).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelColors {
+    pub back: Option<Col>,
+    pub text: Option<Col>,
 }
 
 /// Where a panel goes.
@@ -433,6 +490,9 @@ pub struct Theme {
     pub surfaces: crate::effects::Surfaces,
     /// Where panels and bars go.
     pub layout: Layout,
+    /// Panels with colors of their own.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub panels: std::collections::BTreeMap<PanelPart, PanelColors>,
     /// Files the theme uses (fonts, pictures...), carried inside an exported theme: name ->
     /// base64. On this computer they're kept in the theme's own folder instead.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -441,7 +501,7 @@ pub struct Theme {
 
 impl Default for Theme {
     fn default() -> Self {
-        Theme { name: "GEX Dark".into(), author: "GEX".into(), light: false, files: Default::default(), surfaces: Default::default(), layout: Layout::default(), colors: Palette::default(), code: CodeLook::default(), form: Form::default(), fonts: Fonts::default() }
+        Theme { name: "GEX Dark".into(), author: "GEX".into(), light: false, files: Default::default(), surfaces: Default::default(), layout: Layout::default(), panels: Default::default(), colors: Palette::default(), code: CodeLook::default(), form: Form::default(), fonts: Fonts::default() }
     }
 }
 
@@ -464,7 +524,7 @@ pub fn current() -> Rc<Theme> {
 pub fn set(ctx: &egui::Context, t: Theme) {
     let old = current();
     let files_changed = (&old.fonts.ui, &old.fonts.heading, &old.code.font) != (&t.fonts.ui, &t.fonts.heading, &t.code.font);
-    let sizes_changed = old.fonts.scale != t.fonts.scale;
+    let sizes_changed = (old.fonts.scale, old.fonts.text_size, old.fonts.small_size, old.fonts.heading_size) != (t.fonts.scale, t.fonts.text_size, t.fonts.small_size, t.fonts.heading_size);
     PAL.with(|p| p.set(t.colors));
     CUR.with(|c| *c.borrow_mut() = Rc::new(t));
     crate::theme::apply_visuals(ctx);
@@ -966,6 +1026,56 @@ fn chosen_file() -> std::path::PathBuf {
 /// Remembers which theme is in use.
 pub fn choose(name: &str) {
     let _ = gex_core::disk::write(chosen_file(), format!("{:?}", name));
+}
+
+/// Following the system's light or dark mode: the theme for each.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Follow {
+    pub on: bool,
+    pub light: String,
+    pub dark: String,
+}
+
+fn follow_file() -> std::path::PathBuf {
+    crate::state::config_dir().join("appearance-follow.ron")
+}
+
+thread_local! {
+    static FOLLOW: RefCell<Option<Follow>> = const { RefCell::new(None) };
+    /// The system's mode last seen (so a theme is only switched when it changes).
+    static SEEN: Cell<Option<egui::Theme>> = const { Cell::new(None) };
+}
+
+pub fn follow() -> Follow {
+    FOLLOW.with(|f| f.borrow_mut().get_or_insert_with(|| gex_core::disk::read_to_string(follow_file()).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default()).clone())
+}
+
+pub fn set_follow(f: Follow) {
+    let _ = gex_core::disk::write(follow_file(), ron::ser::to_string_pretty(&f, Default::default()).unwrap_or_default());
+    FOLLOW.with(|c| *c.borrow_mut() = Some(f));
+    SEEN.with(|s| s.set(None));
+}
+
+/// Once a frame: when following the system and its light/dark mode changed (or at start),
+/// puts the theme for that mode in use. Costs a comparison otherwise.
+pub fn follow_system(ctx: &egui::Context) {
+    let Some(now) = ctx.system_theme() else { return };
+    if SEEN.with(|s| s.replace(Some(now))) == Some(now) {
+        return;
+    }
+    let f = follow();
+    if !f.on {
+        return;
+    }
+    let name = if now == egui::Theme::Light { &f.light } else { &f.dark };
+    if name.is_empty() || *name == current().name {
+        return;
+    }
+    if let Some(t) = find(name) {
+        choose(&t.name);
+        set(ctx, t);
+    }
 }
 
 /// Puts the theme chosen last in use (before the first frame).

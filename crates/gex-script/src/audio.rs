@@ -309,11 +309,13 @@ pub struct Audio {
     pub master: f32,
     /// Decoded-file cache: path → bytes.
     cache: HashMap<String, std::sync::Arc<Vec<u8>>>,
+    /// While held (the game's window not focused): the sounds that were playing, and the music.
+    held: Option<(Vec<u64>, bool)>,
 }
 
 impl Default for Audio {
     fn default() -> Self {
-        Audio { device: None, tried: false, players: HashMap::new(), by_object: HashMap::new(), music: None, volumes: HashMap::new(), pans: HashMap::new(), next: 1, master: 1.0, cache: HashMap::new() }
+        Audio { device: None, tried: false, players: HashMap::new(), by_object: HashMap::new(), music: None, volumes: HashMap::new(), pans: HashMap::new(), next: 1, master: 1.0, cache: HashMap::new(), held: None }
     }
 }
 
@@ -429,6 +431,33 @@ impl Audio {
                 p.play();
             } else {
                 p.pause();
+            }
+        }
+    }
+
+    /// Holds every sound and the music where they are (true), or carries on the ones that
+    /// were playing (false); ones the game had paused itself stay paused.
+    pub fn hold(&mut self, on: bool) {
+        if on && self.held.is_none() {
+            let ids: Vec<u64> = self.players.iter().filter(|(_, p)| !p.is_paused()).map(|(id, _)| *id).collect();
+            for id in &ids {
+                self.players[id].pause();
+            }
+            let music = self.music.as_ref().is_some_and(|m| !m.1.is_paused());
+            if music {
+                self.music.as_ref().unwrap().1.pause();
+            }
+            self.held = Some((ids, music));
+        } else if !on {
+            if let Some((ids, music)) = self.held.take() {
+                for id in ids {
+                    if let Some(p) = self.players.get(&id) {
+                        p.play();
+                    }
+                }
+                if let (true, Some(m)) = (music, &self.music) {
+                    m.1.play();
+                }
             }
         }
     }

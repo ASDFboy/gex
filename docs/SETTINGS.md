@@ -51,6 +51,7 @@ exported game starts with them next time (playing in the editor always uses the 
 | `resizable` | `true` | The player can resize the window (the picture scales to fit, see scale_mode). |
 | `transparent` | `false` | A see-through window: wherever the game draws nothing, the desktop shows (and see-through bars around the picture). Together with WINDOW_BORDERS(FALSE) the game can be any shape. Takes effect when the game starts (Build and exported games). |
 | `vsync` | `true` | Waits for the screen to refresh before showing each frame: no tearing, frames capped to the screen's rate. Takes effect when the game starts (SAVE_DISPLAY keeps a change for next time). |
+| `pause_unfocused` | `false` | The game stops, and its sounds wait, while its window isn't the one in front (Build and exported games; in the editor, Pause does it). |
 
 ### Scaling
 

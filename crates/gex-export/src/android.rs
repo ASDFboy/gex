@@ -12,7 +12,7 @@ pub fn export(dest: &Path, libs: &[(String, std::path::PathBuf)], game: &crate::
     let lib: LibraryName = "gex_android".parse().map_err(text)?;
     let mut app = ApkBuilder::native_activity(id, lib);
     let code = VersionCode::try_new(crate::build_number()).map_err(text)?;
-    app.label(game.name.clone()).version(code, "1.0").min_sdk(ApiLevel::try_new(26).map_err(text)?).target_sdk(ApiLevel::try_new(35).map_err(text)?);
+    app.label(game.name.clone()).version(code, game.version_name()).min_sdk(ApiLevel::try_new(26).map_err(text)?).target_sdk(ApiLevel::try_new(35).map_err(text)?);
     // Turned the way the game is shaped; full screen, and the activity keeps running when the
     // phone turns (the game just gets a new size).
     if let Some(activity) = app.manifest_mut().application_mut().element_mut("activity") {
@@ -169,7 +169,7 @@ mod tests {
         // A no-op library with the activity's entry point (see tests/README.md).
         let so = dir.join("libgex_android.so");
         gex_core::disk::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/libstub-aarch64.so"), &so).unwrap();
-        let game = crate::Game { name: "Test Game".into(), pack: gex_player::pack::FILE.as_bytes().to_vec(), icon: Some(image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]))), landscape: true, play_games: None };
+        let game = crate::Game { name: "Test Game".into(), pack: gex_player::pack::FILE.as_bytes().to_vec(), icon: Some(image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]))), landscape: true, play_games: None, version: String::new() };
         let apk = dir.join("t.apk");
         super::export(&apk, &[("arm64-v8a".into(), so)], &game, &pem).unwrap();
         let v = apk::sign::verify(&apk).unwrap();

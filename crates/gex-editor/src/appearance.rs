@@ -33,6 +33,67 @@ fn section_id() -> egui::Id {
     egui::Id::new("appearance section")
 }
 
+/// The search box's text (lower case; empty: not searching).
+pub(crate) fn find_id() -> egui::Id {
+    egui::Id::new("appearance find")
+}
+
+/// While searching: rows show only if they match, each under the heading it's found in.
+#[derive(Default)]
+struct Find {
+    words: Vec<String>,
+    heading: Option<String>,
+    sub: Option<String>,
+    sub_shown: bool,
+    hits: usize,
+}
+
+thread_local! {
+    static FIND: std::cell::RefCell<Find> = std::cell::RefCell::new(Find::default());
+    /// Each theme as it was when first shown this run (for "Reset this section").
+    static STARTED: std::cell::RefCell<std::collections::HashMap<String, Theme>> = std::cell::RefCell::new(Default::default());
+}
+
+fn searching() -> bool {
+    FIND.with(|f| !f.borrow().words.is_empty())
+}
+
+/// Whether a row shows (always, unless searching). A row found while searching puts the
+/// headings it's under first.
+fn hit(ui: &mut egui::Ui, label: &str, help: &str) -> bool {
+    let (shown, heading, sub) = FIND.with(|f| {
+        let mut f = f.borrow_mut();
+        if f.words.is_empty() {
+            return (true, None, None);
+        }
+        let hay = format!("{} {} {}", label, help, f.sub.as_deref().unwrap_or("")).to_lowercase();
+        if !f.words.iter().all(|w| hay.contains(w.as_str())) {
+            return (false, None, None);
+        }
+        f.hits += 1;
+        let sub = if f.sub_shown { None } else { f.sub.clone() };
+        f.sub_shown = true;
+        (true, f.heading.take(), sub)
+    });
+    if let Some(h) = heading {
+        ui.add_space(4.0);
+        theme::title(ui, &h);
+    }
+    if let Some(s) = sub {
+        ui.label(RichText::new(s).strong());
+    }
+    shown
+}
+
+/// A checkbox row (found by search like the others).
+fn check(ui: &mut egui::Ui, v: &mut bool, label: &str, help: &str) -> egui::Response {
+    if !hit(ui, label, help) {
+        return ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+    }
+    let r = ui.checkbox(v, label);
+    if help.is_empty() { r } else { r.tip(help) }
+}
+
 pub fn page(ui: &mut egui::Ui) {
     // The whole page scrolls (the windows it's in are often small).
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("appearance scroll").show(ui, page_inner);
@@ -96,6 +157,13 @@ fn page_inner(ui: &mut egui::Ui) {
                 });
             }
         }
+        if ui.button("Copy as text").tip("Copies this theme as text, to paste in a message (its fonts and pictures go inside it)").clicked() {
+            ui.ctx().copy_text(themes::export(&t));
+            message = Some("Copied. Whoever gets it uses Paste a theme… to add it.".into());
+        }
+        if ui.button("Paste a theme…").tip("Adds a theme someone shared as text").clicked() {
+            ui.data_mut(|d| d.insert_temp(egui::Id::new("appearance paste"), String::new()));
+        }
         if !themes::is_preset(&t.name) {
             let sure_id = egui::Id::new("appearance delete sure");
             let sure: bool = ui.data(|d| d.get_temp(sure_id)).unwrap_or(false);
@@ -112,6 +180,34 @@ fn page_inner(ui: &mut egui::Ui) {
             }
         }
     });
+    let paste_id = egui::Id::new("appearance paste");
+    if let Some(mut text) = ui.data(|d| d.get_temp::<String>(paste_id)) {
+        let ready = !text.trim().is_empty();
+        let answer = theme::dialog(ui.ctx(), "Paste a theme", "Add it", false, ready, |ui| {
+            ui.label(RichText::new("Paste the theme's text here (Ctrl+V).").small().color(theme::text_dim()));
+            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                ui.add(egui::TextEdit::multiline(&mut text).font(egui::TextStyle::Monospace).desired_rows(8).desired_width(f32::INFINITY));
+            });
+        }, |_| {});
+        match answer {
+            theme::Answer::Open => {
+                ui.data_mut(|d| d.insert_temp(paste_id, text));
+            }
+            theme::Answer::No => {
+                ui.data_mut(|d| d.remove::<String>(paste_id));
+            }
+            theme::Answer::Yes => {
+                ui.data_mut(|d| d.remove::<String>(paste_id));
+                match themes::import(&text) {
+                    Ok(n) => {
+                        message = Some(format!("Added \"{}\".", n.name));
+                        pick = Some(n);
+                    }
+                    Err(e) => message = Some(format!("That isn't a theme GEX can read: {}", e)),
+                }
+            }
+        }
+    }
     if let Some(m) = &message {
         ui.label(RichText::new(m).small().color(theme::text_dim()));
     }
@@ -146,23 +242,73 @@ fn page_inner(ui: &mut egui::Ui) {
     });
     ui.add_space(6.0);
 
-    let mut section: Section = ui.data(|d| d.get_temp(section_id())).unwrap_or_default();
+    follow_ui(ui, &t);
+    ui.add_space(6.0);
+
+    // Find a setting by name, or by clicking the part of GEX it changes.
+    let mut query: String = ui.data(|d| d.get_temp(find_id())).unwrap_or_default();
     ui.horizontal(|ui| {
-        for (s, label, tip) in SECTIONS {
-            if ui.selectable_label(section == s, label).tip(tip).clicked() {
-                section = s;
-            }
+        ui.add(egui::TextEdit::singleline(&mut query).hint_text("Find a setting (tabs, button, console…)").desired_width(240.0));
+        if !query.is_empty() && ui.small_button("✖").tip("Stop searching").clicked() {
+            query.clear();
+        }
+        if ui.button("Find by clicking").tip("Click any part of GEX to see the settings that color and shape it (Esc stops)").clicked() {
+            crate::theme_pick::start();
         }
     });
-    ui.data_mut(|d| d.insert_temp(section_id(), section));
-    ui.separator();
-    match section {
-        Section::Colors => colors_ui(ui, &mut t),
-        Section::Code => code_ui(ui, &mut t),
-        Section::Shapes => shapes_ui(ui, &mut t),
-        Section::Fonts => fonts_ui(ui, &mut t),
-        Section::Effects => effects_ui(ui, &mut t),
-        Section::Layout => layout_ui(ui, &mut t),
+    ui.data_mut(|d| d.insert_temp(find_id(), query.clone()));
+    let mut section: Section = ui.data(|d| d.get_temp(section_id())).unwrap_or_default();
+    let started = STARTED.with(|m| m.borrow_mut().entry(t.name.clone()).or_insert_with(|| t.clone()).clone());
+    if query.trim().is_empty() {
+        ui.horizontal(|ui| {
+            for (s, label, tip) in SECTIONS {
+                if ui.selectable_label(section == s, label).tip(tip).clicked() {
+                    section = s;
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let changed = !same_section(section, &t, &started);
+                if ui.add_enabled(changed, egui::Button::new("Reset this section").small()).tip("Puts just this section back as it was when you started changing this theme (since GEX opened)").clicked() {
+                    reset_section(section, &mut t, &started);
+                }
+            });
+        });
+        ui.data_mut(|d| d.insert_temp(section_id(), section));
+        ui.separator();
+        match section {
+            Section::Colors => colors_ui(ui, &mut t),
+            Section::Code => code_ui(ui, &mut t),
+            Section::Shapes => shapes_ui(ui, &mut t),
+            Section::Fonts => fonts_ui(ui, &mut t),
+            Section::Effects => effects_ui(ui, &mut t),
+            Section::Layout => layout_ui(ui, &mut t),
+        }
+    } else {
+        ui.separator();
+        FIND.with(|f| *f.borrow_mut() = Find { words: query.to_lowercase().split_whitespace().map(String::from).collect(), ..Default::default() });
+        for (s, label, _) in SECTIONS {
+            FIND.with(|f| f.borrow_mut().heading = Some(label.to_string()));
+            match s {
+                Section::Colors => colors_ui(ui, &mut t),
+                Section::Code => code_ui(ui, &mut t),
+                Section::Shapes => shapes_ui(ui, &mut t),
+                Section::Fonts => fonts_ui(ui, &mut t),
+                Section::Effects => {
+                    if let Some(k) = effects_found(ui) {
+                        ui.data_mut(|d| {
+                            d.insert_temp(kind_id(), k);
+                            d.insert_temp(section_id(), Section::Effects);
+                            d.insert_temp(find_id(), String::new());
+                        });
+                    }
+                }
+                Section::Layout => layout_ui(ui, &mut t),
+            }
+        }
+        let hits = FIND.with(|f| std::mem::take(&mut *f.borrow_mut()).hits);
+        if hits == 0 {
+            ui.label(RichText::new("Nothing matches. Try another word, or Find by clicking.").color(theme::text_dim()));
+        }
     }
 
     if undo {
@@ -172,6 +318,7 @@ fn page_inner(ui: &mut egui::Ui) {
             ui.data_mut(|d| d.insert_temp(egui::Id::new("appearance dirty"), true));
         }
     } else if let Some(p) = pick {
+        follow_picked(&p);
         themes::choose(&p.name);
         themes::set(ui.ctx(), p);
     } else if t != before {
@@ -231,6 +378,9 @@ fn card(ui: &mut egui::Ui, t: &Theme, current: bool) -> egui::Response {
 
 /// One color: a swatch to pick it with, its name, and its #hex to type.
 fn color_row(ui: &mut egui::Ui, label: &str, help: &str, c: &mut Col) {
+    if !hit(ui, label, help) {
+        return;
+    }
     ui.horizontal(|ui| {
         let mut c32 = c.c();
         let r = egui::color_picker::color_edit_button_srgba(ui, &mut c32, egui::color_picker::Alpha::OnlyBlend);
@@ -256,10 +406,22 @@ fn color_row(ui: &mut egui::Ui, label: &str, help: &str, c: &mut Col) {
 }
 
 fn group(ui: &mut egui::Ui, title: &str, open: bool, add: impl FnOnce(&mut egui::Ui)) {
+    if searching() {
+        // Every group open, its title shown only above rows that match.
+        FIND.with(|f| {
+            let mut f = f.borrow_mut();
+            f.sub = Some(title.to_string());
+            f.sub_shown = false;
+        });
+        add(ui);
+        FIND.with(|f| f.borrow_mut().sub = None);
+        return;
+    }
     egui::CollapsingHeader::new(RichText::new(title).strong()).default_open(open).show(ui, add);
 }
 
 fn colors_ui(ui: &mut egui::Ui, t: &mut Theme) {
+    if !searching() {
     group(ui, "Quick start: from three colors", true, |ui| {
         ui.label(RichText::new("Pick a background, a text color and an accent, and every other color is made to go with them (you can change any of them after).").small().color(theme::text_dim()));
         let id = egui::Id::new("three colors");
@@ -278,6 +440,10 @@ fn colors_ui(ui: &mut egui::Ui, t: &mut Theme) {
             ui.checkbox(&mut t.light, "Light theme").tip("Dark text on light controls (egui's light look underneath)");
         });
     });
+    }
+    shift_ui(ui, t);
+    readability_ui(ui, t);
+    panels_ui(ui, t);
     let p = &mut t.colors;
     group(ui, "Main", true, |ui| {
         color_row(ui, "Accent", "Picked things, links, the focused field", &mut p.accent);
@@ -335,7 +501,7 @@ fn colors_ui(ui: &mut egui::Ui, t: &mut Theme) {
         color_row(ui, "Build", "The Build button", &mut p.build);
     });
     group(ui, "Marks", false, |ui| {
-        ui.label(RichText::new("Colors for marks: people working together, highlights, the axes in a view...").small().color(theme::text_dim()));
+        if !searching() { ui.label(RichText::new("Colors for marks: people working together, highlights, the axes in a view...").small().color(theme::text_dim())); }
         color_row(ui, "Pink", "", &mut p.pink);
         color_row(ui, "Green", "", &mut p.green);
         color_row(ui, "Orange", "", &mut p.orange);
@@ -349,6 +515,9 @@ fn colors_ui(ui: &mut egui::Ui, t: &mut Theme) {
 }
 
 fn ink_row(ui: &mut egui::Ui, label: &str, help: &str, k: &mut Ink) {
+    if !hit(ui, label, help) {
+        return;
+    }
     ui.horizontal(|ui| {
         let mut c32 = k.color.c();
         if egui::color_picker::color_edit_button_srgba(ui, &mut c32, egui::color_picker::Alpha::OnlyBlend).changed() {
@@ -367,6 +536,9 @@ fn ink_row(ui: &mut egui::Ui, label: &str, help: &str, k: &mut Ink) {
 }
 
 fn slider(ui: &mut egui::Ui, label: &str, help: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>) {
+    if !hit(ui, label, help) {
+        return;
+    }
     ui.horizontal(|ui| {
         ui.add(egui::Slider::new(v, range));
         ui.label(label).tip(help);
@@ -397,12 +569,13 @@ fn scheme_card(ui: &mut egui::Ui, name: &str, k: &crate::themes::CodeLook, curre
 
 fn code_ui(ui: &mut egui::Ui, t: &mut Theme) {
     use crate::code_schemes;
+    let chosen = code_schemes::chosen();
+    let scheme = code_schemes::find(&chosen);
+    if !searching() {
     // The code colors: a well-known scheme, apart from GEX's theme, or the theme's own.
     theme::title(ui, "Code colors");
     ui.label(RichText::new("How scripts are colored, apart from GEX's theme. Pick a scheme, or use the theme's own colors (which you can change below).").small().color(theme::text_dim()));
     ui.add_space(4.0);
-    let chosen = code_schemes::chosen();
-    let scheme = code_schemes::find(&chosen);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
         if scheme_card(ui, "GEX theme's own", &t.code, scheme.is_none()).tip("The code colors that come with the GEX theme in use (changed below)").clicked() {
@@ -434,6 +607,7 @@ fn code_ui(ui: &mut egui::Ui, t: &mut Theme) {
     } else if ui.button("Match the editor's colors").tip("Code colors made from the theme's colors (Marks, text and accent)").clicked() {
         t.code = t.code.matching(&t.colors);
     }
+    }
     let own = scheme.is_none();
     let k = &mut t.code;
     if own {
@@ -463,14 +637,15 @@ fn code_ui(ui: &mut egui::Ui, t: &mut Theme) {
         font_pick(ui, "Code font", "The font code is written in (a fixed-width one reads best)", &mut k.font);
         slider(ui, "Text size", "How big code is", &mut k.size, 8.0..=32.0);
         slider(ui, "Letter spacing", "Extra room between letters", &mut k.letter_spacing, -1.0..=6.0);
+        slider(ui, "Line spacing", "Room between lines of code (1 is the font's own)", &mut k.line_spacing, 0.8..=2.0);
         if own {
             color_row(ui, "Background", "Behind the code (see-through for none)", &mut k.background);
             color_row(ui, "Line numbers", "The numbers down the left", &mut k.line_numbers);
             color_row(ui, "Line number strip", "Behind the line numbers (see-through for none)", &mut k.gutter);
             color_row(ui, "Cursor's line", "Behind the line being written (see-through for none)", &mut k.current_line);
         }
-        ui.checkbox(&mut k.indent_colors, "Colored indents").tip("Each step of indenting gets its own color, as a thin line and a faint band, so blocks are easy to follow");
-        ui.checkbox(&mut k.indent_guides, "Indent guides").tip("Faint lines down each step of indenting");
+        check(ui, &mut k.indent_colors, "Colored indents", "Each step of indenting gets its own color, as a thin line and a faint band, so blocks are easy to follow");
+        check(ui, &mut k.indent_guides, "Indent guides", "Faint lines down each step of indenting");
         if k.indent_guides && own {
             color_row(ui, "Indent guide color", "", &mut k.indent_guide);
         }
@@ -478,7 +653,7 @@ fn code_ui(ui: &mut egui::Ui, t: &mut Theme) {
             color_row(ui, "Cursor", "The blinking line where you type", &mut k.cursor);
         }
         slider(ui, "Cursor width", "", &mut k.cursor_width, 1.0..=8.0);
-        ui.checkbox(&mut k.cursor_blink, "Cursor blinks");
+        check(ui, &mut k.cursor_blink, "Cursor blinks", "");
         if own {
             color_row(ui, "Selection", "Behind selected code", &mut k.selection);
         }
@@ -500,6 +675,7 @@ fn shapes_ui(ui: &mut egui::Ui, t: &mut Theme) {
         slider(ui, "Switches", "On/off switches (half their height is round)", &mut f.switch_radius, 0.0..=8.0);
     });
     group(ui, "Tabs", true, |ui| {
+        if hit(ui, "Tab style", "Slanted square rounded pill underline") {
         ui.horizontal(|ui| {
             for (s, name, tip) in [
                 (TabStyle::Slanted, "Slanted", "Wider at the bottom (GEX's own)"),
@@ -513,6 +689,7 @@ fn shapes_ui(ui: &mut egui::Ui, t: &mut Theme) {
                 }
             }
         });
+        }
         slider(ui, "Tab height", "", &mut f.tab_height, 16.0..=40.0);
         if f.tab_style == TabStyle::Slanted {
             slider(ui, "Slant", "How much wider tabs are at the bottom", &mut f.tab_slant, 0.0..=24.0);
@@ -543,6 +720,9 @@ fn shapes_ui(ui: &mut egui::Ui, t: &mut Theme) {
 fn font_pick(ui: &mut egui::Ui, label: &str, help: &str, path: &mut String) {
     #[cfg(not(target_arch = "wasm32"))]
     static FONTS: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    if !hit(ui, label, help) {
+        return;
+    }
     ui.horizontal(|ui| {
         let shown = if path.is_empty() { "GEX's own".to_string() } else { std::path::Path::new(path.as_str()).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() };
         egui::ComboBox::from_id_salt(("font", label)).selected_text(shown).width(220.0).height(320.0).show_ui(ui, |ui| {
@@ -586,8 +766,14 @@ fn font_pick(ui: &mut egui::Ui, label: &str, help: &str, path: &mut String) {
 fn fonts_ui(ui: &mut egui::Ui, t: &mut Theme) {
     font_pick(ui, "Editor font", "The font of nearly all text in GEX", &mut t.fonts.ui);
     font_pick(ui, "Headings", "The font of big titles", &mut t.fonts.heading);
-    slider(ui, "Text size", "Every text size is multiplied by this", &mut t.fonts.scale, 0.7..=1.6);
-    ui.label(RichText::new("The code font is under Code. Fonts go inside an exported theme, so whoever imports it gets them too.").small().color(theme::text_dim()));
+    slider(ui, "Text size, all", "Every text size is multiplied by this", &mut t.fonts.scale, 0.7..=1.6);
+    slider(ui, "Ordinary text", "Points: most text, buttons and menus (13 is GEX's own)", &mut t.fonts.text_size, 9.0..=20.0);
+    slider(ui, "Small text", "Points: hints and notes (10.5 is GEX's own)", &mut t.fonts.small_size, 8.0..=16.0);
+    slider(ui, "Headings", "Points: big titles (18 is GEX's own)", &mut t.fonts.heading_size, 12.0..=32.0);
+    if searching() {
+        return;
+    }
+    ui.label(RichText::new("The code font and line spacing are under Code. Fonts go inside an exported theme, so whoever imports it gets them too.").small().color(theme::text_dim()));
     ui.add_space(6.0);
     ui.heading("A heading");
     ui.label("Ordinary text, as it is all over GEX.");
@@ -712,6 +898,248 @@ pub(crate) mod dialog {
     pub fn save(_name: &str, _ext: &str, file: &str) -> Option<PathBuf> {
         run("zenity", &["--file-selection".into(), "--save".into(), "--confirm-overwrite".into(), format!("--filename={}", file)])
     }
+}
+
+// ---------- light and dark, sections, shifting, readability, panels ----------
+
+/// Following the system's light or dark mode, with a theme for each.
+fn follow_ui(ui: &mut egui::Ui, t: &Theme) {
+    let mut f = themes::follow();
+    let before = f.clone();
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut f.on, "Follow the system's light or dark mode").tip("GEX switches between a light theme and a dark one when your computer (or browser) does");
+        if f.on {
+            let names: Vec<String> = themes::presets().into_iter().chain(themes::saved()).map(|p| p.name).collect();
+            for (label, slot, light) in [("Light", &mut f.light, true), ("Dark", &mut f.dark, false)] {
+                if slot.is_empty() {
+                    *slot = if t.light == light { t.name.clone() } else if light { "GEX Light".into() } else { "GEX Dark".into() };
+                }
+                ui.label(label);
+                egui::ComboBox::from_id_salt(("follow", label)).selected_text(slot.as_str()).width(130.0).show_ui(ui, |ui| {
+                    for n in &names {
+                        ui.selectable_value(slot, n.clone(), n);
+                    }
+                });
+            }
+        }
+    });
+    if f != before {
+        themes::set_follow(f);
+    }
+}
+
+/// While following the system: a theme picked by hand becomes the one for its mode.
+fn follow_picked(p: &Theme) {
+    let mut f = themes::follow();
+    if f.on {
+        if p.light { f.light = p.name.clone() } else { f.dark = p.name.clone() }
+        themes::set_follow(f);
+    }
+}
+
+fn same_section(s: Section, a: &Theme, b: &Theme) -> bool {
+    match s {
+        Section::Colors => a.colors == b.colors && a.light == b.light && a.panels == b.panels,
+        Section::Code => a.code == b.code,
+        Section::Shapes => a.form == b.form,
+        Section::Fonts => a.fonts == b.fonts,
+        Section::Effects => a.surfaces == b.surfaces,
+        Section::Layout => a.layout == b.layout,
+    }
+}
+
+fn reset_section(s: Section, t: &mut Theme, from: &Theme) {
+    match s {
+        Section::Colors => {
+            t.colors = from.colors;
+            t.light = from.light;
+            t.panels = from.panels.clone();
+        }
+        Section::Code => t.code = from.code.clone(),
+        Section::Shapes => t.form = from.form.clone(),
+        Section::Fonts => t.fonts = from.fonts.clone(),
+        Section::Effects => t.surfaces = from.surfaces.clone(),
+        Section::Layout => t.layout = from.layout.clone(),
+    }
+}
+
+/// While searching: kinds of surface whose effects match. Gives the one clicked.
+fn effects_found(ui: &mut egui::Ui) -> Option<crate::effects::Kind> {
+    let mut out = None;
+    for k in crate::effects::Kind::ALL {
+        if hit(ui, &format!("Effects on {}", k.name()), k.help()) && ui.link(format!("Effects on {}…", k.name())).tip(k.help()).clicked() {
+            out = Some(k);
+        }
+    }
+    out
+}
+
+/// A color turned by `hue` degrees, its saturation and brightness changed by -1..1.
+pub(crate) fn shifted(c: Col, hue: f32, sat: f32, light: f32) -> Col {
+    let [r, g, b, a] = c.rgba_u8();
+    let mut h = egui::ecolor::Hsva::from_srgba_unmultiplied([r, g, b, a]);
+    h.h = (h.h + hue / 360.0).rem_euclid(1.0);
+    h.s = (h.s * (1.0 + sat)).clamp(0.0, 1.0);
+    h.v = if light >= 0.0 { h.v + (1.0 - h.v) * light } else { h.v * (1.0 + light) }.clamp(0.0, 1.0);
+    let [r, g, b, _] = h.to_srgba_unmultiplied();
+    Col::rgba(r, g, b, a)
+}
+
+/// Hue, saturation and brightness sliders that change every color at once (code too).
+fn shift_ui(ui: &mut egui::Ui, t: &mut Theme) {
+    let id = egui::Id::new("appearance shift");
+    // (The colors before shifting, the shift, and what it made.)
+    type Shift = (themes::Palette, themes::CodeLook, [f32; 3], themes::Palette, themes::CodeLook);
+    let mut st: Shift = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| (t.colors, t.code.clone(), [0.0; 3], t.colors, t.code.clone()));
+    if st.3 != t.colors || st.4 != t.code {
+        // Changed some other way: shifting starts again from here.
+        st = (t.colors, t.code.clone(), [0.0; 3], t.colors, t.code.clone());
+    }
+    let before = st.2;
+    group(ui, "Shift every color", false, |ui| {
+        slider(ui, "Hue", "Turns every color around the color wheel (degrees)", &mut st.2[0], -180.0..=180.0);
+        slider(ui, "Saturation", "Stronger (above 0) or grayer (below) colors", &mut st.2[1], -1.0..=1.0);
+        slider(ui, "Brightness", "Lighter (above 0) or darker (below) colors", &mut st.2[2], -1.0..=1.0);
+    });
+    if st.2 != before {
+        let [h, s, v] = st.2;
+        let mut p = st.0;
+        for c in p.all_mut() {
+            *c = shifted(*c, h, s, v);
+        }
+        let mut k = st.1.clone();
+        for c in k.all_mut() {
+            *c = shifted(*c, h, s, v);
+        }
+        t.colors = p;
+        t.code = k;
+        st.3 = t.colors;
+        st.4 = t.code.clone();
+    }
+    ui.data_mut(|d| d.insert_temp(id, st));
+}
+
+/// `top` drawn over `under` (both not premultiplied), as an opaque color.
+fn over(top: Col, under: Col) -> Col {
+    let [r, g, b, a] = top.rgba_u8();
+    let [ur, ug, ub, _] = under.rgba_u8();
+    let t = a as f32 / 255.0;
+    let m = |x: u8, y: u8| (x as f32 * t + y as f32 * (1.0 - t)).round() as u8;
+    Col::rgb(m(r, ur), m(g, ug), m(b, ub))
+}
+
+fn luminance(c: Col) -> f32 {
+    let [r, g, b, _] = c.rgba_u8();
+    let l = |x: u8| {
+        let x = x as f32 / 255.0;
+        if x <= 0.03928 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * l(r) + 0.7152 * l(g) + 0.0722 * l(b)
+}
+
+/// How far apart two colors are to read (WCAG's ratio: 1 the same, 21 black on white).
+pub(crate) fn contrast(a: Col, b: Col) -> f32 {
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// `fg` made lighter or darker (whichever reads better) until it reads `want` on `bg`.
+pub(crate) fn readable(fg: Col, bg: Col, want: f32) -> Col {
+    let to = if luminance(bg) > 0.18 { Col::rgb(0, 0, 0) } else { Col::rgb(255, 255, 255) };
+    let mut c = fg;
+    for i in 1..=20 {
+        if contrast(c, bg) >= want {
+            break;
+        }
+        let t = i as f32 / 20.0;
+        let [r, g, b, a] = fg.rgba_u8();
+        let [tr, tg, tb, _] = to.rgba_u8();
+        let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+        c = Col::rgba(m(r, tr), m(g, tg), m(b, tb), a);
+    }
+    c
+}
+
+/// Text that matters on the surfaces it's on: (name, text, behind it, ratio wanted, which
+/// color a fix changes).
+type Pair = (&'static str, fn(&Theme) -> Col, fn(&Theme) -> Col, f32, fn(&mut Theme) -> &mut Col);
+
+pub(crate) const PAIRS: [Pair; 8] = [
+    ("Text on panels", |t| t.colors.text, |t| over(t.colors.panel, t.colors.backdrop_bottom), 4.5, |t| &mut t.colors.text),
+    ("Text on windows", |t| t.colors.text, |t| t.colors.window, 4.5, |t| &mut t.colors.text),
+    ("Dim text on windows", |t| t.colors.text_dim, |t| t.colors.window, 3.0, |t| &mut t.colors.text_dim),
+    ("Text on buttons", |t| t.colors.text, |t| over(t.colors.button, t.colors.window), 4.5, |t| &mut t.colors.text),
+    ("Text in fields", |t| t.colors.text, |t| over(t.colors.field, t.colors.window), 4.5, |t| &mut t.colors.text),
+    ("Links", |t| t.colors.link, |t| t.colors.window, 3.0, |t| &mut t.colors.link),
+    ("Text on the menu bar", |t| t.colors.text, |t| over(t.colors.header_bottom, t.colors.backdrop_top), 4.5, |t| &mut t.colors.text),
+    ("Code", |t| t.code.plain.color, |t| over(t.code.background, over(t.colors.code_bg, t.colors.window)), 4.5, |t| &mut t.code.plain.color),
+];
+
+/// Warns about text that's hard to read on what's behind it, with a fix for each.
+fn readability_ui(ui: &mut egui::Ui, t: &mut Theme) {
+    let hard: Vec<(usize, f32)> = PAIRS.iter().enumerate().map(|(i, p)| (i, contrast(p.1(t), p.2(t)))).filter(|(i, r)| *r < PAIRS[*i].3).collect();
+    let title = if hard.is_empty() { "Readability".to_string() } else { format!("Readability: {} hard to read", theme::count(hard.len(), "thing")) };
+    group(ui, &title, false, |ui| {
+        if hard.is_empty() && hit(ui, "All text is easy to read", "readability contrast") {
+            ui.label(RichText::new("All text is easy to read on what's behind it.").color(theme::good()));
+        }
+        let mut fix: Option<usize> = None;
+        for (i, r) in &hard {
+            let p = PAIRS[*i];
+            if !hit(ui, p.0, "readability contrast hard to read") {
+                continue;
+            }
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("⚠").color(theme::warn()));
+                ui.label(p.0).tip(format!("Contrast {:.1} to 1 (at least {:.1} reads easily)", r, p.3));
+                if ui.small_button("Fix").tip("Makes the text lighter or darker until it reads easily").clicked() {
+                    fix = Some(*i);
+                }
+            });
+        }
+        if let Some(i) = fix {
+            let p = PAIRS[i];
+            let c = readable(p.1(t), p.2(t), p.3);
+            *p.4(t) = c;
+        }
+    });
+}
+
+/// Panels with a background or text color of their own.
+fn panels_ui(ui: &mut egui::Ui, t: &mut Theme) {
+    use crate::themes::PanelPart;
+    group(ui, "Panels of their own", false, |ui| {
+        if !searching() {
+            ui.label(RichText::new("Give a panel its own background or text color (the rest of GEX keeps the theme's).").small().color(theme::text_dim()));
+        }
+        for (part, label, help) in PanelPart::ALL {
+            if !hit(ui, label, help) {
+                continue;
+            }
+            let mut c = t.panels.get(&part).copied().unwrap_or_default();
+            ui.horizontal(|ui| {
+                ui.add_sized([120.0, 18.0], egui::Label::new(label)).tip(help);
+                for (what, v, dflt) in [("Background", &mut c.back, t.colors.panel), ("Text", &mut c.text, t.colors.text)] {
+                    let mut on = v.is_some();
+                    if ui.checkbox(&mut on, what).changed() {
+                        *v = on.then_some(dflt.with_alpha(255));
+                    }
+                    if let Some(col) = v {
+                        let mut c32 = col.c();
+                        if egui::color_picker::color_edit_button_srgba(ui, &mut c32, egui::color_picker::Alpha::OnlyBlend).changed() {
+                            let [r, g, b, a] = c32.to_srgba_unmultiplied();
+                            *col = Col::rgba(r, g, b, a);
+                        }
+                    }
+                }
+            });
+            if c == Default::default() {
+                t.panels.remove(&part);
+            } else {
+                t.panels.insert(part, c);
+            }
+        }
+    });
 }
 
 // ---------- effects ----------
@@ -1030,6 +1458,9 @@ fn layout_ui(ui: &mut egui::Ui, t: &mut Theme) {
     use crate::themes::Place;
     let l = &mut t.layout;
     let place = |ui: &mut egui::Ui, label: &str, help: &str, p: &mut Place, w: &mut f32| {
+        if !hit(ui, label, help) {
+            return;
+        }
         ui.horizontal(|ui| {
             ui.label(RichText::new(label).strong()).tip(help);
             ui.radio_value(p, Place::Left, "Left");
@@ -1040,18 +1471,18 @@ fn layout_ui(ui: &mut egui::Ui, t: &mut Theme) {
     };
     group(ui, "Panels", true, |ui| {
         place(ui, "Blueprint and Properties", "The objects of the blueprint, with Properties and Events", &mut l.blueprint, &mut l.blueprint_width);
-        ui.checkbox(&mut l.properties_above, "Properties and Events above the object list");
+        check(ui, &mut l.properties_above, "Properties and Events above the object list", "");
         ui.add_space(4.0);
         place(ui, "Assets", "The project's files", &mut l.assets, &mut l.assets_width);
         ui.add_space(4.0);
-        ui.checkbox(&mut l.console_top, "Console at the top of the view (instead of the bottom)");
+        check(ui, &mut l.console_top, "Console at the top of the view (instead of the bottom)", "");
     });
     group(ui, "Menu bar", true, |ui| {
-        ui.checkbox(&mut l.bar_bottom, "At the bottom of the window");
-        ui.checkbox(&mut l.play_right, "Play and Build at the right (instead of after the menus)");
-        ui.checkbox(&mut l.show_project_name, "Show the project's name");
+        check(ui, &mut l.bar_bottom, "At the bottom of the window", "");
+        check(ui, &mut l.play_right, "Play and Build at the right (instead of after the menus)", "");
+        check(ui, &mut l.show_project_name, "Show the project's name", "");
     });
-    if ui.button("Put everything back").tip("GEX's own layout").clicked() {
+    if !searching() && ui.button("Put everything back").tip("GEX's own layout").clicked() {
         *l = crate::themes::Layout::default();
     }
 }
@@ -1111,4 +1542,63 @@ mod no_change {
             }
         }
     }
+
+    /// Searching shows the matching rows and changes nothing either.
+    #[test]
+    fn searching_changes_nothing() {
+        let ctx = eframe::egui::Context::default();
+        for t in crate::themes::presets() {
+            for q in ["tab", "button", "console", "zzz"] {
+                let mut m = t.clone();
+                let _ = ctx.run_ui(Default::default(), |ui| {
+                    super::FIND.with(|f| *f.borrow_mut() = super::Find { words: vec![q.into()], ..Default::default() });
+                    for f in [super::colors_ui, super::code_ui, super::shapes_ui, super::fonts_ui, super::layout_ui] {
+                        f(ui, &mut m);
+                    }
+                    let hits = super::FIND.with(|f| std::mem::take(&mut *f.borrow_mut()).hits);
+                    assert_eq!(hits == 0, q == "zzz", "{}: {} found {}", t.name, q, hits);
+                });
+                assert!(m == t, "{} changed searching {}", t.name, q);
+            }
+        }
+    }
+
+    #[test]
+    fn readability_fix_reads_easily() {
+        use crate::themes::Col;
+        assert!((super::contrast(Col::rgb(0, 0, 0), Col::rgb(255, 255, 255)) - 21.0).abs() < 0.01);
+        let bg = Col::rgb(0x20, 0x20, 0x20);
+        let fixed = super::readable(Col::rgb(0x40, 0x40, 0x40), bg, 4.5);
+        assert!(super::contrast(fixed, bg) >= 4.5);
+        // Already readable: left as it is.
+        assert_eq!(super::readable(Col::rgb(250, 250, 250), bg, 4.5), Col::rgb(250, 250, 250));
+        // GEX's own theme reads easily everywhere it's checked.
+        let t = crate::themes::Theme::default();
+        for p in super::PAIRS {
+            assert!(super::contrast(p.1(&t), p.2(&t)) >= p.3, "{}", p.0);
+        }
+    }
+
+    /// A theme file from before text sizes and panel colors looks the same as before.
+    #[test]
+    fn older_theme_files_look_the_same() {
+        let old = "(name: \"Old\", fonts: (scale: 1.2))";
+        let t = crate::themes::parse(old).unwrap();
+        assert_eq!((t.fonts.text_size, t.fonts.small_size, t.fonts.heading_size), (13.0, 10.5, 18.0));
+        assert!(t.panels.is_empty());
+        assert_eq!(t.code.line_spacing, 1.0);
+        // And GEX Dark's file doesn't gain a panels entry.
+        assert!(!crate::themes::export(&crate::themes::Theme::default()).contains("panels"));
+    }
+
+    #[test]
+    fn shifting_turns_the_hue() {
+        use crate::themes::Col;
+        let red = Col::rgb(255, 0, 0);
+        assert_eq!(super::shifted(red, 120.0, 0.0, 0.0), Col::rgb(0, 255, 0));
+        assert_eq!(super::shifted(red, 0.0, -1.0, 0.0), Col::rgb(255, 255, 255));
+        // Alpha is kept.
+        assert_eq!(super::shifted(Col::rgba(10, 20, 30, 77), 40.0, 0.2, 0.1).rgba_u8()[3], 77);
+    }
+
 }

@@ -184,6 +184,9 @@ impl EditorApp {
                 ui.label("Name");
                 ui.text_edit_singleline(&mut f.name);
                 ui.end_row();
+                ui.label("Version").tip("The game's version as players see it, like 1.2 (in the installer and the phone app). Empty: GEX numbers it.");
+                ui.add(egui::TextEdit::singleline(&mut f.version).hint_text("1.0").desired_width(80.0));
+                ui.end_row();
                 ui.label("Main blueprint");
                 egui::ComboBox::from_id_salt("main blueprint").selected_text(f.main_blueprint.trim_start_matches("res://")).width(300.0).show_ui(ui, |ui| {
                     for sc in blueprint_files(&st.project) {
