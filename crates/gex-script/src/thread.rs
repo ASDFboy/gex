@@ -35,7 +35,8 @@ pub enum NetStart {
 pub enum FromGame {
     /// `tree` (a copy for the editor's inspector) comes about ten times a second.
     /// `blueprint`: the blueprint the game is in (it changes with CHANGE_BLUEPRINT), with `tree`.
-    Frame { list: Box<RenderList>, tree: Option<BlueprintTree>, blueprint: Option<String>, logs: Vec<LogLine>, stats: crate::world::FrameStats },
+    /// `globals`: the GLOBAL variables' values (name, value as written), with `tree`.
+    Frame { list: Box<RenderList>, tree: Option<BlueprintTree>, blueprint: Option<String>, globals: Option<Vec<(String, String)>>, logs: Vec<LogLine>, stats: crate::world::FrameStats },
     /// A breakpoint (or a step) stopped the game; it waits for `resume` / `step`.
     Paused(Paused),
     Stopped { logs: Vec<LogLine> },
@@ -351,8 +352,9 @@ impl Runner {
                 let standalone = crate::world::STANDALONE.load(Ordering::Relaxed);
                 let tree = (!standalone && self.frames % 6 == 1).then(|| game.tree().clone());
                 let blueprint = tree.as_ref().map(|_| game.st.borrow().blueprint.clone());
+                let globals = tree.as_ref().map(|_| game.globals(300));
                 let logs = game.take_logs();
-                if tx.send(FromGame::Frame { list: Box::new(list), tree, blueprint, logs, stats }).is_err() || quit {
+                if tx.send(FromGame::Frame { list: Box::new(list), tree, blueprint, globals, logs, stats }).is_err() || quit {
                     self.done = true;
                 }
             }

@@ -128,6 +128,9 @@ pub fn table_ui(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug,
 /// Assets → Data: the project's GLOBAL variables, which every script has from the start
 /// (GLOBAL.name). Kept in the project file.
 pub fn data_page(ui: &mut egui::Ui, st: &mut crate::state::EditorState) {
+    if let Some(p) = &st.playing {
+        return live_globals(ui, &st.project.config.data, &p.globals);
+    }
     ui.label(
         RichText::new("Variables for the whole game: every script has them from the start as GLOBAL.name (GLOBAL.hero.hp for a table's entry). Scripts can change them while the game runs; each run starts from these.")
             .small()
@@ -223,4 +226,28 @@ pub fn data_page(ui: &mut egui::Ui, st: &mut crate::state::EditorState) {
             Err(e) => st.status = format!("couldn't save the project's data: {}", e),
         }
     }
+}
+
+/// While the game runs: every GLOBAL variable's value now (the project's data first, in its
+/// order, then the ones scripts made), read-only, like Properties shows a selected object.
+fn live_globals(ui: &mut egui::Ui, data: &[(String, Variant)], globals: &[(String, String)]) {
+    ui.label(RichText::new("Live values from the running game").small().color(theme::good()));
+    ui.separator();
+    if globals.is_empty() {
+        ui.label(RichText::new("No GLOBAL variables yet.").color(theme::text_dim()));
+        return;
+    }
+    let order = |name: &str| data.iter().position(|d| d.0 == name).unwrap_or(usize::MAX);
+    let mut rows: Vec<&(String, String)> = globals.iter().collect();
+    rows.sort_by_key(|(n, _)| order(n));
+    egui::ScrollArea::vertical().id_salt("live globals").auto_shrink([false, true]).show(ui, |ui| {
+        egui::Grid::new("live globals grid").num_columns(2).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
+            for (name, value) in rows {
+                let from = if order(name) == usize::MAX { "made by a script" } else { "from Data" };
+                ui.label(name.as_str()).tip(format!("In scripts: GLOBAL.{}  ({})", name, from));
+                ui.add(egui::Label::new(RichText::new(value.as_str()).monospace()).truncate()).tip(value.as_str());
+                ui.end_row();
+            }
+        });
+    });
 }

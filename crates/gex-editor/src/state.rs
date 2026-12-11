@@ -101,6 +101,8 @@ pub struct Playing {
     /// The mouse is held for the game (MOUSE_LOCK), or Escape let it go for now.
     pub locked: bool,
     pub lock_suspended: bool,
+    /// The game's GLOBAL variables (name, value as written), a few times a second.
+    pub globals: Vec<(String, String)>,
 }
 
 /// What dragging a selected object does in the blueprint view.
@@ -158,6 +160,8 @@ pub struct EditorState {
     pub tab_requests: Vec<String>,
     /// What the Properties panel remembers per object (folded sections, scroll).
     pub inspector_mem: crate::inspector_mem::Mem,
+    /// Which blocks of each script are folded (kept in the project's .gex/folds.ron).
+    pub folds: crate::folds::Mem,
     pub playing: Option<Playing>,
     /// The game built and running in a window of its own (the Build button).
     pub build: Option<Build>,
@@ -276,6 +280,7 @@ impl EditorState {
             open_requests: Vec::new(),
             tab_requests: Vec::new(),
             inspector_mem: Default::default(),
+            folds: Default::default(),
             playing: None,
             build: None,
             return_to: None,
@@ -1412,6 +1417,7 @@ impl EditorState {
             step: None,
             locked: false,
             lock_suspended: false,
+            globals: Vec::new(),
         });
         self.status = "F5 or F6 stops the game".into();
     }
@@ -1439,9 +1445,12 @@ impl EditorState {
         let mut paused_at = None;
         for m in p.handle.poll() {
             match m {
-                FromGame::Frame { list, tree, blueprint, logs, stats } => {
+                FromGame::Frame { list, tree, blueprint, globals, logs, stats } => {
                     if let Some(b) = blueprint {
                         p.blueprint = b;
+                    }
+                    if let Some(g) = globals {
+                        p.globals = g;
                     }
                     p.step = Some(stats.clone());
                     p.stats.push_back((p.last_frame.elapsed().as_secs_f32() * 1000.0, stats));

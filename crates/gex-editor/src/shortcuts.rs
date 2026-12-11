@@ -76,6 +76,8 @@ pub const ACTIONS: &[Action] = &[
     a("script.help", C, "The command's page (under the cursor)", &["F1"]),
     a("script.goto", C, "Go to where it's made", &["F12"]),
     a("script.zoom_reset", C, "Text size back to normal", &["Ctrl+0"]),
+    a("script.indent", C, "Indent the selected lines", &["Tab"]),
+    a("script.outdent", C, "Outdent the selected lines (or this one)", &["Shift+Tab"]),
     // The Sprite editor: Aseprite's keys.
     a("sprite.marquee", S, "Rectangular marquee", &["M"]),
     a("sprite.ellipse_marquee", S, "Elliptical marquee", &["Shift+M"]),

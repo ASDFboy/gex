@@ -16,6 +16,7 @@ mod logs;
 mod tutorial;
 pub use gex_player::{gamepad, hitch, text, ui_layer};
 mod code;
+mod folds;
 mod code_schemes;
 mod export;
 mod files;
