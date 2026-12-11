@@ -28,6 +28,8 @@ impl Game {
             wheel: 0.0,
             mouse_delta: [0.0; 2],
             touches: Vec::new(),
+            ui_focus: None,
+            nav_stick: glam::Vec2::ZERO,
             mouse_locked: false,
             window_title: None,
             window: Default::default(),

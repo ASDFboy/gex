@@ -712,6 +712,8 @@ pub struct RenderList {
     /// Background color.
     pub clear: [f32; 4],
     pub ui: Vec<UiItem>,
+    /// The UI object keys and gamepads act on: drawn with a ring (Display → focus_color).
+    pub ui_focus: Option<ObjectId>,
     pub environment: Option<Environment3D>,
     /// Lines drawn by scripts this frame (2D world): (from, to, color).
     pub lines_2d: Vec<([f32; 2], [f32; 2], [f32; 4])>,

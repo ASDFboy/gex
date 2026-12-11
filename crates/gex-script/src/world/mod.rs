@@ -28,6 +28,7 @@ mod events;
 mod areas;
 pub use areas::*;
 mod load;
+mod focus;
 pub use load::*;
 
 pub const PHYSICS_HZ: f64 = 60.0;
@@ -202,6 +203,10 @@ pub struct WorldState {
     pub mouse_delta: [f32; 2],
     /// Fingers on the screen this frame (TOUCHES()).
     pub touches: Vec<(u64, [f32; 2])>,
+    /// The UI object keys and gamepads act on (FOCUS, Display → ui_navigation).
+    pub ui_focus: Option<ObjectId>,
+    /// Which way the left stick pointed last frame (a menu step each push).
+    pub nav_stick: glam::Vec2,
     /// A script asked for the mouse to be hidden and held (first-person look).
     pub mouse_locked: bool,
     pub window_title: Option<String>,

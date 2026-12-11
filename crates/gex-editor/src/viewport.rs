@@ -982,7 +982,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         // Seen through the game camera, anchored UI sticks to the view's edges as in the game.
         let pinned = if world_ui { None } else { gex_core::render::pin_to_window(&list.ui, design, ui_visible(&list.display, design, view_rect)) };
         let ui_items = pinned.as_deref().unwrap_or(&list.ui);
-        let ev = crate::ui_layer::paint_ui(&mut child, ui_items, design, &map, scale, playing && game_cam, &mut st.ui_images, &st.vfs);
+        let ev = crate::ui_layer::paint_ui(&mut child, ui_items, design, &map, scale, playing && game_cam, &mut st.ui_images, &st.vfs, list.ui_focus.map(|f| (f, list.display.focus_color)));
         // Editing: on top of the UI, faint outlines of Rows, Columns, Grids and ScrollBoxes (they
         // show nothing in the game) and the selected UI objects' outlines.
         if !playing && !st.mode_3d {

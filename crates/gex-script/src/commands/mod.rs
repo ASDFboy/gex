@@ -149,6 +149,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("MOUSE_X", "()", "mouse x in game coordinates"),
     ("MOUSE_Y", "()", "mouse y in game coordinates"),
     ("MOUSE_WHEEL", "()", "how far the wheel turned this frame"),
+    ("FOCUS", "(object)", "puts the keyboard and gamepad focus on a Button, Checkbox or Slider (NULL: none); arrows / d-pad move it, Enter / A presses"),
+    ("FOCUSED", "()", "the UI object with the keyboard and gamepad focus, or NULL"),
     ("TOUCHES", "()", "every finger on a touch screen: a list of {id, x, y} (in the world, like MOUSE_X)"),
     ("MOUSE_LOCK", "(on)", "hides the mouse and keeps it in the window, for mouse-look (Escape frees it in the editor)"),
     ("MOUSE_DX", "()", "how far the mouse moved sideways this frame, in screen pixels (works while locked)"),

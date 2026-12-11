@@ -310,6 +310,8 @@ settings! {
         ("Window", pause_unfocused, bool, false, 0, 0, [], "The game stops, and its sounds wait, while its window isn't the one in front (Build and exported games; in the editor, Pause does it)."),
         ("Scaling", scale_mode, String, "fit".into(), 0, 0, ["fit", "stretch", "pixel", "expand"], "How the picture fills a window or screen that isn't the resolution's size. fit: as big as it goes keeping its shape, with bars filling the rest (drawn at that size, so it stays sharp). stretch: fills everything, squashed if the shapes differ. pixel: scaled by whole numbers only (2×, 3×…) so pixel art stays even. expand: drawn at the window's own size, showing more of the world instead of scaling."),
         ("Scaling", scale_filter, String, "pixel".into(), 0, 0, ["smooth", "pixel"], "When the picture is scaled: smooth blends neighbouring pixels; pixel keeps them sharp squares (pixel art)."),
+        ("UI", ui_navigation, bool, false, 0, 0, [], "Arrow keys, a gamepad's d-pad or left stick, and Enter, Space or A move between and press Buttons, Checkboxes and Sliders (like a console menu). Off: only once a script calls FOCUS."),
+        ("UI", focus_color, [f32; 4], [1.0, 0.85, 0.25, 1.0], 0, 0, [], "The ring around the UI object keys and gamepads act on."),
         ("Scaling", bar_color, [f32; 4], [0.0, 0.0, 0.0, 1.0], 0, 0, [], "The color of the bars around the picture (fit and pixel)."),
     }
 }

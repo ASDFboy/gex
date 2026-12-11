@@ -45,6 +45,7 @@ impl Game {
         for ev in input.ui {
             self.ui_event(ev);
         }
+        self.ui_navigate();
         // Input events.
         let (pressed, released, clicks, mouse) = {
             let st = self.st.borrow();

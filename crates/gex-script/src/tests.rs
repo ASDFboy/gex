@@ -2042,6 +2042,29 @@ fn touches_give_every_finger() {
     assert_eq!(prop_of(&g, "Root", "n"), Some(Variant::Num(0.0)));
 }
 
+/// Keys move the UI focus between buttons and press the focused one; FOCUSED() tells which.
+#[test]
+fn keys_move_the_ui_focus_and_press() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://p.jlb"], children: [
+        (name: "Play", kind: Some(Button), transform: Some((position: (100.0, 100.0, 0.0))), props: {"width": Num(120.0), "height": Num(40.0)}),
+        (name: "Quit", kind: Some(Button), transform: Some((position: (100.0, 200.0, 0.0))), props: {"width": Num(120.0), "height": Num(40.0)}),
+    ]))"#;
+    let p = "def on_create() {\n\tFOCUS(\"Play\")\n}\ndef on_step(dt) {\n\tself.at = NAME_OF(FOCUSED())\n}\ndef on_pressed_quit() {\n\tself.quit = TRUE\n}\n";
+    let pr = project("ui_focus", &[("main.jblueprint", blueprint), ("p.jlb", p)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    let key = |g: &mut Game, k: &[&str]| g.frame(1.0 / 60.0, k.iter().map(|s| s.to_string()).collect(), [0.0; 2], HashSet::new());
+    key(&mut g, &[]);
+    assert_eq!(prop_of(&g, "Root", "at"), Some(Variant::Text("Play".into())));
+    assert_eq!(g.render_list().ui_focus, g.tree().find_named("Play"));
+    key(&mut g, &["down"]);
+    key(&mut g, &[]);
+    assert_eq!(prop_of(&g, "Root", "at"), Some(Variant::Text("Quit".into())));
+    assert_eq!(prop_of(&g, "Root", "quit"), None);
+    key(&mut g, &["enter"]);
+    assert_eq!(prop_of(&g, "Root", "quit"), Some(Variant::Bool(true)));
+    assert!(errors_of(&mut g).is_empty(), "{:?}", errors_of(&mut g));
+}
+
 /// A heavy 2D scene, timed (run with --ignored --nocapture): big tile maps, many sprites with
 /// scripts, colliders. Not a pass/fail test: it prints where the time goes.
 #[test]

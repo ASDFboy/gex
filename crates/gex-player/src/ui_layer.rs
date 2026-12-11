@@ -25,6 +25,7 @@ pub fn paint_ui(
     live: bool,
     images: &mut HashMap<String, egui::TextureHandle>,
     vfs: &gex_assets::Vfs,
+    focus: Option<(gex_core::ObjectId, [f32; 4])>,
 ) -> Vec<UiEvent> {
     let mut events = Vec::new();
     let base = ui.painter().clone();
@@ -250,6 +251,11 @@ pub fn paint_ui(
                 painter.rect_filled(Rect::from_min_size(Pos2::new(bar.left(), y), egui::vec2(bar_w, thumb_h)), CornerRadius::same((bar_w / 2.0) as u8), c32(it.color("bar_color")));
             }
             _ => {}
+        }
+        // The one keys and gamepads act on: a ring around it.
+        if focus.is_some_and(|(f, _)| f == it.object) {
+            let c = c32(focus.unwrap().1);
+            painter.rect_stroke(rect.expand(3.0 * scale), CornerRadius::same((6.0 * scale) as u8), Stroke::new((2.0 * scale).max(1.5), c), egui::StrokeKind::Outside);
         }
     }
     events

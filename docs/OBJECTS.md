@@ -139,6 +139,11 @@ a `bottom_right` minimap in its bottom-right corner when the window is wider or 
 game (scale mode `expand`, and phones). What's under it comes along. Off (the default), it stays
 in the game's own window-sized box in the middle.
 
+**Menus with keys and gamepads.** Turn on Project settings → Display → `ui_navigation` (or call
+`FOCUS("Play")` from a script) and arrow keys, a pad's d-pad or left stick move a ring between
+Buttons, Checkboxes and Sliders, to the nearest one that way; Enter, Space or A presses it, and a
+Slider takes left and right itself. `focus_color` sets the ring's color.
+
 | Kind | What it is | Main properties | Events |
 |---|---|---|---|
 | `Panel` | a box to put other UI on | `width`, `height`, `color`, `border_color`, `border`, `radius`, `texture`, `slice` | |

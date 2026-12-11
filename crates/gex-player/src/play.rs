@@ -440,7 +440,7 @@ impl eframe::App for PlayerApp {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
             child.set_clip_rect(view);
             let pinned = gex_core::render::pin_to_window(&self.list.ui, design, viewport::ui_visible(&self.list.display, design, view));
-            let ev = crate::ui_layer::paint_ui(&mut child, pinned.as_deref().unwrap_or(&self.list.ui), design, &map, scale, true, &mut self.ui_images, &self.vfs);
+            let ev = crate::ui_layer::paint_ui(&mut child, pinned.as_deref().unwrap_or(&self.list.ui), design, &map, scale, true, &mut self.ui_images, &self.vfs, self.list.ui_focus.map(|f| (f, self.list.display.focus_color)));
             self.ui_events.extend(ev);
             viewport::paint_fade(ui, rect, self.list.fade);
             self.paint_notices(ui, view);
