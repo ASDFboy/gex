@@ -195,6 +195,28 @@ impl Game {
         std::cell::Ref::map(self.st.borrow(), |s| &s.tree)
     }
 
+    /// A change made in the editor's Properties while the game runs: the object changes in the
+    /// game (scripts see it at their next event), for this run only. Only properties the object
+    /// already has change.
+    pub fn live_edit(&mut self, id: gex_core::ObjectId, edit: crate::thread::LiveEdit) {
+        use crate::thread::LiveEdit;
+        let mut st = self.st.borrow_mut();
+        if !st.tree.contains(id) {
+            return;
+        }
+        let n = &mut st.tree.objects[id];
+        match edit {
+            LiveEdit::Transform(t) => n.transform = t,
+            LiveEdit::Visible(v) => n.visible = v,
+            LiveEdit::Prop(k, v) => {
+                if let Some(slot) = n.props.get_mut(&k) {
+                    *slot = v;
+                }
+            }
+        }
+        st.tree.rev += 1;
+    }
+
     pub fn take_logs(&mut self) -> Vec<LogLine> {
         std::mem::take(&mut self.st.borrow_mut().logs)
     }

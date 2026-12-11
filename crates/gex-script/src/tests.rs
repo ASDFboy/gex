@@ -2005,6 +2005,29 @@ fn tiles_left_of_the_origin_and_ramps() {
     assert!(b.x > 4.0 && b.x < 20.0 && b.y > 30.0 && b.y < 50.0, "box at {:?}", b);
 }
 
+/// Properties changed in the editor while the game runs reach the game and its scripts.
+#[test]
+fn live_edits_reach_the_running_game() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "a", kind: Some(Object2D), scripts: ["res://p.jlb"], props: {"speed": Num(1.0)}),
+    ]))"#;
+    let p = "def on_step(dt) {\n\tself.seen = self.speed\n}\n";
+    let pr = project("live_edit", &[("main.jblueprint", blueprint), ("p.jlb", p)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    let id = g.tree().find_named("a").unwrap();
+    g.live_edit(id, crate::thread::LiveEdit::Prop("speed".into(), Variant::Num(5.0)));
+    let mut t = g.tree().objects[id].transform;
+    t.position.x = 42.0;
+    g.live_edit(id, crate::thread::LiveEdit::Transform(t));
+    // A property the object doesn't have isn't made.
+    g.live_edit(id, crate::thread::LiveEdit::Prop("nope".into(), Variant::Num(1.0)));
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    assert_eq!(prop_of(&g, "a", "seen"), Some(Variant::Num(5.0)));
+    assert_eq!(prop_of(&g, "a", "nope"), None);
+    assert_eq!(g.tree().objects[id].transform.position.x, 42.0);
+}
+
 /// A heavy 2D scene, timed (run with --ignored --nocapture): big tile maps, many sprites with
 /// scripts, colliders. Not a pass/fail test: it prints where the time goes.
 #[test]
