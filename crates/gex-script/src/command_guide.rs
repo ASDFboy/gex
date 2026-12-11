@@ -245,11 +245,14 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
      "Stops a Sound object, or a Timer object (it won't run out until PLAY starts it again).",
      "STOP(\"Alarm\")"),
     ("MUSIC", "Sound",
-     "Plays a music file on a loop, replacing whatever music was playing: MUSIC(file, volume). MUSIC(\"\") stops the music. Music carries on across CHANGE_BLUEPRINT.",
+     "Plays a music file on a loop, replacing whatever music was playing: MUSIC(file, volume), and gives its id. MUSIC(\"\") stops the music. Music carries on across CHANGE_BLUEPRINT. Change its volume while it plays with SOUND_VOLUME(\"music\", volume).",
      "MUSIC(\"res://music/level1.ogg\", 0.7)"),
     ("VOLUME", "Sound",
-     "The master volume for every sound and the music: 0 silent, 1 normal (up to 4).",
+     "The master volume for every sound and the music: 0 silent, 1 normal (up to 4). It multiplies each sound's own volume and reaches sounds that are already playing, so it's what a settings menu's volume slider sets. VOLUME() gives the current one.",
      "VOLUME(0.5)"),
+    ("SOUND_VOLUME", "Sound",
+     "Changes the volume of one sound while it plays: SOUND_VOLUME(id, volume), with the id PLAY_SOUND, SFX or MUSIC gave (or \"music\" for the music). 1 is normal, 0 silent, up to 4. Every sound keeps its own volume; the master VOLUME multiplies it. SOUND_VOLUME(id) gives the sound's volume (NULL once it has finished). For a Sound object, set its volume property instead.",
+     "engine = PLAY_SOUND(\"res://engine.ogg\", 0.2)\nSOUND_VOLUME(engine, 0.2 + speed / 500)\nSOUND_VOLUME(\"music\", 0.3)"),
 
     // ---------------------------------------------------------------- animation
     ("ANIMATE", "Animation",

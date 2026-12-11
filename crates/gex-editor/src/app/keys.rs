@@ -116,6 +116,9 @@ impl EditorApp {
         if origin {
             st.origin_mode = !st.origin_mode;
         }
+        if !typing && ctx.input(|i| crate::shortcuts::pressed(i, "bp.frame")) {
+            st.frame_selected = true;
+        }
         if undo && !crate::undo_steps::route(ctx, crate::undo_steps::Ask::Undo) {
             st.undo();
         }

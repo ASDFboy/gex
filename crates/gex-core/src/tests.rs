@@ -464,3 +464,35 @@ fn instances_follow_their_blueprint_except_what_was_set_on_them() {
     assert!(i2.objects[spr2].overridden.contains(blueprint::SCALE));
 }
 
+
+#[test]
+fn anchored_ui_sticks_to_the_window_edges() {
+    use crate::render::{extract, pin_to_window};
+    use glam::Vec2;
+    let mut t = BlueprintTree::new();
+    let root = t.add(None, Object::new("Root", ObjectKind::Object2D));
+    let mut hp = Object::new("Health", ObjectKind::Panel);
+    hp.transform.position = glam::Vec3::new(16.0, 16.0, 0.0);
+    hp.props.insert("anchored".into(), Variant::Bool(true));
+    let hp = t.add(Some(root), hp);
+    let label = t.add(Some(hp), Object::new("Text", ObjectKind::Label));
+    let mut map = Object::new("Map", ObjectKind::Panel);
+    map.transform.position = glam::Vec3::new(1264.0, 704.0, 0.0);
+    map.props.insert("anchor".into(), Variant::Text("bottom_right".into()));
+    map.props.insert("anchored".into(), Variant::Bool(true));
+    let map = t.add(Some(root), map);
+    let mut free = Object::new("Free", ObjectKind::Panel);
+    free.transform.position = glam::Vec3::new(16.0, 16.0, 0.0);
+    let free = t.add(Some(root), free);
+    let list = extract(&t);
+    let design = Vec2::new(1280.0, 720.0);
+    let pos = |items: &[crate::render::UiItem], id| items.iter().find(|u| u.object == id).unwrap().pos;
+    // The game's own shape: nothing moves.
+    assert!(pin_to_window(&list.ui, design, design).is_none());
+    // 320 more on each side (a wide window), 100 more above and below (a tall one).
+    let wide = pin_to_window(&list.ui, design, Vec2::new(1920.0, 920.0)).unwrap();
+    assert_eq!(pos(&wide, hp), Vec2::new(16.0 - 320.0, 16.0 - 100.0));
+    assert_eq!(pos(&wide, label), pos(&list.ui, label) - Vec2::new(320.0, 100.0), "what's under it comes along");
+    assert_eq!(pos(&wide, map), Vec2::new(1264.0 + 320.0, 704.0 + 100.0));
+    assert_eq!(pos(&wide, free), Vec2::new(16.0, 16.0), "anchored off stays in the game's box");
+}

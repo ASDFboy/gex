@@ -197,6 +197,8 @@ pub struct EditorState {
     pub animate_particles: bool,
     /// Painting tiles into the selected TileMap2D with this tile (-1 erases).
     pub tile_brush: Option<i32>,
+    /// The view moves to show the selected objects (the bp.frame key), next frame.
+    pub frame_selected: bool,
     /// Textures for UI Image objects and tile palettes.
     pub ui_images: std::collections::HashMap<String, eframe::egui::TextureHandle>,
     /// The 2D camera has been fitted to the game window once.
@@ -306,6 +308,7 @@ impl EditorState {
             collider_color: crate::view_tools::COLLIDER_COLOR,
             animate_particles: true,
             tile_brush: None,
+            frame_selected: false,
             ui_images: Default::default(),
             cam_fitted: false,
             asset_dir: "res://".into(),

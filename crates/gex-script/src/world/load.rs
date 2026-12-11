@@ -155,15 +155,30 @@ let info = match cached {
 }
 
 pub(crate) fn report(rc: &Rc<RefCell<WorldState>>, f: &Fault, res: &str) {
+    report_as(rc, f, res, true)
+}
+
+/// An error in an event: only that call stops (the script runs its next events as usual), and
+/// the same error isn't shown again.
+pub(crate) fn report_event(rc: &Rc<RefCell<WorldState>>, f: &Fault, res: &str) {
+    report_as(rc, f, res, false)
+}
+
+fn report_as(rc: &Rc<RefCell<WorldState>>, f: &Fault, res: &str, script_off: bool) {
     let mut st = rc.borrow_mut();
     match f {
         Fault::End => st.quit = true,
         Fault::Cancelled => st.log(LogKind::Info, "stopped"),
         Fault::Error(e) | Fault::TaskError(e) => {
             let (head, details) = crate::errors::friendly(e);
+            if !script_off && !st.shown_errors.insert((e.path.clone(), e.line, head.clone())) {
+                return;
+            }
+            let file = res.rsplit('/').next().unwrap_or(res);
+            let note = if script_off { format!("({} is off until it's fixed and saved, or the game restarts)", file) } else { "(the rest of that event was skipped; the script carries on)".to_string() };
             st.logs.push(LogLine {
                 kind: LogKind::Error,
-                text: format!("{}\n    ({} is off until the game restarts)", head, res.rsplit('/').next().unwrap_or(res)),
+                text: format!("{}\n    {}", head, note),
                 file: Some(e.path.clone()).filter(|f| !f.is_empty()),
                 line: e.line,
                 details,

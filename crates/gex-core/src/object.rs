@@ -338,7 +338,7 @@ impl ObjectKind {
                 ("radius", Num(4.0)),
                 ("texture", Res(String::new())),
                 ("slice", Num(0.0)),
-                ("anchor", Text("top_left".into())),
+                ("anchor", Text("top_left".into())), ("anchored", Bool(false)),
                 ("opacity", Num(1.0)),
             ],
             ObjectKind::Button => vec![
@@ -352,7 +352,7 @@ impl ObjectKind {
                 ("font", Res(String::new())),
                 ("texture", Res(String::new())),
                 ("slice", Num(0.0)),
-                ("anchor", Text("top_left".into())),
+                ("anchor", Text("top_left".into())), ("anchored", Bool(false)),
                 ("opacity", Num(1.0)),
                 ("clickable", Bool(true)),
             ],
@@ -362,7 +362,7 @@ impl ObjectKind {
                 ("color", Color([1.0; 4])),
                 ("align", Text("left".into())),
                 ("font", Res(String::new())),
-                ("anchor", Text("top_left".into())),
+                ("anchor", Text("top_left".into())), ("anchored", Bool(false)),
                 ("opacity", Num(1.0)),
             ],
             ObjectKind::TextInput => vec![
@@ -372,7 +372,7 @@ impl ObjectKind {
                 ("height", Num(30.0)),
                 ("size", Num(16.0)),
                 ("font", Res(String::new())),
-                ("anchor", Text("top_left".into())),
+                ("anchor", Text("top_left".into())), ("anchored", Bool(false)),
                 ("opacity", Num(1.0)),
             ],
             ObjectKind::ProgressBar => vec![
@@ -382,7 +382,7 @@ impl ObjectKind {
                 ("height", Num(16.0)),
                 ("color", Color([0.4, 0.75, 0.96, 1.0])),
                 ("back_color", Color([0.1, 0.1, 0.12, 1.0])),
-                ("anchor", Text("top_left".into())),
+                ("anchor", Text("top_left".into())), ("anchored", Bool(false)),
                 ("opacity", Num(1.0)),
             ],
             ObjectKind::Image => vec![
@@ -391,12 +391,12 @@ impl ObjectKind {
                 ("height", Num(64.0)),
                 ("color", Color([1.0; 4])),
                 ("slice", Num(0.0)),
-                ("anchor", Text("top_left".into())),
+                ("anchor", Text("top_left".into())), ("anchored", Bool(false)),
                 ("opacity", Num(1.0)),
             ],
-            ObjectKind::Row => vec![("spacing", Num(8.0)), ("padding", Num(0.0)), ("align", Text("top".into())), ("anchor", Text("top_left".into())), ("opacity", Num(1.0))],
-            ObjectKind::Column => vec![("spacing", Num(8.0)), ("padding", Num(0.0)), ("align", Text("left".into())), ("anchor", Text("top_left".into())), ("opacity", Num(1.0))],
-            ObjectKind::Grid => vec![("columns", Num(2.0)), ("spacing", Num(8.0)), ("padding", Num(0.0)), ("anchor", Text("top_left".into())), ("opacity", Num(1.0))],
+            ObjectKind::Row => vec![("spacing", Num(8.0)), ("padding", Num(0.0)), ("align", Text("top".into())), ("anchor", Text("top_left".into())), ("anchored", Bool(false)), ("opacity", Num(1.0))],
+            ObjectKind::Column => vec![("spacing", Num(8.0)), ("padding", Num(0.0)), ("align", Text("left".into())), ("anchor", Text("top_left".into())), ("anchored", Bool(false)), ("opacity", Num(1.0))],
+            ObjectKind::Grid => vec![("columns", Num(2.0)), ("spacing", Num(8.0)), ("padding", Num(0.0)), ("anchor", Text("top_left".into())), ("anchored", Bool(false)), ("opacity", Num(1.0))],
             ObjectKind::ScrollBox => vec![
                 ("width", Num(240.0)),
                 ("height", Num(200.0)),
@@ -406,7 +406,7 @@ impl ObjectKind {
                 ("color", Color([0.0, 0.0, 0.0, 0.0])),
                 ("bar_color", Color([0.4, 0.75, 0.96, 0.8])),
                 ("scroll", Num(0.0)),
-                ("anchor", Text("top_left".into())),
+                ("anchor", Text("top_left".into())), ("anchored", Bool(false)),
                 ("opacity", Num(1.0)),
             ],
             ObjectKind::Checkbox => vec![
@@ -420,7 +420,7 @@ impl ObjectKind {
                 ("text_color", Color([0.78, 0.84, 0.88, 1.0])),
                 ("disabled", Bool(false)),
                 ("font", Res(String::new())),
-                ("anchor", Text("top_left".into())),
+                ("anchor", Text("top_left".into())), ("anchored", Bool(false)),
                 ("opacity", Num(1.0)),
             ],
             ObjectKind::Slider => vec![
@@ -433,7 +433,7 @@ impl ObjectKind {
                 ("color", Color([0.4, 0.75, 0.96, 1.0])),
                 ("back_color", Color([0.1, 0.1, 0.12, 1.0])),
                 ("disabled", Bool(false)),
-                ("anchor", Text("top_left".into())),
+                ("anchor", Text("top_left".into())), ("anchored", Bool(false)),
                 ("opacity", Num(1.0)),
             ],
             ObjectKind::Label2D => vec![

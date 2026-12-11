@@ -67,6 +67,7 @@ impl Game {
             adopt: Vec::new(),
             preload: Vec::new(),
             props_gen: 0,
+            shown_errors: Default::default(),
         }));
         // The project's data (Assets → Data): GLOBAL variables from the start.
         let data = project.config.data.clone();
@@ -427,7 +428,7 @@ impl Game {
             }
         }
         if done > 0 {
-            self.st.borrow_mut().log(LogKind::Info, format!("reloaded {} on {} object(s)", res, done));
+            self.st.borrow_mut().log(LogKind::Info, format!("reloaded {} on {} {}", res, done, if done == 1 { "object" } else { "objects" }));
         }
         done
     }

@@ -107,9 +107,32 @@ fn script_errors_are_reported_with_a_location() {
     g.frame(0.016, HashSet::new(), [0.0; 2], HashSet::new());
     let logs = g.take_logs();
     let errs: Vec<_> = logs.iter().filter(|l| l.kind == LogKind::Error).collect();
-    assert_eq!(errs.len(), 1, "a failing script stops instead of repeating: {:#?}", logs);
+    assert_eq!(errs.len(), 1, "a repeating error is shown once: {:#?}", logs);
     assert_eq!(errs[0].line, 3);
     assert!(errs[0].file.as_deref().unwrap_or("").ends_with("bad.jlb"));
+}
+
+/// An error only stops the event it's in: the script's next events still run (the player
+/// doesn't freeze over a typo in a rarely used branch), and the same error shows once.
+#[test]
+fn a_script_error_skips_only_that_call() {
+    let p = project(
+        "err-skip",
+        &[
+            ("main.jblueprint", r#"(root: (name: "R", kind: Some(Object2D), scripts: ["res://s.jlb"]))"#),
+            ("s.jlb", "n = 0\nDEF on_step(dt) {\n    GLOBAL n += 1\n    self.n = n\n    IF n % 2 == 0 { y = nothing_here + 1 }\n}\n"),
+        ],
+    );
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    for _ in 0..6 {
+        g.frame(0.016, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let root = g.tree().root.unwrap();
+    assert_eq!(g.tree().objects[root].props.get("n"), Some(&Variant::Num(6.0)), "on_step ran every frame");
+    let logs = g.take_logs();
+    let errs: Vec<_> = logs.iter().filter(|l| l.kind == LogKind::Error).collect();
+    assert_eq!(errs.len(), 1, "shown once: {:#?}", logs);
+    assert!(errs[0].text.contains("skipped"), "{}", errs[0].text);
 }
 
 #[test]

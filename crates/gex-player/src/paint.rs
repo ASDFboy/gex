@@ -76,6 +76,17 @@ pub fn bar_color(d: &gex_core::settings::Display) -> Color32 {
 
 /// Where UI objects (laid out in the game's resolution) go on screen: a point mapping and
 /// points per game pixel. `view` is where the game's picture is shown.
+/// How much of the window shows, in the game's own pixels (`ui_mapping`'s box is `design`):
+/// bigger than `design` only with scale mode expand on a window of another shape.
+pub fn ui_visible(d: &gex_core::settings::Display, design: Vec2, view: Rect) -> Vec2 {
+    if d.scale_mode != "expand" {
+        return design;
+    }
+    let size = Vec2::new(view.width(), view.height());
+    let f = (size.x / design.x).min(size.y / design.y);
+    if f > 0.0 { size / f } else { design }
+}
+
 pub fn ui_mapping(d: &gex_core::settings::Display, design: Vec2, view: Rect) -> (impl Fn(Vec2) -> Pos2, f32) {
     let size = Vec2::new(view.width(), view.height());
     let (k, fit) = if d.scale_mode == "expand" {

@@ -330,6 +330,9 @@ pub struct UiItem {
     pub props: std::collections::BTreeMap<String, crate::Variant>,
     /// Inside a ScrollBox: only this part of the window shows it (top-left, bottom-right).
     pub clip: Option<(Vec2, Vec2)>,
+    /// It (or the UI object it's under) sticks to a window edge (`anchored`): that anchor's
+    /// point, 0..1 across and down (see `pin_to_window`).
+    pub pin: Option<Vec2>,
 }
 
 impl UiItem {
@@ -766,6 +769,35 @@ fn mesh_look(n: &crate::Object, base: MeshDraw) -> MeshDraw {
 }
 
 /// Where an anchor puts the origin, as a fraction of the size (0,0 top-left, 1,1 bottom-right).
+/// UI that sticks to the window's edges (`anchored`), moved out to them: `visible` is how much
+/// of the window shows, in the game's own pixels (bigger than `design` when the window is
+/// wider or taller and the scale mode is expand). A top_left one moves out to the window's
+/// top-left as far as the window reaches past the game's box; a center one stays.
+/// Gives None when nothing moves (no anchored UI, or the window is the game's shape).
+pub fn pin_to_window(items: &[UiItem], design: Vec2, visible: Vec2) -> Option<Vec<UiItem>> {
+    let extra = (visible - design) / 2.0;
+    if extra.abs().max_element() < 0.01 || items.iter().all(|u| u.pin.is_none()) {
+        return None;
+    }
+    Some(
+        items
+            .iter()
+            .map(|u| {
+                let mut u = u.clone();
+                if let Some(f) = u.pin {
+                    let by = (f * 2.0 - Vec2::ONE) * extra;
+                    u.pos += by;
+                    if let Some((a, b)) = &mut u.clip {
+                        *a += by;
+                        *b += by;
+                    }
+                }
+                u
+            })
+            .collect(),
+    )
+}
+
 pub fn anchor_fraction(a: &str) -> Vec2 {
     let fx = if a.ends_with("right") { 1.0 } else if a == "top" || a == "bottom" || a == "center" { 0.5 } else { 0.0 };
     let fy = if a.starts_with("bottom") { 1.0 } else if a == "left" || a == "right" || a == "center" { 0.5 } else { 0.0 };
@@ -1038,7 +1070,11 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                 // The UI layer reads one opacity: this object's, times its parents' modulate alpha.
                 let t = tint(n, tint_down, [1.0; 4]);
                 props.insert("opacity".into(), crate::Variant::Num(t[3] as f64));
-                out.ui.push(UiItem { object: id, kind: k, pos: p, size: Vec2::new(n.num("width", 100.0) as f32, n.num("height", 30.0) as f32), props, clip: None });
+                let pin = std::iter::successors(Some(id), |i| tree.objects[*i].parent)
+                    .take_while(|i| tree.objects[*i].kind.is_ui())
+                    .find(|i| tree.objects[*i].prop("anchored").is_some_and(|v| v.as_bool()))
+                    .map(|i| anchor_fraction(tree.objects[i].text("anchor")));
+                out.ui.push(UiItem { object: id, kind: k, pos: p, size: Vec2::new(n.num("width", 100.0) as f32, n.num("height", 30.0) as f32), props, clip: None, pin });
             }
             ObjectKind::Label2D => out.labels.push(Label {
                 object: id,
@@ -1393,7 +1429,7 @@ mod anchor_tests {
     fn anchor_is_the_origin() {
         let mut props = std::collections::BTreeMap::new();
         props.insert("anchor".to_string(), crate::Variant::Text("top".into()));
-        let mut u = UiItem { object: Default::default(), kind: crate::object::ObjectKind::Button, pos: Vec2::ZERO, size: Vec2::new(140.0, 36.0), props, clip: None };
+        let mut u = UiItem { object: Default::default(), kind: crate::object::ObjectKind::Button, pos: Vec2::ZERO, size: Vec2::new(140.0, 36.0), props, clip: None, pin: None };
         assert_eq!(u.top_left(Vec2::new(1280.0, 720.0)), Vec2::new(-70.0, 0.0), "top: the middle of its top edge at the position");
         u.props.insert("anchor".into(), crate::Variant::Text("bottom_right".into()));
         assert_eq!(u.top_left(Vec2::new(1280.0, 720.0)), Vec2::new(-140.0, -36.0));

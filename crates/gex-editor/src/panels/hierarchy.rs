@@ -68,22 +68,15 @@ pub fn hierarchy(ui: &mut egui::Ui, st: &mut EditorState) {
                 st.status = "pasted".into();
             }
         }
-        Some(Action::Reparent(id, to)) if !playing => {
-            if st.tree.objects[id].from_instance {
+        Some(Action::Reparent(id, to, at)) if !playing => {
+            // Everything selected moves along when the dragged row is one of them.
+            let mut moving: Vec<ObjectId> = if st.is_selected(id) { st.selected_roots() } else { vec![id] };
+            moving.retain(|m| *m != to && !st.tree.is_ancestor(*m, to));
+            if moving.iter().any(|m| st.tree.objects[*m].from_instance) {
                 st.status = "objects inside an instanced blueprint can't be moved out of it".into();
-            } else {
+            } else if !moving.is_empty() {
                 st.will_change("move");
-                // Keep where it is in the world.
-                let world = st.tree.global_matrix(id);
-                if st.tree.reparent(id, to, None) {
-                    let local = st.tree.global_matrix(to).inverse() * world;
-                    let (s2, r, t) = local.to_scale_rotation_translation();
-                    let (ry, rx, rz) = r.to_euler(gex_core::glam::EulerRot::YXZ);
-                    let tr = &mut st.tree.objects[id].transform;
-                    tr.position = t;
-                    tr.scale = s2;
-                    tr.rotation = gex_core::glam::Vec3::new(rx.to_degrees(), ry.to_degrees(), rz.to_degrees());
-                }
+                st.move_objects(&moving, to, at);
             }
         }
         Some(Action::Delete(id)) if !playing => {
@@ -140,7 +133,9 @@ pub(crate) enum Action {
     Copy(ObjectId, bool),
     Paste(ObjectId),
     Toggle(ObjectId),
-    Reparent(ObjectId, ObjectId),
+    /// Moves an object (with the rest of the selection) under another, at a place among its
+    /// children (None: last).
+    Reparent(ObjectId, ObjectId, Option<usize>),
     Delete(ObjectId),
     Duplicate(ObjectId),
     Move(ObjectId, bool),
@@ -213,13 +208,40 @@ pub(crate) fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::B
         }
         if !playing {
             r.dnd_set_drag_payload(id);
-            if let Some(from) = r.dnd_release_payload::<ObjectId>() {
+            // Dropped on the top or bottom edge of a row: before or after it, among its
+            // siblings; on the middle: inside it, last.
+            let zone = |y: f32| {
+                let h = r.rect.height();
+                match n.parent {
+                    Some(_) if y < r.rect.top() + h * 0.28 => -1,
+                    Some(_) if y > r.rect.bottom() - h * 0.28 => 1,
+                    _ => 0,
+                }
+            };
+            let pointer_y = ui.input(|i| i.pointer.interact_pos().map(|p| p.y));
+            if let (Some(from), Some(y)) = (r.dnd_release_payload::<ObjectId>(), pointer_y) {
                 if *from != id {
-                    *action = Some(Action::Reparent(*from, id));
+                    let here = n.parent.and_then(|p| tree.objects[p].children.iter().position(|c| *c == id));
+                    *action = Some(match (zone(y), n.parent, here) {
+                        (z, Some(p), Some(i)) if z != 0 => Action::Reparent(*from, p, Some(if z < 0 { i } else { i + 1 })),
+                        _ => Action::Reparent(*from, id, None),
+                    });
                 }
             }
-            if r.dnd_hover_payload::<ObjectId>().is_some() {
-                ui.painter().rect_stroke(r.rect, 0.0, egui::Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
+            if let (Some(_), Some(y)) = (r.dnd_hover_payload::<ObjectId>(), pointer_y) {
+                let stroke = egui::Stroke::new(2.0, theme::accent());
+                let x = r.rect.x_range();
+                match zone(y) {
+                    -1 => {
+                        ui.painter().hline(x, r.rect.top(), stroke);
+                    }
+                    1 => {
+                        ui.painter().hline(x, r.rect.bottom(), stroke);
+                    }
+                    _ => {
+                        ui.painter().rect_stroke(r.rect, 0.0, egui::Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
+                    }
+                }
             }
         }
         let tip = match &n.instance_of {

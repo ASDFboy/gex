@@ -158,6 +158,7 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (_, "color") => p(&[], None, "Its color (multiplies the texture, if there is one)."),
         (_, "texture") => p(&[], None, "An image file. Drag one in from the Assets panel."),
         (_, "layer") if kind.is_2d() && !matches!(kind, Body2D | Collider2D) => p(&[], None, "Drawing order: higher layers draw on top. Added to the object's z (Position), which does the same and carries to its children."),
+        (_, "anchored") => p(&[], None, "Sticks to the window's edge its anchor names (top_left: the top-left corner, bottom: the bottom edge, center: the middle), so it stays there on wider or taller screens and phones (scale mode expand). Off: it stays in the game's own window-sized box, in the middle. What's under it comes along."),
         (_, "anchor") => p(ANCHOR, None, "Its origin: which point of it sits at its position. top_left puts its top-left corner there, top the middle of its top edge, center its middle, bottom_right its bottom-right corner."),
         // ---- layout and the other UI ----
         (Row, "align") => p(&["top", "center", "bottom"], None, "How objects of different heights line up in the row."),

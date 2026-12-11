@@ -98,10 +98,7 @@ impl EngineHost {
                 let r = it.call_value(&f, vec![]);
                 read_self_back_checked(&rc, *id, &s.env, &before);
                 if let Err(f) = r {
-                    crate::world::report(&rc, &f, &s.res);
-                    if !matches!(f, jlb::Fault::End) {
-                        s.dead = true;
-                    }
+                    crate::world::report_event(&rc, &f, &s.res);
                 }
             }
         }
