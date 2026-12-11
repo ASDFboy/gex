@@ -51,3 +51,10 @@ jobs:
           [ -z "$CLOUDFLARE_API_TOKEN" ] && exit 0
           for i in $(seq 30); do curl -sf https://relay.ogb2.net/ | grep -q "GEX relay" && { echo "relay.ogb2.net answers"; exit 0; }; sleep 10; done
           echo "relay.ogb2.net doesn't answer yet (a new domain's certificate can take a few minutes)"; exit 1
+      - uses: actions/setup-node@v4
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        with:
+          node-version: 22
+      - name: Live check (host and joiner swap bytes)
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: node .github/ci/relay-check.mjs wss://relay.ogb2.net
