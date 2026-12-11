@@ -35,6 +35,10 @@ block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSEnumerator", "NSError", "NSObject"] }
 objc2-game-kit = { version = "0.3", default-features = false, features = ["std", "block2", "GKAchievement", "GKLeaderboard", "GKLocalPlayer", "GKPlayer", "GKBasePlayer"] }
 
+# Gamepads on Android (the patched winit in third_party keeps them).
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
+
 # Gamepads on iPhone and iPad.
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-game-controller = { version = "0.3", default-features = false, features = ["std", "GCController", "GCExtendedGamepad", "GCPhysicalInputProfile", "GCControllerButtonInput", "GCControllerElement", "GCControllerDirectionPad", "GCControllerAxisInput"] }

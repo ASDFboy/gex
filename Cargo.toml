@@ -59,6 +59,9 @@ codegen-units = 1
 egui = { path = "third_party/egui" }
 epaint = { path = "third_party/epaint" }
 egui-wgpu = { path = "third_party/egui-wgpu" }
+# winit 0.30.13 with Android gamepads kept (sticks and buttons; stock turns them into touches
+# and unknown keys): only src/platform_impl/android/mod.rs and src/platform/android.rs differ.
+winit = { path = "third_party/winit" }
 # rust-apk 1.0 with reading files at an offset stubbed for wasm32, so exports build in the
 # browser editor.
 rust-apk = { path = "third_party/rust-apk" }

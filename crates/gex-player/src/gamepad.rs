@@ -9,18 +9,53 @@ use std::collections::{HashMap, HashSet};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use gilrs::{Axis, Button, GamepadId, Gilrs};
 
-// (Android has no gamepad support here yet: no pads.)
+/// Android: what the (patched) winit keeps of each pad's buttons and axes.
 #[cfg(target_os = "android")]
-pub struct Pads;
+pub struct Pads {
+    slots: Vec<Option<i32>>,
+}
 
 #[cfg(target_os = "android")]
 impl Pads {
     pub fn new() -> Pads {
-        Pads
+        Pads { slots: Vec::new() }
     }
     pub fn poll(&mut self) -> (HashSet<String>, HashMap<String, f32>) {
-        (HashSet::new(), HashMap::new())
+        raw_pads(&mut self.slots, &winit::platform::android::gamepads())
     }
+}
+
+/// Names for raw pads: (id, button bits a b x y lb rb lt rt select start ls rs up down left
+/// right, axes [left x, left y, right x, right y, lt, rt, hat x, hat y]); a hat works as the
+/// d-pad. (Android's sticks already have y growing downward, like GEX.)
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+fn raw_pads(slots: &mut Vec<Option<i32>>, pads: &[(i32, u32, [f32; 8])]) -> (HashSet<String>, HashMap<String, f32>) {
+    const NAMES: [&str; 16] = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "select", "start", "ls", "rs", "up", "down", "left", "right"];
+    let mut keys = HashSet::new();
+    let mut axes: HashMap<String, f32> = HashMap::new();
+    number_pads(slots, &pads.iter().map(|p| p.0).collect::<Vec<_>>());
+    let dead = |v: f32| if v.abs() < 0.12 { 0.0 } else { v.clamp(-1.0, 1.0) };
+    for (i, slot) in slots.iter().enumerate() {
+        let Some(&(_, bits, a)) = slot.and_then(|id| pads.iter().find(|p| p.0 == id)) else { continue };
+        let own = format!("pad{}_", i + 1);
+        let hat = [a[7] < -0.5, a[7] > 0.5, a[6] < -0.5, a[6] > 0.5];
+        for (b, name) in NAMES.iter().enumerate() {
+            let down = bits & (1 << b) != 0 || (b >= 12 && hat[b - 12]) || (b == 6 && a[4] > 0.5) || (b == 7 && a[5] > 0.5);
+            if down {
+                keys.insert(format!("pad_{name}"));
+                keys.insert(format!("{own}{name}"));
+            }
+        }
+        for (k, (name, biggest)) in [("left_x", true), ("left_y", true), ("right_x", true), ("right_y", true), ("lt", false), ("rt", false)].into_iter().enumerate() {
+            let v = if biggest { dead(a[k]) } else { a[k].clamp(0.0, 1.0) };
+            axes.insert(format!("{own}{name}"), v);
+            let e = axes.entry(name.to_string()).or_insert(0.0);
+            if if biggest { v.abs() > e.abs() } else { v > *e } {
+                *e = v;
+            }
+        }
+    }
+    (keys, axes)
 }
 
 /// iPhone and iPad: Apple's Game Controller framework (any MFi, Xbox or PlayStation pad).
@@ -192,6 +227,22 @@ impl Default for Pads {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn raw_pads_get_their_own_names() {
+        let mut slots = Vec::new();
+        // Pad 7 presses A and holds its hat up; pad 3 pushes its left stick right.
+        let pads = [(7, 1, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0]), (3, 0, [0.8, 0.05, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0])];
+        let (keys, axes) = super::raw_pads(&mut slots, &pads);
+        for k in ["pad_a", "pad1_a", "pad_up", "pad1_up", "pad2_rt"] {
+            assert!(keys.contains(k), "{k} in {keys:?}");
+        }
+        assert!(!keys.contains("pad2_a"));
+        assert_eq!(axes["pad2_left_x"], 0.8);
+        assert_eq!(axes["left_x"], 0.8);
+        assert_eq!(axes["left_y"], 0.0, "small wobble is dead");
+        assert_eq!(axes["pad1_left_x"], 0.0);
+    }
+
     #[test]
     fn pads_keep_their_numbers_and_reuse_free_ones() {
         let mut slots = Vec::new();

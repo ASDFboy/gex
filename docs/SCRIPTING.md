@@ -158,7 +158,7 @@ keys named `"pad_a"`, `"pad_b"`, `"pad_x"`, `"pad_y"`, `"pad_lb"`, `"pad_rb"`, `
 sticks are `AXIS("left_x")` and friends. Those are any pad's; for local multiplayer each pad also
 has its own, numbered in the order they were plugged in: `"pad1_a"`, `"pad2_start"`,
 `AXIS("pad2_left_x")`. Pads work on Windows, Linux, macOS, the web (after the player presses a
-button: browsers ask for that) and iPhone/iPad, but not yet on Android.
+button: browsers ask for that), Android and iPhone/iPad.
 
 **Input actions.** In File → Project settings, give an action a name and some keys (`jump` =
 `space, w, pad_a`). Then `KEY_DOWN("jump")`, `KEY_PRESSED("jump")` and `on_press_jump()` work
