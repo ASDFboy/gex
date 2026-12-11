@@ -343,13 +343,14 @@ pub fn variant_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str) -> bool {
         }
         Variant::Text(s) => ui.add(egui::TextEdit::singleline(s).desired_width(f32::INFINITY)).changed(),
         Variant::Res(s) => {
-            let r = ui.add(egui::TextEdit::singleline(s).hint_text("drop an asset here").desired_width(f32::INFINITY));
-            let mut changed = r.changed();
-            if let Some(p) = r.dnd_release_payload::<AssetPath>() {
-                *s = p.0.clone();
-                changed = true;
-            }
-            changed
+            let keep: fn(&str) -> bool = match key {
+                "shader" => |r: &str| r.ends_with(".wgsl") || r.ends_with(".jshader"),
+                "font" => |r: &str| [".ttf", ".otf", ".fnt"].iter().any(|x| r.to_lowercase().ends_with(x)),
+                "stream" => |r: &str| gex_assets::formats::is_audio(r) || gex_assets::formats::is_tracker(r),
+                k if k.contains("texture") || k.ends_with("_map") || k.starts_with("face_") || k == "heightmap" => gex_assets::formats::is_image,
+                _ => any_asset,
+            };
+            asset_field(ui, s, "drop an asset here", f32::INFINITY, keep)
         }
         Variant::Color(c) => {
             let mut c32 = Color32::from_rgba_unmultiplied((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, (c[3] * 255.0) as u8);
@@ -411,6 +412,99 @@ pub(crate) fn show_variant(v: &Variant) -> String {
 /// An asset dragged from the asset browser.
 #[derive(Clone)]
 pub struct AssetPath(pub String);
+
+thread_local! {
+    /// The open project's folder (for the asset pickers).
+    static PROJECT_DIR: std::cell::RefCell<std::path::PathBuf> = Default::default();
+}
+
+/// Tells the asset pickers which project is open (each frame; cheap).
+pub fn set_project_dir(dir: &std::path::Path) {
+    PROJECT_DIR.with_borrow_mut(|d| {
+        if d.as_path() != dir {
+            *d = dir.to_path_buf();
+        }
+    });
+}
+
+/// The project's files that `keep` takes, as res:// paths (hidden folders left out).
+fn project_assets(keep: fn(&str) -> bool) -> Vec<String> {
+    fn walk(root: &std::path::Path, dir: &std::path::Path, keep: fn(&str) -> bool, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = e.path();
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            if path.is_dir() {
+                walk(root, &path, keep, out);
+            } else if let Ok(rel) = path.strip_prefix(root) {
+                let res = format!("res://{}", rel.to_string_lossy().replace('\\', "/"));
+                if keep(&res) {
+                    out.push(res);
+                }
+            }
+        }
+    }
+    let root = PROJECT_DIR.with_borrow(|d| d.clone());
+    let mut out = Vec::new();
+    if !root.as_os_str().is_empty() {
+        walk(&root, &root, keep, &mut out);
+    }
+    out.sort();
+    out
+}
+
+/// Any file that isn't GEX's own working data.
+pub fn any_asset(res: &str) -> bool {
+    !res.ends_with(".sprite") && !res.ends_with(".jproj")
+}
+
+/// A field for an asset path: type it, drop an asset from Assets on it, or pick one with the
+/// button beside it (the project's files that `keep` takes). True when it changed.
+pub fn asset_field(ui: &mut egui::Ui, s: &mut String, hint: &str, width: f32, keep: fn(&str) -> bool) -> bool {
+    ui.horizontal(|ui| {
+        let w = if width.is_finite() { width } else { (ui.available_width() - 30.0).max(60.0) };
+        let r = ui.add(egui::TextEdit::singleline(s).hint_text(hint).desired_width(w));
+        let mut changed = r.changed();
+        if let Some(p) = r.dnd_release_payload::<AssetPath>() {
+            *s = p.0.clone();
+            changed = true;
+        }
+        let list_id = r.id.with("asset list");
+        let menu = ui.menu_button("…", |ui| {
+            // Looked up when the list opens, not every frame.
+            let list: Vec<String> = ui.data_mut(|d| d.get_temp(list_id)).unwrap_or_else(|| {
+                let l = project_assets(keep);
+                ui.data_mut(|d| d.insert_temp(list_id, l.clone()));
+                l
+            });
+            ui.set_max_height(320.0);
+            if list.is_empty() {
+                ui.label(RichText::new("No matching files in the project yet.").color(theme::text_dim()));
+            }
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                if !s.is_empty() && ui.button(RichText::new("None").color(theme::text_dim())).clicked() {
+                    s.clear();
+                    changed = true;
+                    ui.close();
+                }
+                for res in &list {
+                    if ui.selectable_label(s == res, res.trim_start_matches("res://")).clicked() {
+                        *s = res.clone();
+                        changed = true;
+                        ui.close();
+                    }
+                }
+            });
+        });
+        if menu.inner.is_none() {
+            ui.data_mut(|d| d.remove::<Vec<String>>(list_id));
+        }
+        menu.response.tip("Pick a file from the project (or drop one from Assets on the field)");
+        changed
+    })
+    .inner
+}
 
 pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
     crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:properties");
@@ -711,5 +805,23 @@ pub(crate) fn remember(st: &mut EditorState, key: &str, section: &str, openness:
         st.inspector_mem.set_open(key, section, true, now);
     } else if openness <= 0.0 {
         st.inspector_mem.set_open(key, section, false, now);
+    }
+}
+
+#[cfg(test)]
+mod picker_tests {
+    #[test]
+    fn the_asset_picker_lists_matching_project_files() {
+        let dir = std::env::temp_dir().join(format!("gex-picker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("art")).unwrap();
+        std::fs::create_dir_all(dir.join(".trash")).unwrap();
+        for f in ["art/hero.png", "art/hero.png.sprite", "main.jblueprint", ".trash/old.png"] {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        super::set_project_dir(&dir);
+        assert_eq!(super::project_assets(gex_assets::formats::is_image), vec!["res://art/hero.png".to_string()]);
+        assert_eq!(super::project_assets(super::any_asset), vec!["res://art/hero.png".to_string(), "res://main.jblueprint".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1174,10 +1174,7 @@ impl EditorApp {
                 });
                 ui.end_row();
                 ui.label("Icon");
-                let r = ui.add(egui::TextEdit::singleline(&mut f.icon).hint_text("drop a .png here").desired_width(300.0));
-                if let Some(p) = r.dnd_release_payload::<panels::AssetPath>() {
-                    f.icon = p.0.clone();
-                }
+                panels::asset_field(ui, &mut f.icon, "drop a .png here", 300.0, gex_assets::formats::is_image);
                 ui.end_row();
             });
             splash_and_installer(ui, &mut st.project.config);
@@ -1808,6 +1805,7 @@ impl eframe::App for EditorApp {
         let rs = frame.wgpu_render_state();
         let st = self.st.as_mut().unwrap();
         egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(4.0)).show(ui, |ui| {
+            panels::set_project_dir(&st.project.dir);
             crate::workspace::show(ui, &mut self.ws, st, rs, &mut self.viewport_tex);
         });
         self.windows(&ctx);
@@ -1998,10 +1996,7 @@ fn splash_and_installer(ui: &mut egui::Ui, cfg: &mut gex_core::project::ProjectC
         });
         if s.seconds > 0.0 {
             ui.horizontal(|ui| {
-                let r = ui.add(egui::TextEdit::singleline(&mut s.picture).hint_text("drop a picture here").desired_width(260.0));
-                if let Some(p) = r.dnd_release_payload::<panels::AssetPath>() {
-                    s.picture = p.0.clone();
-                }
+                panels::asset_field(ui, &mut s.picture, "drop a picture here", 260.0, gex_assets::formats::is_image);
                 ui.label("Picture");
             });
             ui.horizontal(|ui| {

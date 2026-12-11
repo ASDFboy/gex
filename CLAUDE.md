@@ -84,7 +84,7 @@ made, and follow it. Don't mention this file in conversation.
 ### Editor UI conventions
 - Dialogs: always `theme::dialog` (modal, title, main button + Cancel; Enter = main button except deleting, Esc/click outside = Cancel). No hand-made dialog windows.
 - Undo: Edit → Undo / Ctrl+Z covers settings pages and the Data panel too (`undo_steps::route`/`asked`: the page changed after the blueprint, while showing, gets it). No per-page Undo buttons (Project settings keeps "Undo all").
-- Small text is 10.5 pt (egui's 9 was too small). Main action of a window or dialog = `theme::primary_button`. Save buttons are plain text. Tabs drop GEX's own endings (.jblueprint, .jshader). Icon-only buttons always get a tip. Menu and button labels in sentence case; "…" when an entry opens a dialog. GEX Docs and JLB Docs are in both View and Help; the colour picker is on the menu bar and in Edit.
+- Small text is 10.5 pt (egui's 9 was too small). Main action of a window or dialog = `theme::primary_button`. Save buttons are plain text. Tabs drop GEX's own endings (.jblueprint, .jshader). Icon-only buttons always get a tip. Asset path fields use `panels::asset_field` (type, drop, or pick with the … button). Menu and button labels in sentence case; "…" when an entry opens a dialog. GEX Docs and JLB Docs are in both View and Help; the colour picker is on the menu bar and in Edit.
 
 ### Asset browser
 - Double-click: blueprints and text assets open in their editor; pictures open in the Sprite editor in a new tab.
