@@ -508,6 +508,16 @@ pub fn asset_field(ui: &mut egui::Ui, s: &mut String, hint: &str, width: f32, ke
 }
 
 pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
+    // Several selected: a change to the one shown goes to all of them (edit_like).
+    let others: Vec<ObjectId> = if st.playing.is_none() { st.selection.iter().copied().filter(|o| Some(*o) != st.selected).collect() } else { Vec::new() };
+    let before = st.selected.filter(|_| !others.is_empty()).and_then(|id| st.tree.get(id).cloned().map(|n| (id, n)));
+    inspector_one(ui, st);
+    if let Some((id, n)) = before {
+        st.edit_like(id, &n, &others);
+    }
+}
+
+fn inspector_one(ui: &mut egui::Ui, st: &mut EditorState) {
     crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:properties");
     let Some(id) = st.selected else {
         ui.label("Select an object to see its properties.");
@@ -622,7 +632,7 @@ pub fn inspector(ui: &mut egui::Ui, st: &mut EditorState) {
     }
     let n_sel = st.selected_roots().len();
     if n_sel > 1 {
-        ui.label(RichText::new(format!("{} objects selected (editing this one; drag in the view moves them all)", n_sel)).small().color(theme::accent()));
+        ui.label(RichText::new(format!("{} objects selected: a change here changes each of them that has it", n_sel)).small().color(theme::accent()));
     }
     ui.separator();
     if kind == ObjectKind::Sprite2D && ui.button("Sprite sheet & animations…").tip("Cut the picture into frames and make named animations by clicking them, with a preview").clicked() {

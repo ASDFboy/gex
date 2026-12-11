@@ -277,6 +277,47 @@ impl EditorState {
         }
     }
 
+    /// Several objects selected: what an edit in Properties changed on the main one (`main`,
+    /// compared with `before`) is set on the others too: each changed transform number, Visible,
+    /// and each changed property the other object has. Names, added or removed properties,
+    /// scripts and groups stay each object's own.
+    pub fn edit_like(&mut self, main: ObjectId, before: &gex_core::Object, others: &[ObjectId]) {
+        let Some(after) = self.tree.get(main).cloned() else { return };
+        let (t0, t1) = (before.transform, after.transform);
+        let parts = |t: &gex_core::Transform| [t.position, t.rotation, t.scale, t.origin, t.origin_rotation];
+        let (p0, p1) = (parts(&t0), parts(&t1));
+        let changed: Vec<(String, gex_core::Variant)> = after.props.iter().filter(|(k, v)| before.props.get(*k).is_some_and(|b| b != *v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let visible = (before.visible != after.visible).then_some(after.visible);
+        if p0 == p1 && changed.is_empty() && visible.is_none() {
+            return;
+        }
+        for &o in others {
+            if o == main || !self.tree.contains(o) {
+                continue;
+            }
+            let n = &mut self.tree.objects[o];
+            let mut mine = parts(&n.transform);
+            for (i, part) in mine.iter_mut().enumerate() {
+                for c in 0..3 {
+                    if p0[i][c] != p1[i][c] {
+                        part[c] = p1[i][c];
+                    }
+                }
+            }
+            let t = &mut n.transform;
+            [t.position, t.rotation, t.scale, t.origin, t.origin_rotation] = mine;
+            if let Some(v) = visible {
+                n.visible = v;
+            }
+            for (k, v) in &changed {
+                if let Some(slot) = n.props.get_mut(k) {
+                    *slot = v.clone();
+                }
+            }
+        }
+        self.tree.rev += 1;
+    }
+
     pub fn is_selected(&self, id: ObjectId) -> bool {
         self.selected == Some(id) || self.selection.contains(&id)
     }
@@ -359,4 +400,44 @@ impl EditorState {
         true
     }
 
+}
+
+#[cfg(test)]
+mod several_selected_tests {
+    use super::*;
+    use gex_core::Variant;
+
+    /// Two buttons and a label selected: changing the button's width and y in Properties
+    /// changes the other button too; the label (no width) only gets the y.
+    #[test]
+    fn properties_change_every_selected_object() {
+        let dir = std::env::temp_dir().join(format!("gex-multi-edit-{}", std::process::id()));
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        crate::templates::create_demo(&dir).unwrap();
+        let mut st = EditorState::new(gex_core::project::Project::open(&dir).unwrap());
+        st.open_blueprint("res://blueprints/menu.jblueprint");
+        let id = |st: &EditorState, p: &str| st.tree.find_path(None, p).unwrap();
+        let (coins, world, title) = (id(&st, "Menu/Coins"), id(&st, "Menu/World"), id(&st, "Menu/Title"));
+        let (world_x, title_w) = (st.tree.objects[world].transform.position.x, st.tree.objects[title].props.get("width").cloned());
+        st.select(Some(world));
+        st.toggle_select(title);
+        st.toggle_select(coins);
+        assert_eq!(st.selected, Some(coins));
+        let before = st.tree.objects[coins].clone();
+        st.will_change("edit");
+        st.tree.objects[coins].props.insert("height".into(), Variant::Num(60.0));
+        st.tree.objects[coins].transform.position.y = 99.0;
+        let others: Vec<ObjectId> = st.selection.iter().copied().filter(|o| *o != coins).collect();
+        st.edit_like(coins, &before, &others);
+        assert_eq!(st.tree.objects[world].props.get("height"), Some(&Variant::Num(60.0)));
+        assert_eq!(st.tree.objects[world].transform.position.y, 99.0);
+        assert_eq!(st.tree.objects[world].transform.position.x, world_x, "only what changed");
+        assert_eq!(st.tree.objects[title].transform.position.y, 99.0);
+        assert!(!st.tree.objects[title].props.contains_key("height"), "a property it doesn't have isn't added");
+        assert_eq!(st.tree.objects[title].props.get("width").cloned(), title_w);
+        // One undo step takes it all back.
+        st.undo();
+        assert_eq!(st.tree.objects[world].props.get("height"), Some(&Variant::Num(44.0)));
+        let _ = gex_core::disk::remove_dir_all(&dir);
+    }
 }
