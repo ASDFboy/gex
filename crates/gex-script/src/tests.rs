@@ -986,6 +986,28 @@ fn animator_clips_play_and_end() {
     assert!(r.z.abs() > 1.0, "the spin clip turns the Animator's parent");
 }
 
+/// An event track's keys run on_<name>() on their object as the clip passes them, each time
+/// round a looping clip.
+#[test]
+fn animation_event_keys_run_events() {
+    use gex_core::anim::{AnimFile, Clip, Key, Track, CALL};
+    let k = |t: f32, n: &str| Key { t, value: Variant::Text(n.into()), ease: "step".into() };
+    let file = AnimFile { clips: vec![Clip { name: "walk".into(), length: 0.5, looped: true, tracks: vec![Track { target: String::new(), prop: CALL.into(), keys: vec![k(0.25, "footstep")] }] }] };
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://a.jlb"], children: [
+        (name: "Anim", kind: Some(Animator), props: {"clips": Res("res://a.anim"), "autoplay": Text("walk")}),
+    ]))"#;
+    let script = "steps = 0\nDEF on_footstep() {\n    GLOBAL steps += 1\n    self.steps = steps\n}\n";
+    let text = file.to_text();
+    let p = project("anim-events", &[("main.jblueprint", blueprint), ("a.jlb", script), ("a.anim", &text)]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    for _ in 0..60 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let root = g.tree().root.unwrap();
+    let steps = g.tree().objects[root].props.get("steps").cloned();
+    assert_eq!(steps, Some(Variant::Num(2.0)), "one step each half second: {:?}", g.take_logs());
+}
+
 #[test]
 fn colors_from_text_and_lists() {
     let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://a.jlb"], children: [

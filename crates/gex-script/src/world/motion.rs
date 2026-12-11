@@ -280,6 +280,7 @@ impl Game {
     /// Animators move their clips on; a clip that ends tells the Animator's parent.
     pub(super) fn play_clips(&mut self, dt: f32) {
         let mut ended = Vec::new();
+        let mut events: Vec<(ObjectId, String)> = Vec::new();
         {
             let mut st = self.st.borrow_mut();
             let st = &mut *st;
@@ -298,18 +299,26 @@ impl Game {
                     st.clips_playing.remove(&id);
                     continue;
                 };
+                let was = t;
                 t += dt * st.tree.objects[id].num("speed", 1.0) as f32;
                 let len = clip.length.max(0.001);
                 let mut done = false;
+                let mut wrapped = false;
                 if t >= len {
                     if clip.looped {
                         t %= len;
+                        wrapped = true;
                     } else {
                         t = len;
                         done = true;
                     }
                 }
                 gex_core::anim::apply(&mut st.tree, id, clip, t);
+                for (path, ev) in gex_core::anim::calls(clip, was, t, wrapped, done) {
+                    if let Some(target) = gex_core::anim::target(&st.tree, id, &path) {
+                        events.push((target, format!("on_{}", ev)));
+                    }
+                }
                 if done {
                     st.clips_playing.remove(&id);
                     ended.push((st.tree.objects[id].parent.unwrap_or(id), id, name));
@@ -317,6 +326,10 @@ impl Game {
                     st.clips_playing.insert(id, (name, t));
                 }
             }
+        }
+        // Event keys: on_<name>() on the track's object.
+        for (target, ev) in events {
+            self.run(target, &ev, vec![]);
         }
         for (owner, id, name) in ended {
             self.run(owner, "on_clip_end", vec![Value::text(&name)]);
