@@ -173,10 +173,10 @@ fn sprite_2d(id: ObjectId, n: &crate::Object, model: Mat4, z: f32, tint_down: [f
 
 /// A TileMap2D's tiles, parsed once and kept while the text stays the same (a big map's
 /// text is long; parsing it every frame was most of the work of drawing one).
-fn parsed_tiles(text: &str) -> std::rc::Rc<Vec<Vec<i32>>> {
+fn parsed_tiles(text: &str) -> std::rc::Rc<crate::tiles::Grid> {
     use std::hash::{Hash, Hasher};
     thread_local! {
-        static CACHE: std::cell::RefCell<std::collections::HashMap<u64, (String, std::rc::Rc<Vec<Vec<i32>>>, u64)>> = Default::default();
+        static CACHE: std::cell::RefCell<std::collections::HashMap<u64, (String, std::rc::Rc<crate::tiles::Grid>, u64)>> = Default::default();
         static TICK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -1038,11 +1038,8 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                 let color = tint(n, tint_down, n.color("color"));
                 let layer = n.num("layer", 0.0) as f32 + z;
                 let parallax = Vec2::new(n.num("parallax_x", 1.0) as f32, n.num("parallax_y", 1.0) as f32);
-                for (r, row) in grid.iter().enumerate() {
-                    for (c, tile) in row.iter().enumerate() {
-                        if *tile < 0 {
-                            continue;
-                        }
+                for (c, r, tile) in grid.cells() {
+                    {
                         let local = Mat4::from_translation(Vec3::new(c as f32 * tw, r as f32 * th, 0.0));
                         out.sprites.push(Sprite {
                             object: id,
@@ -1052,7 +1049,7 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                             color,
                             texture: tex.clone(),
                             layer,
-                            region: Region::Tile { w: tw, h: th, id: *tile as u32 },
+                            region: Region::Tile { w: tw, h: th, id: tile as u32 },
                             flip: [false; 2],
                             parallax,
                             repeat: [false; 2],

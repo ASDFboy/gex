@@ -170,7 +170,7 @@ pub(crate) fn origin_box(n: &gex_core::Object) -> Option<gex_core::glam::Vec2> {
         ObjectKind::Body2D => Some(wh(32.0)),
         ObjectKind::Canvas2D => Some(wh(256.0)),
         ObjectKind::TileMap2D => {
-            let rows: Vec<&str> = n.text("tiles").lines().filter(|l| !l.trim().is_empty()).collect();
+            let rows: Vec<&str> = n.text("tiles").lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('@')).collect();
             let cols = rows.iter().map(|r| r.split(',').count()).max().unwrap_or(0);
             Some(Vec2::new(cols as f32 * n.num("tile_width", 32.0) as f32, rows.len() as f32 * n.num("tile_height", 32.0) as f32)).filter(|s| s.x > 0.0)
         }

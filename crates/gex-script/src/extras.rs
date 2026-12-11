@@ -23,14 +23,13 @@ pub fn find_path(tree: &BlueprintTree, map: ObjectId, from: glam::Vec2, to: glam
         let l = inv.transform_point3(p.extend(0.0));
         ((l.x / tw).floor() as i32, (l.y / th).floor() as i32)
     };
-    let rows = grid.len() as i32;
-    let cols = grid.iter().map(|r| r.len()).max().unwrap_or(0) as i32;
+    let (c0, r0, cols, rows) = grid.bounds();
     let margin = 4;
     let blocked = |c: i32, r: i32| {
-        if c < -margin || r < -margin || c >= cols + margin || r >= rows + margin {
+        if c < c0 - margin || r < r0 - margin || c >= cols + margin || r >= rows + margin {
             return true;
         }
-        let t = gex_core::tiles::get(&grid, c, r);
+        let t = grid.get(c, r);
         t >= 0 && only.as_ref().is_none_or(|o| o.contains(&t))
     };
     let (start, goal) = (cell(from), cell(to));

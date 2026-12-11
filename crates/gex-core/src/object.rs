@@ -278,6 +278,8 @@ impl ObjectKind {
                 ("tiles", Text(String::new())),
                 ("solid", Bool(true)),
                 ("solid_tiles", Text(String::new())),
+                ("ramps_up", Text(String::new())),
+                ("ramps_down", Text(String::new())),
                 ("layer", Num(0.0)),
                 ("color", Color([1.0; 4])),
                 ("parallax_x", Num(1.0)),

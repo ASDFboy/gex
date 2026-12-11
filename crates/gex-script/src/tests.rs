@@ -1978,6 +1978,33 @@ fn turned_tile_maps_have_turned_walls() {
     assert_eq!(hits("d"), 0.0);
 }
 
+/// Tiles can sit left of or above a map's origin (an "@col,row" first line), and ramp tiles
+/// are solid only below their slant: touching and bodies both go by it.
+#[test]
+fn tiles_left_of_the_origin_and_ramps() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "map", kind: Some(TileMap2D), props: {"tiles": Text("@-1,0\n0,3"), "ramps_up": Text("3"), "tile_width": Num(64.0), "tile_height": Num(64.0)}),
+        (name: "w", kind: Some(Collider2D), transform: Some((position: (-32.0, 32.0, 0.0))), scripts: ["res://p.jlb"], props: {"width": Num(4.0), "height": Num(4.0)}),
+        (name: "lo", kind: Some(Collider2D), transform: Some((position: (50.0, 50.0, 0.0))), scripts: ["res://p.jlb"], props: {"width": Num(4.0), "height": Num(4.0)}),
+        (name: "hi", kind: Some(Collider2D), transform: Some((position: (10.0, 10.0, 0.0))), scripts: ["res://p.jlb"], props: {"width": Num(4.0), "height": Num(4.0)}),
+        (name: "ball", kind: Some(Body2D), transform: Some((position: (40.0, -200.0, 0.0))), props: {"width": Num(16.0), "height": Num(16.0)}),
+    ]))"#;
+    let p = "def on_step(dt) {\n\tself.hits = len(colliding())\n}\n";
+    let pr = project("ramps", &[("main.jblueprint", blueprint), ("p.jlb", p)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    for _ in 0..240 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let hits = |n: &str| match prop_of(&g, n, "hits") { Some(Variant::Num(v)) => v, other => panic!("{:?}", other) };
+    assert_eq!(hits("w"), 1.0, "the tile left of the origin is a wall");
+    assert_eq!(hits("lo"), 1.0, "below the slant is solid");
+    assert_eq!(hits("hi"), 0.0, "above the slant is open");
+    // The box lands on the slant, slides down it and stops against the wall.
+    let t = g.tree();
+    let b = t.objects[t.find_named("ball").unwrap()].transform.position;
+    assert!(b.x > 4.0 && b.x < 20.0 && b.y > 30.0 && b.y < 50.0, "box at {:?}", b);
+}
+
 /// A heavy 2D scene, timed (run with --ignored --nocapture): big tile maps, many sprites with
 /// scripts, colliders. Not a pass/fail test: it prints where the time goes.
 #[test]

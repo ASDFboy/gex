@@ -280,7 +280,7 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
 
     // ---------------------------------------------------------------- tiles
     ("TILE", "Tiles",
-     "The tile id at a cell of a TileMap2D: TILE(tilemap, col, row). -1 means empty. Columns and rows count from 0 at the tilemap's top-left.",
+     "The tile id at a cell of a TileMap2D: TILE(tilemap, col, row). -1 means empty. Columns and rows count from 0 at the tilemap's origin; cells left of or above it are below 0.",
      "IF TILE(\"Ground\", 3, 7) == -1 { PRINT(\"hole\") }"),
     ("SET_TILE", "Tiles",
      "Changes a tile: SET_TILE(tilemap, col, row, id). -1 (or leaving id out) clears it. Solid tiles' collisions follow the change.",

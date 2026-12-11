@@ -248,7 +248,7 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 | `CLIP_PLAYING(animator)` | the name of the clip an Animator is playing, or NULL |
 | `ANIMATE(object, name, restart)` | plays an animation: a Sprite2D's (from its animations property) or a model's; the one already playing carries on unless restart is TRUE |
 | `ANIMATIONS(object)` | the names of a Mesh3D model's animations |
-| `TILE(object, col, row)` | a TileMap2D's tile id at a cell (-1 = empty) |
+| `TILE(object, col, row)` | a TileMap2D's tile id at a cell (-1 = empty; columns and rows left of and above the origin are below 0) |
 | `SET_TILE(object, col, row, id)` | changes a tile (-1 clears it) |
 | `TILE_AT(object, x, y)` | the cell under a world position: [col:, row:] |
 

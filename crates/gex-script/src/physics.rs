@@ -91,6 +91,21 @@ pub struct StaticBox2 {
     pub angle: f32,
     /// A circle of radius `half.x` instead of a box.
     pub circle: bool,
+    /// A ramp tile: the half of the box below its slant, which goes up to the right (1) or
+    /// down to the right (-1); 0: the whole box.
+    pub ramp: i8,
+}
+
+impl StaticBox2 {
+    /// A ramp's three corners around its middle (y down), before turning.
+    pub fn ramp_corners(&self) -> [Vec2; 3] {
+        let h = self.half;
+        if self.ramp > 0 {
+            [Vec2::new(-h.x, h.y), Vec2::new(h.x, h.y), Vec2::new(h.x, -h.y)]
+        } else {
+            [Vec2::new(-h.x, -h.y), Vec2::new(-h.x, h.y), Vec2::new(h.x, h.y)]
+        }
+    }
 }
 
 /// A static triangle mesh in world space (Mesh3D objects with collision on): owner, vertices, triangles.
@@ -321,7 +336,12 @@ impl World2 {
             self.world.remove_collider(c);
         }
         for b in boxes {
-            let shape = if b.circle { d2::ColliderBuilder::ball(b.half.x / PIXELS_PER_METRE) } else { d2::ColliderBuilder::cuboid(b.half.x / PIXELS_PER_METRE, b.half.y / PIXELS_PER_METRE) };
+            let shape = if b.ramp != 0 {
+                let pts = b.ramp_corners().map(|p| d2::Vector::new(p.x, p.y) / PIXELS_PER_METRE);
+                // (A convex polygon, not rapier's triangle: bodies fell through or got pushed
+                // out the wrong side of that.)
+                d2::ColliderBuilder::convex_hull(&pts).unwrap_or_else(|| d2::ColliderBuilder::cuboid(b.half.x / PIXELS_PER_METRE, b.half.y / PIXELS_PER_METRE))
+            } else if b.circle { d2::ColliderBuilder::ball(b.half.x / PIXELS_PER_METRE) } else { d2::ColliderBuilder::cuboid(b.half.x / PIXELS_PER_METRE, b.half.y / PIXELS_PER_METRE) };
             let c = shape
                 .translation(d2::Vector::new(b.center.x, b.center.y) / PIXELS_PER_METRE)
                 .rotation(b.angle)

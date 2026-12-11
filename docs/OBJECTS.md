@@ -43,7 +43,7 @@ on top. `layer` adds to z, for drawing order that scripts change without moving 
 | `Canvas2D` | a picture scripts draw into, kept from frame to frame (Scratch's pen layer) | `width`, `height` (its pixels), `solid` and `solid_shape` (a wall its own size, as for sprites), `clear_color` (what it starts as; see-through by default), `color`, `opacity`, `layer`. Draw into it with any `DRAW_*` and `target: "<its name>"`; `CLEAR_CANVAS` empties it |
 | `Collider2D` | an area that reports overlaps (pickups, triggers) with other colliders and bodies | `width`, `height`, `layer`, `mask` |
 | `Body2D` | a physics object | `body` (dynamic / kinematic / static), `shape` (box / circle), `width`, `height`, `radius`, `friction`, `bounce`, `density`, `gravity_scale`, `fixed_rotation`; live: `vx`, `vy`, `on_floor` |
-| `TileMap2D` | a grid of tiles from one tileset picture | `tileset`, `tile_width`, `tile_height`, `solid`, `solid_tiles` |
+| `TileMap2D` | a grid of tiles from one tileset picture | `tileset`, `tile_width`, `tile_height`, `solid`, `solid_tiles`, `ramps_up`, `ramps_down` |
 | `Particles2D` | sparks, smoke, dust, trails | `emitting`, `rate` (per second), `lifetime`, `direction` (degrees, -90 = up), `spread`, `speed`, `speed_random`, `gravity`, `size` → `size_end`, `color` → `color_end`, `spin`, `area` (radius they start in) or `area_width`/`area_height` (a rectangle), `texture` (a soft dot if empty); also `three_colors` with `color_mid`, `size_random`, `aspect`, `lifetime_random`, `acceleration`, `damping`, `gravity_direction`, `direction_wiggle`, `start_rotation` and `start_rotation_random`, `align` (face the way they fly), and animated textures: `hframes`, `vframes`, `frame_count`, `anim_fps` (0: once over their life), `frame_random` |
 
 **Sprite animation.** A sprite sheet is one picture cut into `hframes` × `vframes` cells; `frame`
@@ -117,8 +117,11 @@ moving emitter leaves a trail.
 
 **Tilemaps.** Select a TileMap2D and the Inspector shows its tileset as a palette: click a tile,
 then paint in the blueprint view (Shift-drag erases). Tile ids count left to right, top to bottom,
-from 0. Solid tiles collide with bodies; `solid_tiles` like `"0-3, 7"` limits which ones.
-`FIND_PATH` walks around the solid tiles.
+from 0. Paint anywhere, left of and above the map's origin too (the `tiles` text then starts
+with a line like `@-3,-2`: the first cell's column and row). Solid tiles collide with bodies;
+`solid_tiles` like `"0-3, 7"` limits which ones. Tiles listed in `ramps_up` or `ramps_down` are
+ramps, solid only below the slant (going up or down to the right), so bodies walk and slide on
+them. `FIND_PATH` walks around the solid tiles.
 
 ## UI
 

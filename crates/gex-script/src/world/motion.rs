@@ -135,7 +135,7 @@ impl Game {
             let key = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
-                (n.text("tiles"), n.text("solid_tiles")).hash(&mut h);
+                (n.text("tiles"), n.text("solid_tiles"), n.text("ramps_up"), n.text("ramps_down")).hash(&mut h);
                 format!("{:x}|{:?}|{:?}|{:?}", h.finish(), n.props.get("tile_width"), n.props.get("tile_height"), m)
             };
             if let Some((k, b)) = st.tile_boxes.get(&id) {
@@ -148,8 +148,21 @@ impl Game {
             let grid = gex_core::tiles::parse(n.text("tiles"));
             let only = gex_core::tiles::solid_set(n.text("solid_tiles"));
             let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
-            let solid = |t: i32| t >= 0 && only.as_ref().is_none_or(|o| o.contains(&t));
-            for (r, row) in grid.iter().enumerate() {
+            // Ramps: solid below a slant that goes up to the right, or down to the right.
+            let (up, down) = (gex_core::tiles::solid_set(n.text("ramps_up")).unwrap_or_default(), gex_core::tiles::solid_set(n.text("ramps_down")).unwrap_or_default());
+            let ramp = |t: i32| if t < 0 { 0 } else if up.contains(&t) { 1 } else if down.contains(&t) { -1 } else { 0 };
+            let solid = |t: i32| t >= 0 && ramp(t) == 0 && only.as_ref().is_none_or(|o| o.contains(&t));
+            let (sx, sy) = (m.x_axis.truncate().length(), m.y_axis.truncate().length());
+            let angle = m.x_axis.y.atan2(m.x_axis.x);
+            for (c, r, t) in grid.cells() {
+                let slant = ramp(t);
+                if slant != 0 {
+                    let mid = m.transform_point3(jle_vec((c as f32 + 0.5) * tw, (r as f32 + 0.5) * th)).truncate();
+                    boxes.push(crate::physics::StaticBox2 { owner: id, center: mid, half: glam::Vec2::new(tw * sx, th * sy) / 2.0, angle, circle: false, ramp: slant });
+                }
+            }
+            for (r, row) in grid.rows.iter().enumerate() {
+                let (c0, r) = (grid.col0 as f32, r as f32 + grid.row0 as f32);
                 let mut c = 0;
                 while c < row.len() {
                     if !solid(row[c]) {
@@ -162,11 +175,9 @@ impl Game {
                     }
                     // The run of tiles as a box turned and scaled with the map (a turned map's
                     // walls turn with it).
-                    let mid = m.transform_point3(jle_vec((start + c) as f32 * tw / 2.0, (r as f32 + 0.5) * th)).truncate();
-                    let (sx, sy) = (m.x_axis.truncate().length(), m.y_axis.truncate().length());
+                    let mid = m.transform_point3(jle_vec(((start + c) as f32 / 2.0 + c0) * tw, (r + 0.5) * th)).truncate();
                     let half = glam::Vec2::new((c - start) as f32 * tw * sx / 2.0, th * sy / 2.0);
-                    let angle = m.x_axis.y.atan2(m.x_axis.x);
-                    boxes.push(crate::physics::StaticBox2 { owner: id, center: mid, half, angle, circle: false });
+                    boxes.push(crate::physics::StaticBox2 { owner: id, center: mid, half, angle, circle: false, ramp: 0 });
                 }
             }
             st.tile_boxes.insert(id, (key, boxes[first..].to_vec()));
@@ -190,7 +201,7 @@ impl Game {
             let circle = n.text("solid_shape") == "circle";
             let half = if circle { glam::Vec2::splat(half.max_element()) } else { half };
             if half.min_element() > 0.0 {
-                boxes.push(crate::physics::StaticBox2 { owner: id, center, half, angle, circle });
+                boxes.push(crate::physics::StaticBox2 { owner: id, center, half, angle, circle, ramp: 0 });
             }
         }
         st.physics.statics_2d = boxes;

@@ -209,7 +209,7 @@ pub fn point_on(st: &mut WorldState, id: ObjectId, p: Vec2, precise: bool) -> bo
             let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
             let grid = gex_core::tiles::parse(n.text("tiles"));
             let (c, r) = ((local.x / tw).floor() as i32, (local.y / th).floor() as i32);
-            gex_core::tiles::get(&grid, c, r) >= 0
+            grid.get(c, r) >= 0
         }
         ObjectKind::Label2D => {
             let (text, size, font, wrap) = (n.text("text").to_string(), n.num("size", 16.0) as f32, n.text("font").to_string(), n.num("wrap_width", 0.0) as f32);
@@ -241,8 +241,8 @@ fn local_box(st: &mut WorldState, id: ObjectId) -> Option<(Vec2, Vec2)> {
         ObjectKind::TileMap2D => {
             let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
             let grid = gex_core::tiles::parse(n.text("tiles"));
-            let cols = grid.iter().map(|r| r.len()).max().unwrap_or(0);
-            Some((Vec2::ZERO, Vec2::new(cols as f32 * tw, grid.len() as f32 * th)))
+            let (c0, r0, c1, r1) = grid.bounds();
+            Some((Vec2::new(c0.min(0) as f32 * tw, r0.min(0) as f32 * th), Vec2::new(c1 as f32 * tw, r1 as f32 * th)))
         }
         ObjectKind::Body2D => {
             if matches!(n.text("shape"), "circle" | "ball") {

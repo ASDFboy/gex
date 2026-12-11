@@ -283,6 +283,8 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (TileMap2D, "tiles") => p(&[], None, "The map: rows of tile ids, a comma between cells and a line per row (-1 or . for empty). Paint it in the blueprint view instead of typing it."),
         (TileMap2D, "solid") => p(&[], None, "Its tiles are walls: bodies and MOVE stop at them."),
         (TileMap2D, "solid_tiles") => p(&[], None, "Which tile ids are walls, like 1,2,5-9 (empty: every tile)."),
+        (TileMap2D, "ramps_up") => p(&[], None, "Tile ids that are ramps going up to the right, like 4,6: solid only below the slant, so bodies walk up them."),
+        (TileMap2D, "ramps_down") => p(&[], None, "Tile ids that are ramps going down to the right, like 5,7: solid only below the slant."),
         // ---- cameras ----
         (_, "current") => p(&[], None, "The camera the game looks through (when several are on, the first in the blueprint)."),
         (Camera2D, "zoom") => p(&[], Some((0.1, 8.0)), "How close it looks: 2 shows everything twice as big, 0.5 shows more of the world."),

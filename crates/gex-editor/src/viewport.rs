@@ -633,10 +633,10 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
             let (c, r) = ((local.x / tw).floor() as i32, (local.y / th).floor() as i32);
             let brush = if ui.input(|i| i.modifiers.shift) { -1 } else { st.tile_brush.unwrap() };
             let mut grid = gex_core::tiles::parse(n.text("tiles"));
-            if c >= 0 && r >= 0 && gex_core::tiles::get(&grid, c, r) != brush {
+            if grid.get(c, r) != brush {
                 st.will_change(&format!("paint {:?}", id));
-                gex_core::tiles::set(&mut grid, c, r, brush);
-                st.tree.objects[id].props.insert("tiles".into(), Variant::Text(gex_core::tiles::to_text(&grid)));
+                grid.set(c, r, brush);
+                st.tree.objects[id].props.insert("tiles".into(), Variant::Text(grid.to_text()));
             }
         }
     }
