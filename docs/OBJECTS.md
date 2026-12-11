@@ -137,7 +137,7 @@ in the game's own window-sized box in the middle.
 | Kind | What it is | Main properties | Events |
 |---|---|---|---|
 | `Panel` | a box to put other UI on | `width`, `height`, `color`, `border_color`, `border`, `radius`, `texture`, `slice` | |
-| `Label` | text | `text`, `size`, `color`, `align`, `width`, `font` | |
+| `Label` | text | `text`, `size`, `color`, `align`, `width` (lines wrap to fit it; 0: as wide as its text), `font` | |
 | `Button` | a clickable button | `text`, `width`, `height`, `size`, `color`, `text_color`, `disabled`, `font`, `texture`, `slice` | `on_pressed()`, `on_pressed_<name>()` |
 | `TextInput` | a box to type in | `text`, `placeholder`, `width`, `height` | `on_text_changed(text)`, `on_text_submitted(text)` |
 | `ProgressBar` | a bar (health, loading) | `value`, `max`, `color`, `back_color` | |

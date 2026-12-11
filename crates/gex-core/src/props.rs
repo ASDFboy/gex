@@ -239,6 +239,7 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (Panel, "radius") => p(&[], Some((0.0, 64.0)), "How round its corners are, in pixels (0: square)."),
         (Body2D, "radius") | (Body3D, "radius") | (Collider3D, "radius") => p(&[], None, "The circle's, sphere's or capsule's radius (2D in pixels, 3D in metres)."),
         (Body3D, "depth") | (Collider3D, "depth") => p(&[], None, "The box's size front to back, in metres."),
+        (Label, "width") => p(&[], None, "How wide it is, in pixels: its lines wrap to fit, and align centers or right-aligns them in it. 0: as wide as its text (no wrapping)."),
         (_, "width") if kind.is_2d() => p(&[], None, "How wide it is, in pixels."),
         (_, "height") if kind.is_2d() => p(&[], None, "How tall it is, in pixels."),
         (_, "width") => p(&[], None, "How wide it is, in metres."),

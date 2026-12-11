@@ -1070,11 +1070,16 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                 // The UI layer reads one opacity: this object's, times its parents' modulate alpha.
                 let t = tint(n, tint_down, [1.0; 4]);
                 props.insert("opacity".into(), crate::Variant::Num(t[3] as f64));
+                // A Label with width 0 is as wide as its text: as if it had no width at all.
+                if k == ObjectKind::Label && props.get("width").and_then(crate::Variant::as_f64).is_some_and(|w| w <= 0.0) {
+                    props.remove("width");
+                }
+                let w = if props.contains_key("width") || k != ObjectKind::Label { n.num("width", 100.0) } else { 100.0 };
                 let pin = std::iter::successors(Some(id), |i| tree.objects[*i].parent)
                     .take_while(|i| tree.objects[*i].kind.is_ui())
                     .find(|i| tree.objects[*i].prop("anchored").is_some_and(|v| v.as_bool()))
                     .map(|i| anchor_fraction(tree.objects[i].text("anchor")));
-                out.ui.push(UiItem { object: id, kind: k, pos: p, size: Vec2::new(n.num("width", 100.0) as f32, n.num("height", 30.0) as f32), props, clip: None, pin });
+                out.ui.push(UiItem { object: id, kind: k, pos: p, size: Vec2::new(w as f32, n.num("height", 30.0) as f32), props, clip: None, pin });
             }
             ObjectKind::Label2D => out.labels.push(Label {
                 object: id,

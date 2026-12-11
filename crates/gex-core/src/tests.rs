@@ -496,3 +496,22 @@ fn anchored_ui_sticks_to_the_window_edges() {
     assert_eq!(pos(&wide, map), Vec2::new(1264.0 + 320.0, 704.0 + 100.0));
     assert_eq!(pos(&wide, free), Vec2::new(16.0, 16.0), "anchored off stays in the game's box");
 }
+
+#[test]
+fn a_labels_width_is_a_normal_property_and_0_keeps_the_old_look() {
+    use crate::render::extract;
+    let mut t = BlueprintTree::new();
+    let root = t.add(None, Object::new("Root", ObjectKind::Object2D));
+    let plain = t.add(Some(root), Object::new("Plain", ObjectKind::Label));
+    assert_eq!(t.objects[plain].props.get("width"), Some(&Variant::Num(0.0)), "every Label has a width");
+    let mut w = Object::new("Wide", ObjectKind::Label);
+    w.props.insert("width".into(), Variant::Num(300.0));
+    let wide = t.add(Some(root), w);
+    let list = extract(&t);
+    let item = |id| list.ui.iter().find(|u| u.object == id).unwrap();
+    // Width 0 draws as a Label without a width always did: no wrapping, its old box.
+    assert!(!item(plain).props.contains_key("width"));
+    assert_eq!(item(plain).size.x, 100.0);
+    assert_eq!(item(wide).size.x, 300.0);
+    assert!(item(wide).props.contains_key("width"));
+}

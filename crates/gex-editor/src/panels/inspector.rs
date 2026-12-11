@@ -174,7 +174,7 @@ pub(crate) fn origin_box(n: &gex_core::Object) -> Option<gex_core::glam::Vec2> {
             let cols = rows.iter().map(|r| r.split(',').count()).max().unwrap_or(0);
             Some(Vec2::new(cols as f32 * n.num("tile_width", 32.0) as f32, rows.len() as f32 * n.num("tile_height", 32.0) as f32)).filter(|s| s.x > 0.0)
         }
-        _ if n.kind.is_ui() && n.props.contains_key("width") => Some(wh(100.0)),
+        _ if n.kind.is_ui() && n.num("width", 0.0) > 0.0 => Some(wh(100.0)),
         _ => None,
     }
 }

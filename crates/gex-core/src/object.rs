@@ -359,6 +359,7 @@ impl ObjectKind {
             ObjectKind::Label => vec![
                 ("text", Text("Label".into())),
                 ("size", Num(18.0)),
+                ("width", Num(0.0)),
                 ("color", Color([1.0; 4])),
                 ("align", Text("left".into())),
                 ("font", Res(String::new())),
