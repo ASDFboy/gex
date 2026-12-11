@@ -158,7 +158,7 @@ encode it that way.
 ## Players from source
 
 The players are built by GitHub (`.github/workflows/players.yml`) for every release:
-`gex-macos` (the editor for Apple Silicon and Intel Macs, ad-hoc signed), `gex-web.zip`
+`gex-game-macos` (the game program for Apple Silicon and Intel Macs, ad-hoc signed), `gex-web.zip`
 (`cargo build -p gex-web --target wasm32-unknown-unknown`, then `wasm-bindgen --target web`),
 `gex-android.zip` (`-p gex-android` with the Android NDK, for `aarch64-linux-android` and
 `x86_64-linux-android`, 16 KB pages, with the NDK's `libc++_shared.so` beside it) and
