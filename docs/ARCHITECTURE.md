@@ -77,3 +77,27 @@ right after, so scripts never re-enter each other.
 | Editor state, undo, play mode, export | `gex-editor/src/state.rs` |
 | Project file operations | `gex-editor/src/files.rs` |
 | The built-in demo | `gex-editor/src/demo/` (its test plays every blueprint) |
+
+## Where to look
+
+| To change | Look in |
+|---|---|
+| An object kind, its properties and defaults | gex-core `object.rs`, `props.rs` (see gex-core's CLAUDE.md for the rest) |
+| What gets drawn | gex-core `render.rs` (RenderList), gex-render `lib.rs` |
+| What happens each frame in a game | gex-script `world/step.rs`, then `world/motion.rs`, `world/events.rs` |
+| An engine command | gex-script `commands/<group>.rs`, its line in `commands/mod.rs`, its guide in `command_guide.rs` |
+| Collisions and COLLIDING | gex-script `world/areas.rs`, `physics.rs` |
+| The editor's menus and toolbar | gex-editor `app.rs` |
+| A panel (Blueprint, Properties, Events, Assets, Console) | gex-editor `panels/` |
+| The Sprite editor | gex-editor `pixel/` |
+| A key binding | gex-editor `shortcuts.rs` |
+| An export | gex-export `<platform>.rs` |
+
+## Extension points
+
+Places built so a new thing is added in one spot: `COMMANDS` and the command groups (gex-script
+`commands/`), the guide (`command_guide.rs`, tested), `shortcuts.rs` (every key), `props.rs`
+(every built-in property's section and help), themes (`.gextheme`) and code colour schemes, the
+built-in asset pack (gex-assets `builtin/`). Planned, each with the first feature that needs it:
+one table of object kind facts, one table of file types, a shared editor-tab interface, and a
+platform layer for files, time and threads (the browser editor).
