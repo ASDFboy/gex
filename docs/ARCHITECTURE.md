@@ -67,31 +67,18 @@ right after, so scripts never re-enter each other.
 |---|---|
 | Objects, properties, blueprint files, instancing | `gex-core/src/{object,blueprint,tree,variant}.rs` |
 | What gets drawn | `gex-core/src/render.rs` (`extract`), `gex-render/src/lib.rs`, `shaders.wgsl` |
-| The game loop and events | `gex-script/src/world.rs` (`Game::step`) |
-| Engine commands | `gex-script/src/commands.rs` (the `COMMANDS` list feeds completion and a docs test) |
+| The game loop and events | `gex-script/src/world/` (`step.rs`: `Game::step`; `motion.rs`, `events.rs`, `areas.rs` for COLLIDING) |
+| Engine commands | `gex-script/src/commands/` (the `COMMANDS` list in `mod.rs` feeds completion and a docs test; each guide group's commands in its own file) |
 | Physics | `gex-script/src/physics.rs` (rapier2d / rapier3d) |
 | Particles, tweens, audio, saves, paths | `gex-script/src/{particles,tween,audio,extras}.rs` |
 | The game thread | `gex-script/src/thread.rs` |
 | Files and mounts, Source formats, models | `gex-assets/src/{vfs,vpk,vtf,vmt,source,model}.rs` |
 | Editor panels, blueprint view, script editor | `gex-editor/src/{app,panels,viewport,code,vim}.rs` |
+| The Sprite editor | `gex-editor/src/pixel/` |
+| Key bindings | `gex-editor/src/shortcuts.rs` |
 | Editor state, undo, play mode, export | `gex-editor/src/state.rs` |
 | Project file operations | `gex-editor/src/files.rs` |
 | The built-in demo | `gex-editor/src/demo/` (its test plays every blueprint) |
-
-## Where to look
-
-| To change | Look in |
-|---|---|
-| An object kind, its properties and defaults | gex-core `object.rs`, `props.rs` (see gex-core's CLAUDE.md for the rest) |
-| What gets drawn | gex-core `render.rs` (RenderList), gex-render `lib.rs` |
-| What happens each frame in a game | gex-script `world/step.rs`, then `world/motion.rs`, `world/events.rs` |
-| An engine command | gex-script `commands/<group>.rs`, its line in `commands/mod.rs`, its guide in `command_guide.rs` |
-| Collisions and COLLIDING | gex-script `world/areas.rs`, `physics.rs` |
-| The editor's menus and toolbar | gex-editor `app.rs` |
-| A panel (Blueprint, Properties, Events, Assets, Console) | gex-editor `panels/` |
-| The Sprite editor | gex-editor `pixel/` |
-| A key binding | gex-editor `shortcuts.rs` |
-| An export | gex-export `<platform>.rs` |
 
 ## Extension points
 
