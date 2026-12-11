@@ -74,7 +74,7 @@ fn page_inner(ui: &mut egui::Ui) {
                 Err(e) => message = Some(e),
             }
         }
-        if ui.button("Import…").tip("Adds a theme someone shared (a .gextheme file)").clicked() {
+        if ui.button("Import…").tip("Adds a theme someone shared (a .gextheme file)").clicked() || dialog::waiting("GEX theme") {
             if let Some(f) = dialog::open("GEX theme", &[themes::EXT]) {
                 match gex_core::disk::read_to_string(&f).map_err(|e| e.to_string()).and_then(|s| themes::import(&s)) {
                     Ok(n) => {
@@ -88,7 +88,10 @@ fn page_inner(ui: &mut egui::Ui) {
         if ui.button("Export…").tip("Saves this theme as one file to share (its fonts go inside it)").clicked() {
             if let Some(f) = dialog::save("GEX theme", themes::EXT, &format!("{}.{}", t.name, themes::EXT)) {
                 message = Some(match gex_core::disk::write(&f, themes::export(&t)) {
-                    Ok(()) => format!("Saved {}", f.display()),
+                    Ok(()) => {
+                        dialog::saved(&f);
+                        format!("Saved {}", f.display())
+                    }
                     Err(e) => format!("Couldn't save it: {}", e),
                 });
             }
@@ -551,8 +554,9 @@ fn font_pick(ui: &mut egui::Ui, label: &str, help: &str, path: &mut String) {
                 }
             }
         });
-        if ui.button("File…").tip("A .ttf or .otf font file").clicked() {
-            if let Some(f) = dialog::open("Font", &["ttf", "otf"]) {
+        let key = format!("Font: {}", label);
+        if ui.button("File…").tip("A .ttf or .otf font file").clicked() || dialog::waiting(&key) {
+            if let Some(f) = dialog::open(&key, &["ttf", "otf"]) {
                 *path = f.to_string_lossy().into_owned();
             }
         }
@@ -571,9 +575,60 @@ fn fonts_ui(ui: &mut egui::Ui, t: &mut Theme) {
     ui.label(RichText::new("Small dim text").small().color(theme::text_dim()));
 }
 
-/// The system's file dialogs (Windows' own; elsewhere zenity or the Mac's).
+/// The system's file dialogs (Windows' own; elsewhere zenity or the Mac's; in a browser its file
+/// chooser, which answers later: `waiting` says when to ask again, and then `open` has it).
 pub(crate) mod dialog {
     use std::path::PathBuf;
+
+    /// Files chosen for `name` came in (browser): do what the click did again.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn waiting(_name: &str) -> bool {
+        false
+    }
+
+    /// A file written where `save` said: on a computer it's there; a browser downloads it.
+    pub fn saved(_f: &std::path::Path) {
+        #[cfg(target_arch = "wasm32")]
+        crate::files::reveal(_f);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn waiting(name: &str) -> bool {
+        crate::web::has_files(name)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn open(name: &str, exts: &[&str]) -> Option<PathBuf> {
+        match crate::web::take_files(name) {
+            Some(f) => f.into_iter().next(),
+            None => {
+                crate::web::pick_files(name, exts, false);
+                None
+            }
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn open_many() -> Vec<PathBuf> {
+        match crate::web::take_files(MANY) {
+            Some(f) => f,
+            None => {
+                crate::web::pick_files(MANY, &[], true);
+                Vec::new()
+            }
+        }
+    }
+
+    /// What `open_many` waits for.
+    pub const MANY: &str = "files";
+
+    /// In a browser: a file in memory, downloaded once written (`saved`).
+    #[cfg(target_arch = "wasm32")]
+    pub fn save(_name: &str, _ext: &str, file: &str) -> Option<PathBuf> {
+        let d = PathBuf::from("/tmp/save");
+        let _ = gex_core::disk::create_dir_all(&d);
+        Some(d.join(file.replace(['/', '\\'], "_")))
+    }
 
     #[cfg(windows)]
     pub fn open(name: &str, exts: &[&str]) -> Option<PathBuf> {
@@ -592,12 +647,12 @@ pub(crate) mod dialog {
         lines("osascript", &["-e".into(), script.into()])
     }
 
-    #[cfg(all(not(windows), not(target_os = "macos")))]
+    #[cfg(all(not(windows), not(target_os = "macos"), not(target_arch = "wasm32")))]
     pub fn open_many() -> Vec<PathBuf> {
         lines("zenity", &["--file-selection".into(), "--multiple".into(), "--separator=\n".into()])
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_arch = "wasm32")))]
     fn lines(cmd: &str, args: &[String]) -> Vec<PathBuf> {
         let Ok(out) = std::process::Command::new(cmd).args(args).output() else { return Vec::new() };
         if !out.status.success() {
@@ -611,7 +666,7 @@ pub(crate) mod dialog {
         rfd::FileDialog::new().add_filter(name, &[ext]).set_file_name(file).save_file()
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_arch = "wasm32")))]
     fn run(cmd: &str, args: &[String]) -> Option<PathBuf> {
         let out = std::process::Command::new(cmd).args(args).output().ok()?;
         let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -628,13 +683,13 @@ pub(crate) mod dialog {
         run("osascript", &["-e".into(), format!("POSIX path of (choose file name default name \"{}\")", file.replace('"', ""))])
     }
 
-    #[cfg(all(not(windows), not(target_os = "macos")))]
+    #[cfg(all(not(windows), not(target_os = "macos"), not(target_arch = "wasm32")))]
     pub fn open(name: &str, exts: &[&str]) -> Option<PathBuf> {
         let filter = format!("{} | {}", name, exts.iter().map(|e| format!("*.{}", e)).collect::<Vec<_>>().join(" "));
         run("zenity", &["--file-selection".into(), format!("--file-filter={}", filter)])
     }
 
-    #[cfg(all(not(windows), not(target_os = "macos")))]
+    #[cfg(all(not(windows), not(target_os = "macos"), not(target_arch = "wasm32")))]
     pub fn save(_name: &str, _ext: &str, file: &str) -> Option<PathBuf> {
         run("zenity", &["--file-selection".into(), "--save".into(), "--confirm-overwrite".into(), format!("--filename={}", file)])
     }

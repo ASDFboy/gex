@@ -98,6 +98,13 @@
       // (Not inside another site's frame: browsers don't allow folder pickers there.)
       canPickFolder: () => "showDirectoryPicker" in window && window.self === window.top,
       pickZip: () => pick(".zip,application/zip"),
+      pickFiles: (accept, multiple) => new Promise(ok => {
+        const i = document.createElement("input");
+        i.type = "file"; i.accept = accept; i.multiple = multiple;
+        i.onchange = async () => ok(await Promise.all([...i.files].map(async f => [f.name, new Uint8Array(await f.arrayBuffer())])));
+        i.oncancel = () => ok([]);
+        i.click();
+      }),
       async pickFolder() {
         try {
           const h = await showDirectoryPicker({ mode: "readwrite" });

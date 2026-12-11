@@ -29,8 +29,59 @@ extern "C" {
     fn page_mount(name: &str);
     #[wasm_bindgen(js_namespace = gexPage, js_name = canPickFolder)]
     fn page_can_pick_folder() -> bool;
+    #[wasm_bindgen(js_namespace = gexPage, js_name = pickFiles)]
+    async fn page_pick_files(accept: &str, multiple: bool) -> JsValue;
     #[wasm_bindgen(js_namespace = gexPage, js_name = download)]
     fn page_download(name: &str, bytes: &[u8]);
+}
+
+/// The editor's context (to wake it when something the page was asked for comes in).
+static CTX: std::sync::OnceLock<eframe::egui::Context> = std::sync::OnceLock::new();
+
+/// Files picked with the browser's file chooser, by what asked for them.
+static FILES: std::sync::Mutex<Vec<(String, Vec<std::path::PathBuf>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Opens the browser's file chooser for `key` (`exts`: endings allowed, none: any). The files
+/// come in under /tmp/picked; `take_files(key)` has them once chosen (an empty list: cancelled).
+pub fn pick_files(key: &str, exts: &[&str], multiple: bool) {
+    let accept = exts.iter().map(|e| format!(".{}", e)).collect::<Vec<_>>().join(",");
+    let key = key.to_string();
+    wasm_bindgen_futures::spawn_local(async move {
+        let v = page_pick_files(&accept, multiple).await;
+        let list: js_sys::Array = v.dyn_into().unwrap_or_default();
+        let stamp = gex_core::time::system_now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let dir = Path::new("/tmp/picked").join(stamp.to_string());
+        let mut paths = Vec::new();
+        for e in list.iter() {
+            let Ok(e) = e.dyn_into::<js_sys::Array>() else { continue };
+            let name = e.get(0).as_string().unwrap_or_default().replace(['/', '\\'], "_");
+            let p = dir.join(&name);
+            let _ = gex_core::disk::create_dir_all(&dir);
+            if gex_core::disk::write(&p, js_sys::Uint8Array::new(&e.get(1)).to_vec()).is_ok() {
+                paths.push(p);
+            }
+        }
+        FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((key, paths));
+        if let Some(c) = CTX.get() {
+            c.request_repaint();
+        }
+    });
+}
+
+/// Whether files for `key` came in (and wait to be taken).
+pub fn has_files(key: &str) -> bool {
+    FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|(k, _)| k == key)
+}
+
+/// The files picked for `key`, once (None: nothing came in for it).
+pub fn take_files(key: &str) -> Option<Vec<std::path::PathBuf>> {
+    let mut f = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let i = f.iter().position(|(k, _)| k == key)?;
+    // (What they're used for shows on the next frame.)
+    if let Some(c) = CTX.get() {
+        c.request_repaint();
+    }
+    Some(f.remove(i).1)
 }
 
 /// Where projects opened from a folder on the computer are (Chrome, Edge).
@@ -249,7 +300,10 @@ pub async fn start(canvas_id: String) -> Result<(), JsValue> {
     let canvas: web_sys::HtmlCanvasElement = window.document().ok_or("no document")?.get_element_by_id(&canvas_id).ok_or("no canvas")?.dyn_into()?;
     let mut opts = eframe::WebOptions::default();
     opts.wgpu_options = gex_player::wgpu_configuration();
-    let r = eframe::WebRunner::new().start(canvas, opts, Box::new(move |cc| Ok(Box::new(crate::app::EditorApp::new(cc, None))))).await;
+    let r = eframe::WebRunner::new().start(canvas, opts, Box::new(move |cc| {
+        let _ = CTX.set(cc.egui_ctx.clone());
+        Ok(Box::new(crate::app::EditorApp::new(cc, None)))
+    })).await;
     match &r {
         Err(e) => say(&format!("GEX couldn't start: {:?}", e)),
         Ok(()) => {

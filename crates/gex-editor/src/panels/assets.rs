@@ -671,7 +671,7 @@ pub fn assets(ui: &mut egui::Ui, st: &mut EditorState) {
         let panel = ui.max_rect();
         let r = egui::Rect::from_min_max(egui::pos2(panel.left(), panel.bottom() - 24.0), panel.right_bottom());
         let mut row = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        if row.button("Import files…").tip(format!("Copies files from your computer into {}. Files dropped on the GEX window are imported too (a .zip is unpacked)", if st.asset_dir == "res://" { "the project's top folder".to_string() } else { st.asset_dir.trim_start_matches("res://").to_string() })).clicked() {
+        if row.button("Import files…").tip(format!("Copies files from your computer into {}. Files dropped on the GEX window are imported too (a .zip is unpacked)", if st.asset_dir == "res://" { "the project's top folder".to_string() } else { st.asset_dir.trim_start_matches("res://").to_string() })).clicked() || crate::appearance::dialog::waiting(crate::appearance::dialog::MANY) {
             let files = crate::appearance::dialog::open_many();
             if !files.is_empty() {
                 st.import_files(&files);

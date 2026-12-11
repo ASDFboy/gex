@@ -25,6 +25,9 @@ use crate::docs::Tip as _;
 use crate::state::EditorState;
 use crate::theme;
 
+#[cfg(target_arch = "wasm32")]
+mod web;
+
 /// Which repository a project is linked to (in its .gex folder: each computer's own).
 pub const LINK_FILE: &str = "github.ron";
 /// GitHub topic that marks repositories holding GEX projects (so they can be listed).
@@ -84,6 +87,10 @@ static GIT: std::sync::Mutex<(Option<PathBuf>, Option<Instant>)> = std::sync::Mu
 /// Where git is. Once found it's remembered; until then it's looked for again every few
 /// seconds at most (it may have just been installed).
 pub fn git_exe() -> Option<PathBuf> {
+    // (A browser syncs through GitHub's API instead.)
+    #[cfg(target_arch = "wasm32")]
+    return Some(PathBuf::from("git"));
+    #[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
     let mut g = GIT.lock().unwrap_or_else(|e| e.into_inner());
     if g.0.is_none() && g.1.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
         g.0 = find_git();
@@ -164,6 +171,9 @@ fn git_ok(dir: &Path, args: &[&str]) -> bool {
 /// The GitHub sign-in Git keeps (Git Credential Manager signs in, in the browser, the first time).
 /// `ask`: may open the sign-in (for what the person asked for); otherwise only what Git has.
 fn token(ask: bool) -> Result<String, String> {
+    #[cfg(target_arch = "wasm32")]
+    return web::token(ask);
+    #[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
     let mut c = if ask { git_signin_cmd(&gex_core::disk::temp_dir())? } else { git_cmd(&gex_core::disk::temp_dir())? };
     let mut child = c.args(["credential", "fill"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("couldn't run git: {}", e))?;
     {
@@ -189,6 +199,9 @@ static SIGNED_IN: std::sync::Mutex<String> = std::sync::Mutex::new(String::new()
 
 /// Tells Git a sign-in worked (`approve`: keep it) or didn't (`reject`: forget it, ask next time).
 fn tell(what: &str, token: &str) {
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
     let user = SIGNED_IN.lock().map(|u| u.clone()).unwrap_or_default();
     if let Ok(mut c) = git_cmd(&gex_core::disk::temp_dir()) {
         if let Ok(mut child) = c.args(["credential", what]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
@@ -204,6 +217,9 @@ fn tell(what: &str, token: &str) {
 
 /// Calls GitHub's API: (status, body). The sign-in goes to curl on its standard input.
 fn api(token: &str, method: &str, path: &str) -> Result<(u16, serde_json::Value), String> {
+    #[cfg(target_arch = "wasm32")]
+    return web::api_raw(token, method, path, None);
+    #[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
     let mut c = crate::update::curl_cmd();
     c.args(["-sS", "-X", method, "-K", "-", "-w", "\n%{http_code}", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28"]);
     c.arg(format!("https://api.github.com{}", path));
@@ -227,6 +243,9 @@ fn answer(mut c: Command, token: &str) -> Result<(u16, serde_json::Value), Strin
 
 /// GitHub calls with a body: the body goes in a file (curl's config already uses stdin).
 fn api_body(token: &str, method: &str, path: &str, body: &serde_json::Value) -> Result<(u16, serde_json::Value), String> {
+    #[cfg(target_arch = "wasm32")]
+    return web::api_raw(token, method, path, Some(body));
+    #[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
     let f = gex_core::disk::temp_dir().join(format!("gex-github-{}-{}.json", gex_core::disk::pid(), rand_tag()));
     gex_core::disk::write(&f, body.to_string()).map_err(|e| e.to_string())?;
     let mut c = crate::update::curl_cmd();
@@ -277,6 +296,9 @@ pub fn repo_name(project: &str) -> String {
 }
 
 fn computer() -> String {
+    if cfg!(target_arch = "wasm32") {
+        return "the browser".into();
+    }
     std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "a computer".into())
 }
 
@@ -370,6 +392,9 @@ pub fn sync(dir: &Path, l: &Link, merge: bool) -> Result<Synced, String> {
 /// A sync that sends (`push`) or only brings in. When the project here is file for file what
 /// GitHub has, nothing is committed or sent.
 pub fn sync_with(dir: &Path, l: &Link, merge: bool, push_too: bool) -> Result<Synced, String> {
+    #[cfg(target_arch = "wasm32")]
+    return web::sync_with(dir, l, merge, push_too);
+    #[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
     // A merge cut short (GEX closed in the middle): finished first.
     if dir.join(".git").join("MERGE_HEAD").fs_exists() {
         let _ = git(dir, &["add", "-A"]);
@@ -522,6 +547,12 @@ fn link(dir: &Path, name: &str, say: &dyn Fn(&str)) -> Result<Link, String> {
     drop(t);
     let l = Link { owner: login, repo: name.to_string(), email };
     say("Sending the project…");
+    #[cfg(target_arch = "wasm32")]
+    {
+        web::first_sync(dir, &l)?;
+        return Ok(l);
+    }
+    #[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
     if !dir.join(".git").fs_is_dir() {
         git(dir, &["init", "-q", "-b", BRANCH])?;
     }
@@ -600,6 +631,19 @@ fn get(r: &Repo, email: &str, base: &Path, say: &dyn Fn(&str)) -> Result<PathBuf
     }
     gex_core::disk::create_dir_all(base).map_err(|e| format!("couldn't make {}: {}", base.display(), e))?;
     say("Getting the project…");
+    #[cfg(target_arch = "wasm32")]
+    {
+        gex_core::disk::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        if let Err(e) = web::get_into(r, email, &dir) {
+            let _ = gex_core::disk::remove_dir_all(&dir);
+            return Err(format!("couldn't get it: {}", e));
+        }
+        if !dir.join(gex_core::project::PROJECT_FILE).fs_is_file() {
+            return Err(format!("{} doesn't have a GEX project in it", r.name));
+        }
+        return Ok(dir);
+    }
+    #[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
     let url = format!("https://github.com/{}/{}.git", r.owner, r.name);
     let cloned = git_signin_cmd(base)
         .and_then(|mut c| c.args(["clone", "-q", "-o", REMOTE, &url]).arg(&dir).stdin(Stdio::null()).output().map_err(|e| e.to_string()))
@@ -638,9 +682,30 @@ pub struct Syncer {
     pub waiting: bool,
     pub conflicts: Vec<String>,
     pub too_big: Vec<String>,
+    /// In a browser (no threads): each sync runs as the page's own work, answering here.
+    #[cfg(target_arch = "wasm32")]
+    done: Sender<Result<Option<Synced>, String>>,
+    #[cfg(target_arch = "wasm32")]
+    ctx: egui::Context,
 }
 
 impl Syncer {
+    /// Starts a sync job.
+    fn send(&self, job: Job) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Job::Sync { merge, all: _, push } = job;
+            let (d, l, done, ctx) = (self.dir.clone(), self.link.clone(), self.done.clone(), self.ctx.clone());
+            crate::bg::spawn(move || {
+                let _ = done.send(sync_with(&d, &l, merge, push).map(Some));
+                ctx.request_repaint();
+            });
+            true
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.tx.send(job).is_ok()
+    }
+
     pub fn start(ctx: &egui::Context, dir: &Path, link: Link) -> Syncer {
         let (tx, jobs) = channel::<Job>();
         let (done, rx) = channel();
@@ -661,9 +726,27 @@ impl Syncer {
                 }
             })
             .ok();
-        let mut s = Syncer { link, dir: dir.to_path_buf(), tx, rx, busy: false, busy_full: false, last_ok: None, problem: None, waiting: false, conflicts: Vec::new(), too_big: Vec::new() };
+        #[cfg(target_arch = "wasm32")]
+        let (done, _) = (done, jobs);
+        let mut s = Syncer {
+            link,
+            dir: dir.to_path_buf(),
+            tx,
+            rx,
+            busy: false,
+            busy_full: false,
+            last_ok: None,
+            problem: None,
+            waiting: false,
+            conflicts: Vec::new(),
+            too_big: Vec::new(),
+            #[cfg(target_arch = "wasm32")]
+            done,
+            #[cfg(target_arch = "wasm32")]
+            ctx: ctx.clone(),
+        };
         // Opening: the other computers' changes come in; this one's go up when it closes.
-        if s.tx.send(Job::Sync { merge: true, all: true, push: false }).is_ok() {
+        if s.send(Job::Sync { merge: true, all: true, push: false }) {
             s.busy = true;
             s.busy_full = true;
         }
@@ -672,7 +755,7 @@ impl Syncer {
 
     /// Syncs now, sending too (`merge`: bring in the other computers' changes too).
     pub fn now(&mut self, merge: bool) {
-        if !self.busy && self.tx.send(Job::Sync { merge, all: true, push: true }).is_ok() {
+        if !self.busy && self.send(Job::Sync { merge, all: true, push: true }) {
             self.busy = true;
             self.busy_full = true;
         }
@@ -711,6 +794,16 @@ impl Syncer {
     /// The project closing: what was saved here and isn't on GitHub yet goes up (waiting up to
     /// `wait`). Nothing to send: nothing to wait for.
     pub fn finish(self, wait: Duration) {
+        // In a browser: one sync now, if none is going on (it can't be waited for).
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = wait;
+            if !self.busy {
+                let _ = sync_with(&self.dir, &self.link, true, true);
+            }
+            return;
+        }
+        #[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
         let t = Instant::now();
         let mut busy = self.busy;
         while busy && t.elapsed() < wait {
@@ -807,6 +900,8 @@ fn sign_in(say: &dyn Fn(&str)) -> Result<Account, String> {
 fn sign_out() {
     let who = signed_in().map(|a| a.login).unwrap_or_default();
     let _ = gex_core::disk::remove_file(account_path());
+    #[cfg(target_arch = "wasm32")]
+    web::forget_token();
     if let Ok(mut c) = git_cmd(&gex_core::disk::temp_dir()) {
         if let Ok(mut child) = c.args(["credential", "reject"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
             if let Some(mut i) = child.stdin.take() {
@@ -848,11 +943,16 @@ pub struct Panel {
     pub got: Option<PathBuf>,
     /// Linking the open project failed: its GitHub page shows why (and tries again).
     pub link_failed: bool,
+    /// In a browser: the token being pasted (shown while asking for one).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    token: String,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    asking_token: bool,
 }
 
 impl Default for Panel {
     fn default() -> Self {
-        Panel { account: signed_in(), job: None, status: String::new(), error: String::new(), installing: false, name: String::new(), remote: Vec::new(), remote_error: String::new(), listing: None, listed: None, getting: None, got: None, link_failed: false }
+        Panel { account: signed_in(), job: None, status: String::new(), error: String::new(), installing: false, name: String::new(), remote: Vec::new(), remote_error: String::new(), listing: None, listed: None, getting: None, got: None, link_failed: false, token: String::new(), asking_token: false }
     }
 }
 
@@ -971,7 +1071,15 @@ impl Panel {
                             s.now(can_merge(st));
                         }
                     }
-                    Err(e) => self.error = e,
+                    Err(e) => {
+                        // (A token GitHub didn't take: another one is asked for.)
+                        #[cfg(target_arch = "wasm32")]
+                        if e.starts_with("GitHub didn't accept") || e.starts_with(SIGN_IN) {
+                            web::forget_token();
+                            self.asking_token = true;
+                        }
+                        self.error = e;
+                    }
                 },
             }
         }
@@ -1020,6 +1128,12 @@ impl Panel {
     }
 
     pub fn start_sign_in(&mut self, ctx: &egui::Context) {
+        // In a browser: a token pasted first (asked for under the button).
+        #[cfg(target_arch = "wasm32")]
+        if web::token(false).is_err() {
+            self.asking_token = true;
+            return;
+        }
         if self.job.is_none() {
             self.error.clear();
             self.job = Some(run(ctx, |say| Msg::SignedIn(sign_in(say))));
@@ -1051,7 +1165,28 @@ impl Panel {
         });
     }
 
-    fn progress(&self, ui: &mut egui::Ui) {
+    fn progress(&mut self, ui: &mut egui::Ui) {
+        #[cfg(target_arch = "wasm32")]
+        if self.asking_token && self.job.is_none() {
+            ui.add_space(4.0);
+            ui.label("In the browser, GEX signs in with a GitHub token: make one on GitHub (tick \"repo\", pick how long it lasts), then paste it here. It's kept in this browser only.");
+            ui.horizontal(|ui| {
+                if ui.button("Make a token on GitHub").clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(web::NEW_TOKEN));
+                }
+                ui.add(egui::TextEdit::singleline(&mut self.token).password(true).hint_text("ghp_…").desired_width(220.0));
+                if ui.add_enabled(!self.token.trim().is_empty(), egui::Button::new("Sign in")).clicked() {
+                    web::save_token(&self.token);
+                    self.token.clear();
+                    self.asking_token = false;
+                    self.start_sign_in(ui.ctx());
+                }
+                if ui.button("Cancel").clicked() {
+                    self.token.clear();
+                    self.asking_token = false;
+                }
+            });
+        }
         if self.job.is_some() {
             ui.horizontal(|ui| {
                 ui.spinner();

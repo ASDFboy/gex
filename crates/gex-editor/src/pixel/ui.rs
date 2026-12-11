@@ -487,6 +487,10 @@ pub(super) fn tab(ui: &mut egui::Ui, st: &mut EditorState, res: &str, kit: &mut 
         });
         run.dedup();
     }
+    // (A picture chosen in the browser's file chooser: the same command again, now with it.)
+    if here && crate::appearance::dialog::waiting("Pictures") {
+        run.push("picture_layer");
+    }
     let now = ctx.input(|i| i.time);
     for id in run {
         command(id, st, res, kit, ed, now);
