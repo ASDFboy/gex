@@ -421,8 +421,8 @@ To try it on one computer, Build the game, run it and host, then press Play in t
 join `"localhost"`. Over the internet everyone joins the same ZeroTier network (free; Tailscale
 works too) and uses the host's ZeroTier address (`MY_ADDRESS()` gives it), or the host forwards
 the port (TCP 7777) on their router. Windows counts ZeroTier networks as Public: when it asks
-about the firewall the first time a game hosts, tick Public too (in the editor, File → Work
-together → Allow GEX through the firewall does it).
+about the firewall the first time a game hosts, tick Public too. In the editor, Work together's
+**Play together** needs none of this: the game goes through the session.
 
 ## Waiting: tasks
 

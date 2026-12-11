@@ -106,6 +106,8 @@ pub struct Net {
     /// The host's players (0 until they say hello), or, when joined, just the host.
     peers: Vec<(u32, Conn)>,
     joining: Option<Receiver<Result<Conn, String>>>,
+    /// Hosting a game played together: players come through the editor (pipes).
+    incoming: Option<Receiver<Conn>>,
     next_id: u32,
     pub players: Vec<u32>,
     /// Every shared object, in every blueprint.
@@ -139,6 +141,7 @@ impl Net {
             listener: None,
             peers: Vec::new(),
             joining: None,
+            incoming: None,
             next_id: 2,
             players: Vec::new(),
             objects: HashMap::new(),
@@ -233,6 +236,38 @@ pub fn host(st: &mut WorldState, port: u16) -> Result<(), String> {
     n.host = true;
     n.players = vec![1];
     n.listener = Some(l);
+    st.net = Some(n);
+    Ok(())
+}
+
+/// Hosts a game played together from the editor: the other players' connections come through
+/// `incoming` (the editor passes them on through Work together; no port, works in a browser).
+pub fn host_pipes(st: &mut WorldState, incoming: Receiver<Conn>) -> Result<(), String> {
+    if let Some(n) = st.net.as_mut().filter(|n| n.auto && n.host) {
+        n.incoming = Some(incoming);
+        return Ok(());
+    }
+    if st.net.is_some() {
+        return Err("already in a multiplayer game".into());
+    }
+    let mut n = Net::new(&game_name(st));
+    n.me = 1;
+    n.host = true;
+    n.players = vec![1];
+    n.incoming = Some(incoming);
+    st.net = Some(n);
+    Ok(())
+}
+
+/// Joins a game played together from the editor, through `conn` (a pipe the editor passes on).
+pub fn join_pipe(st: &mut WorldState, conn: Conn) -> Result<(), String> {
+    if st.net.is_some() {
+        return Err("already in a multiplayer game".into());
+    }
+    let mut n = Net::new(&game_name(st));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = tx.send(Ok(conn));
+    n.joining = Some(rx);
     st.net = Some(n);
     Ok(())
 }
@@ -589,6 +624,9 @@ pub(crate) fn poll(st: &mut WorldState, dt: f64) -> Vec<Action> {
                 return actions;
             }
         }
+    }
+    if let Some(rx) = &n.incoming {
+        n.peers.extend(rx.try_iter().map(|c| (0, c)));
     }
     if let Some(l) = &n.listener {
         for _ in 0..16 {

@@ -121,6 +121,43 @@ fn run(ctx: &egui::Context, a: &mut EditorState, b: &mut EditorState, ms: u64) {
     }
 }
 
+/// Play together: Bob's game joins Ann's through the session (no game port), and stops with it.
+fn play_together(ctx: &egui::Context, a: &mut EditorState, b: &mut EditorState) {
+    let ctx = ctx.clone();
+    gex_core::disk::write(a.project.dir.join("scripts/net_test.jlb"), "DEF on_player_joined(id) {\n    PRINT(\"joined \" + id)\n}\nDEF on_connected(id) {\n    PRINT(\"connected \" + id)\n}\n").unwrap();
+    a.tree.objects[a.tree.root.unwrap()]
+        .scripts
+        .push("res://scripts/net_test.jlb".into());
+    run(&ctx, a, b, 2200);
+    assert!(b.tree.objects[b.tree.root.unwrap()]
+        .scripts
+        .iter()
+        .any(|s| s.ends_with("net_test.jlb")));
+    let mut s = a.collab.take().unwrap();
+    s.play_together(a);
+    a.collab = Some(s);
+    let t = Instant::now();
+    let said = |st: &EditorState, what: &str| st.logs.iter().any(|l| l.text == what);
+    while t.elapsed() < Duration::from_secs(10) && !(said(a, "joined 2") && said(b, "connected 2"))
+    {
+        tick(&ctx, a);
+        tick(&ctx, b);
+        a.pump_game();
+        b.pump_game();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        said(a, "joined 2") && said(b, "connected 2"),
+        "{:?} {:?}",
+        a.logs.iter().map(|l| &l.text).collect::<Vec<_>>(),
+        b.logs.iter().map(|l| &l.text).collect::<Vec<_>>()
+    );
+    // Ann stops: Bob's game stops too.
+    a.stop();
+    run(&ctx, a, b, 300);
+    assert!(b.playing.is_none(), "the host stopped the game");
+}
+
 fn wait_join(ctx: &egui::Context, a: &mut EditorState, j: &mut Session) {
     let t0 = Instant::now();
     while !j.ready {
@@ -236,6 +273,7 @@ fn two_editors_work_together() {
     run(&ctx, &mut a, &mut b, 300);
     let p = a.collab.as_ref().unwrap().people.iter().find(|p| p.name == "Bob").unwrap().clone();
     assert_eq!(p.p.cursor, Some([5.0, 6.0, 0.0]));
+    play_together(&ctx, &mut a, &mut b);
     // Ann removes Bob: he's told, and his computer can't come back this session.
     a.collab.as_mut().unwrap().kick(bob);
     run(&ctx, &mut a, &mut b, 300);
@@ -257,6 +295,7 @@ fn editors_work_together_through_the_relay() {
     if std::env::var("GEX_RELAY").is_err() {
         return;
     }
+    super::relay::TEST_RELAY.with(|t| t.set(true));
     let tmp = std::env::temp_dir().join(format!("gex-collab-relay-{}", gex_core::disk::pid()));
     let _ = gex_core::disk::remove_dir_all(&tmp);
     let a_dir = tmp.join("a");
@@ -284,6 +323,7 @@ fn editors_work_together_through_the_relay() {
     a.tree.objects[first].transform.position.x = 4321.0;
     run(&ctx, &mut a, &mut b, 600);
     assert_eq!(flat(&a.tree), flat(&b.tree), "the blueprints match");
+    play_together(&ctx, &mut a, &mut b);
     // Nobody sharing there: said so.
     let mut none = Session::join(&ctx, "Cy", &format!("{}00000000000000000000", RELAY_PREFIX), &code, &tmp.join("c"));
     wait_end(&ctx, &mut a, &mut none);

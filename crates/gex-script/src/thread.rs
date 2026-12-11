@@ -29,10 +29,14 @@ pub enum ToGame {
 }
 
 /// How a game started from the editor goes online by itself.
-#[derive(Clone, Debug)]
 pub enum NetStart {
     Host(u16),
     Join(String, u16),
+    /// Playing together through Work together: hosts, with the others' connections coming
+    /// through the receiver (pipes the editor carries).
+    HostPipes(std::sync::mpsc::Receiver<crate::wire::Conn>),
+    /// Joins the host's game through a pipe the editor carries.
+    JoinPipe(crate::wire::Conn),
 }
 
 pub enum FromGame {
@@ -282,9 +286,11 @@ impl Runner {
             }
             ToGame::Net(how) => {
                 let mut st = game.st.borrow_mut();
-                let r = match &how {
-                    NetStart::Host(port) => crate::net::host(&mut st, *port),
-                    NetStart::Join(addr, port) => crate::net::join(&mut st, addr, *port),
+                let r = match how {
+                    NetStart::Host(port) => crate::net::host(&mut st, port),
+                    NetStart::Join(addr, port) => crate::net::join(&mut st, &addr, port),
+                    NetStart::HostPipes(rx) => crate::net::host_pipes(&mut st, rx),
+                    NetStart::JoinPipe(c) => crate::net::join_pipe(&mut st, c),
                 };
                 match r {
                     Ok(()) => {

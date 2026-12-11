@@ -124,19 +124,15 @@ pub struct Panel {
     pub address: String,
     pub code: String,
     pub folder: String,
-    pub port: u16,
     pub message: String,
     pub say: String,
-    /// Windows Firewall: whether GEX's rule is there (checked once), and the rule being added.
-    pub(crate) firewall: Option<Option<bool>>,
-    pub(crate) firewall_job: Option<Receiver<Result<(), String>>>,
     /// Hosting, with people here: "Stop sharing" asks first.
     pub(crate) confirm_stop: bool,
 }
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { open: false, name: default_name(), address: String::new(), code: String::new(), folder: default_folder().to_string_lossy().into_owned(), port: DEFAULT_PORT, message: String::new(), say: String::new(), firewall: None, firewall_job: None, confirm_stop: false }
+        Panel { open: false, name: default_name(), address: String::new(), code: String::new(), folder: default_folder().to_string_lossy().into_owned(), message: String::new(), say: String::new(), confirm_stop: false }
     }
 }
 
@@ -179,33 +175,25 @@ pub fn window(ctx: &egui::Context, panel: &mut Panel, mut st: Option<&mut Editor
         theme::title(ui, "Share this project");
         match st {
             Some(st) => {
-                ui.horizontal(|ui| {
-                    // (A browser shares only through the relay: no port.)
-                    if !cfg!(target_arch = "wasm32") {
-                        ui.label("Port");
-                        ui.add(egui::DragValue::new(&mut panel.port).range(1024..=65535));
-                    }
-                    if ui.button("Start sharing").tip("Others can join and work on this project with you: they get a copy of it. You get an invite code to give them.").clicked() {
-                        match Session::host(ctx, st, &panel.name, panel.port) {
-                            Ok(s) => {
-                                st.collab = Some(s);
-                                panel.message.clear();
-                            }
-                            Err(e) => panel.message = e,
+                if ui.button("Start sharing").tip("Others can join and work on this project with you, from anywhere: they get a copy of it. You get an invite to give them.").clicked() {
+                    match Session::host(ctx, st, &panel.name, DEFAULT_PORT) {
+                        Ok(s) => {
+                            st.collab = Some(s);
+                            panel.message.clear();
                         }
+                        Err(e) => panel.message = e,
                     }
-                });
+                }
             }
             None => {
                 ui.label(RichText::new("Open a project to share it.").small().color(theme::text_dim()));
             }
         }
-        firewall_ui(ui, panel);
         ui.separator();
         theme::title(ui, "Join someone");
         egui::Grid::new("join").num_columns(2).show(ui, |ui| {
-            ui.label("Address");
-            let r = ui.add(egui::TextEdit::singleline(&mut panel.address).hint_text(format!("{}… or 192.168.1.20:7778", super::RELAY_PREFIX)).desired_width(280.0));
+            ui.label("Session");
+            let r = ui.add(egui::TextEdit::singleline(&mut panel.address).hint_text(format!("{}… (paste the whole invite here)", super::RELAY_PREFIX)).desired_width(280.0));
             // A pasted invite ("address  code") fills both.
             if r.changed() {
                 let parts: Vec<String> = panel.address.split_whitespace().map(str::to_string).collect();
@@ -246,44 +234,6 @@ pub fn window(ctx: &egui::Context, panel: &mut Panel, mut st: Option<&mut Editor
     out
 }
 
-/// Windows: whether others can get in through the firewall, and a button to let them.
-pub(crate) fn firewall_ui(ui: &mut egui::Ui, panel: &mut Panel) {
-    if !cfg!(windows) {
-        return;
-    }
-    if let Some(rx) = &panel.firewall_job {
-        match rx.try_recv() {
-            Ok(Ok(())) => {
-                panel.firewall = Some(Some(true));
-                panel.firewall_job = None;
-            }
-            Ok(Err(e)) => {
-                panel.message = e;
-                panel.firewall_job = None;
-            }
-            Err(_) => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Waiting for Windows' admin prompt…");
-                });
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
-                return;
-            }
-        }
-    }
-    let state = *panel.firewall.get_or_insert_with(crate::firewall::allowed);
-    if state == Some(true) {
-        ui.label(RichText::new("Windows Firewall lets others in on every network (ZeroTier too).").small().color(theme::green()));
-        return;
-    }
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Windows Firewall may block friends on ZeroTier.").small().color(theme::warn()));
-        if ui.small_button("Allow GEX through the firewall").tip("Windows treats ZeroTier, Tailscale and Hamachi networks as Public and blocks GEX on them unless it's allowed there. This lets GEX in on every network type, after a Windows admin prompt (once per computer, and again if GEX moves).").clicked() {
-            panel.firewall_job = Some(crate::firewall::allow());
-        }
-    });
-}
-
 pub(crate) fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorState) {
     let (mut stop, mut play) = (false, false);
     let s = st.collab.as_mut().unwrap();
@@ -294,42 +244,17 @@ pub(crate) fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorSt
             ui.label("Invite code");
             ui.label(RichText::new(&s.code).color(theme::accent()).monospace());
         });
-        // Every address, by network: friends on ZeroTier use the ZeroTier one, and so on; the
-        // relay works from anywhere (and is the only way in from a browser).
-        egui::Grid::new("invite").num_columns(3).show(ui, |ui| {
-            if !s.relay_address.is_empty() && s.relay_problem.is_none() {
-                ui.label(RichText::new("Anywhere").color(theme::text_dim()));
+        if s.relay_problem.is_none() {
+            ui.horizontal(|ui| {
+                ui.label("Session");
                 ui.label(RichText::new(&s.relay_address).color(theme::accent()).monospace());
-                if ui.small_button("Copy invite").tip("The relay address and the invite code together: works from anywhere, in GEX or in the browser (no port to open). The relay passes along only what's already encrypted.").clicked() {
-                    ui.ctx().copy_text(format!("{}  {}", s.relay_address, s.code));
-                }
-                ui.end_row();
+            });
+            if ui.button("Copy invite").tip("The session and the invite code together: they paste it into Join someone, in GEX or in the browser, from anywhere (no port to open).").clicked() {
+                ui.ctx().copy_text(format!("{}  {}", s.relay_address, s.code));
             }
-            for (ip, label) in &s.addrs {
-                ui.label(RichText::new(*label).color(if *label == "ZeroTier" { theme::orange() } else { theme::text_dim() }));
-                let a = format!("{}:{}", ip, s.port);
-                ui.label(RichText::new(&a).color(theme::accent()).monospace());
-                if ui.small_button("Copy invite").tip(format!("{} and the invite code together, for someone on your {} network: they paste it into Address", a, label)).clicked() {
-                    ui.ctx().copy_text(format!("{}  {}", a, s.code));
-                }
-                ui.end_row();
-            }
-        });
-        if let Some(p) = &s.relay_problem {
-            ui.label(RichText::new(format!("The relay isn't working ({}): only the addresses below work.", p)).small().color(theme::warn()));
+        } else if let Some(p) = &s.relay_problem {
+            ui.label(RichText::new(format!("Can't reach GEX's relay ({}): no one can join until it's back. Trying again…", p)).small().color(theme::warn()));
         }
-        if s.addrs.is_empty() && !cfg!(target_arch = "wasm32") {
-            ui.label(RichText::new("This computer isn't on a network.").color(theme::warn()));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if ui.small_button("Look again").tip("Joined ZeroTier or another network just now? This finds its address").clicked() {
-                s.addrs = gex_script::wire::addresses();
-            }
-            ui.label(RichText::new("Give these only to people you trust. \"Anywhere\" goes through GEX's relay; friends on your ZeroTier (or Tailscale, Hamachi) network can use that address; on the same Wi-Fi, the LAN one.").small().color(theme::text_dim()));
-        }
-        firewall_ui(ui, panel);
-        #[cfg(target_arch = "wasm32")]
         ui.label(RichText::new("Give it only to people you trust. It goes through GEX's relay, which passes along only what's already encrypted.").small().color(theme::text_dim()));
     } else if !s.editor {
         ui.label(RichText::new("View only: the host decides who can make changes.").color(theme::warn()));
@@ -350,7 +275,6 @@ pub(crate) fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorSt
         ui.horizontal(|ui| {
             swatch(ui, color(p.id));
             ui.label(&p.name);
-            ui.label(RichText::new(Session::doing(&p.p)).small().color(theme::text_dim()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if s.host {
                     if ui.small_button("Remove").tip("Takes them out of the session; their computer can't come back in this time").clicked() {
@@ -367,6 +291,10 @@ pub(crate) fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorSt
                 if ui.selectable_label(on, "Follow").tip("Go where they are: their blueprint, view and script (move the view to stop)").clicked() {
                     follow = Some(if on { None } else { Some(p.id) });
                 }
+                // What they're doing, in the room left (cut short rather than under the buttons).
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(Session::doing(&p.p)).small().color(theme::text_dim())).truncate());
+                });
             });
         });
     }
@@ -403,7 +331,7 @@ pub(crate) fn session_ui(ui: &mut egui::Ui, panel: &mut Panel, st: &mut EditorSt
     }
     ui.separator();
     ui.horizontal(|ui| {
-        if s.host && ui.button("Play together").tip("Plays this blueprint, and everyone's GEX joins the game (hosted on port 7777; scripts see IS_HOST, on_player_joined...)").clicked() {
+        if s.host && ui.button("Play together").tip("Plays this blueprint, and everyone's GEX joins the game, through Work together (scripts see IS_HOST, on_player_joined...)").clicked() {
             play = true;
         }
         if panel.confirm_stop && s.host && !s.people.is_empty() {

@@ -23,13 +23,20 @@ pub const PREFIX: &str = "relay:";
 /// The most put in one WebSocket message (Cloudflare takes up to 1 MiB).
 const CHUNK: usize = 512 << 10;
 
+// Tests share directly unless one turns the relay on for its thread (and GEX_RELAY is set).
+#[cfg(test)]
+thread_local! {
+    pub static TEST_RELAY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub fn relay_url() -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
     let o = std::env::var("GEX_RELAY").ok();
     #[cfg(target_arch = "wasm32")]
     let o = web_sys::window().and_then(|w| w.local_storage().ok().flatten()).and_then(|s| s.get_item("gex-relay").ok().flatten());
     let o = o.filter(|u| !u.trim().is_empty());
-    if cfg!(test) && o.is_none() {
+    #[cfg(test)]
+    if o.is_none() || !TEST_RELAY.with(|t| t.get()) {
         return None;
     }
     Some(o.unwrap_or_else(|| RELAY.into()).trim_end_matches('/').to_string())

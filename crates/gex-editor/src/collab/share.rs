@@ -427,15 +427,21 @@ impl Session {
             // The host's game ended: everyone's ends too.
             if self.playing_together.is_some() && st.playing.is_none() {
                 self.playing_together = None;
+                self.game_in = None;
                 self.send_all(&M::StopPlay);
             }
             return;
         }
-        if std::mem::take(&mut self.stop_play) && self.playing_together.take().is_some() && st.playing.is_some() {
-            st.stop();
-            self.chat.push(ChatLine { from: 0, name: String::new(), text: "The host stopped the game.".into() });
+        if std::mem::take(&mut self.stop_play) && self.playing_together.take().is_some() {
+            for p in &mut self.peers {
+                p.game = None;
+            }
+            if st.playing.is_some() {
+                st.stop();
+                self.chat.push(ChatLine { from: 0, name: String::new(), text: "The host stopped the game.".into() });
+            }
         }
-        let Some((bp, port)) = self.play.take() else { return };
+        let Some(bp) = self.play.take() else { return };
         // A game of its own running here gives way to the one played together.
         if st.playing.is_some() {
             st.stop();
@@ -444,9 +450,11 @@ impl Session {
             st.open_blueprint(&bp);
         }
         st.play();
-        let ip = self.host_ip.map(|ip| ip.to_string()).unwrap_or_else(|| self.address.0.clone());
+        let Some(host) = self.peers.iter_mut().find(|p| p.stage == Stage::Ready) else { return };
         if let Some(p) = &st.playing {
-            p.handle.go_online(gex_script::thread::NetStart::Join(ip, port));
+            let (game, mine) = gex_script::wire::Conn::pipe(("the host's game", "this game"));
+            p.handle.go_online(gex_script::thread::NetStart::JoinPipe(game));
+            host.game = Some(mine);
             self.playing_together = Some(bp);
             self.chat.push(ChatLine { from: 0, name: String::new(), text: "Playing together: your game joined the host's.".into() });
         }
@@ -461,10 +469,21 @@ impl Session {
             st.play();
         }
         let Some(p) = &st.playing else { return };
-        p.handle.go_online(gex_script::thread::NetStart::Host(GAME_PORT));
+        if self.game_in.is_some() {
+            return;
+        }
+        // The others' games come in through Work together (and the relay): no port to open.
+        let (tx, rx) = std::sync::mpsc::channel();
+        p.handle.go_online(gex_script::thread::NetStart::HostPipes(rx));
         let bp = st.blueprint_res.clone().unwrap_or_default();
         self.playing_together = Some(bp.clone());
-        self.send_all(&M::Play { bp, port: GAME_PORT });
+        for peer in &mut self.peers {
+            if peer.stage == Stage::Ready && peer.synced_sent {
+                super::game_pipe(&tx, peer);
+                peer.send(&M::Play { bp: bp.clone() });
+            }
+        }
+        self.game_in = Some(tx);
         self.chat.push(ChatLine { from: 0, name: String::new(), text: "Playing together: everyone's game joins this one.".into() });
     }
 

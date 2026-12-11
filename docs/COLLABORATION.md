@@ -6,11 +6,11 @@ see each other's changes as they happen.
 ## Starting
 
 **The one sharing:** open the project, then File → Work together → **Start sharing**. The window
-shows the **address** (like `192.168.1.20:7778`) and an **invite code** (like `7K2P-9QXM-4HDR-T6WN`).
+shows the **session** (like `relay:3f9a…`) and an **invite code** (like `7K2P-9QXM-4HDR-T6WN`).
 **Copy invite** copies both; send them to the people you want.
 
 **Everyone else:** on the project library, **Join someone…** (or File → Work together in the
-editor). Paste the invite into Address (it fills in the code too), and **Join**. The project is
+editor). Paste the invite into Session (it fills in the code too), and **Join**. The project is
 copied into a folder named after it, inside the folder shown (the one new projects go in). A bar
 shows the copy's progress, and the project opens when it's all there (the project open until then
 is saved first).
@@ -22,17 +22,11 @@ is saved first).
   shared. Files you *changed* in the copy meanwhile are replaced by the sharer's, but yours are
   kept beside the project in "Name (your changes)", and the chat says so.
 
-The window lists every address of the computer sharing, labelled by network, with the
-**ZeroTier** one first: friends on your ZeroTier network use that one (each address has its own
-**Copy invite**), friends on the same Wi-Fi the LAN one. Joined ZeroTier after sharing started?
-**Look again** finds it. Without ZeroTier (or Tailscale, Hamachi), the person sharing forwards
-the port (TCP 7778) on their router.
-
-**Windows Firewall:** Windows counts ZeroTier, Tailscale and Hamachi networks as Public and blocks
-programs there unless they're allowed (its first-time prompt only ticks Private). The Work
-together window says whether GEX is allowed; **Allow GEX through the firewall** fixes it on every
-network type after one Windows admin prompt, and removes any block Windows added if its prompt
-was cancelled. Only the person sharing needs it (and whoever hosts when playing together).
+Everything goes through GEX's relay (relay.ogb2.net, a small Cloudflare server), so it works
+from anywhere and in the browser editor, with no address, port or firewall to set up. The relay
+only passes bytes along: they're encrypted with keys made from the invite code, which never goes
+to it. If the relay drops, the one sharing tries again every few seconds and everyone else gets
+back in by themselves.
 
 ## What stays in step
 
@@ -95,7 +89,9 @@ see what they're doing, click it for the Work together window.
 ## Playing together
 
 The one sharing can press **Play together**: their game starts and hosts a multiplayer game,
-and everyone else's GEX starts playing the same blueprint and joins it. Scripts see it like any
+and everyone else's GEX starts playing the same blueprint and joins it. The game's traffic goes
+through Work together (and so the relay), so there's no port to open, and it works in the
+browser editor too. Scripts see it like any
 multiplayer game (`IS_HOST()`, `MY_ID()`, `on_player_joined`...; see
 [Multiplayer](SCRIPTING.md#multiplayer)), and their own `HOST_GAME` / `JOIN_GAME` calls are
 skipped. Anyone who joins the session while the game runs joins the game too, and a game someone

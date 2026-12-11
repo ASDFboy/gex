@@ -1392,6 +1392,73 @@ fn multiplayer_host_and_join() {
     assert_eq!(ps(&h).len(), 1);
 }
 
+/// Playing together from the editor: the games talk through pipes the editor carries (here
+/// passed straight across, as the editors would over Work together).
+#[test]
+fn multiplayer_through_pipes() {
+    let host = "DEF on_player_joined(id) {\n    PRINT(\"joined \" + id)\n}\nDEF on_player_left(id) {\n    PRINT(\"left \" + id)\n}\nDEF on_hello(t) {\n    PRINT(\"hello \" + t + \" from \" + SENDER())\n    NET_SEND(SENDER(), \"reply\", MY_ID())\n}\n";
+    let client = "DEF on_connected(id) {\n    PRINT(\"connected \" + id)\n    NET_EMIT(\"hello\", \"hi\")\n}\nDEF on_reply(n) {\n    PRINT(\"reply \" + n)\n}\n";
+    let files = [
+        (
+            "host.jblueprint",
+            r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://host.jlb"]))"#,
+        ),
+        (
+            "client.jblueprint",
+            r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://client.jlb"]))"#,
+        ),
+        ("host.jlb", host),
+        ("client.jlb", client),
+    ];
+    let pr = project("pipes", &files);
+    let mut h = Game::from_blueprint(pr.clone(), "res://host.jblueprint", None).unwrap();
+    let mut c = Game::from_blueprint(pr, "res://client.jblueprint", None).unwrap();
+    h.st.borrow_mut().blueprint = "res://main.jblueprint".into();
+    c.st.borrow_mut().blueprint = "res://main.jblueprint".into();
+    // The host editor's end of the host game's pipe, and the joined editor's end of its game's.
+    let (tx, rx) = std::sync::mpsc::channel();
+    crate::net::host_pipes(&mut h.st.borrow_mut(), rx).unwrap();
+    let (theirs, mut host_end) = crate::wire::Conn::pipe(("player", "host"));
+    tx.send(theirs).unwrap();
+    let (game, mut join_end) = crate::wire::Conn::pipe(("host", "me"));
+    crate::net::join_pipe(&mut c.st.borrow_mut(), game).unwrap();
+    let (mut hl, mut cl) = (Vec::new(), Vec::new());
+    for _ in 0..30 {
+        h.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+        c.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+        for f in host_end.recv() {
+            join_end.send_frame(&f);
+        }
+        for f in join_end.recv() {
+            host_end.send_frame(&f);
+        }
+        hl.extend(h.take_logs());
+        cl.extend(c.take_logs());
+    }
+    let text = |l: &Vec<crate::LogLine>| l.iter().map(|l| l.text.clone()).collect::<Vec<_>>();
+    let (ht, ct) = (text(&hl), text(&cl));
+    assert!(
+        !hl.iter().chain(&cl).any(|l| l.kind == LogKind::Error),
+        "{:?} {:?}",
+        ht,
+        ct
+    );
+    assert!(ht.contains(&"joined 2".to_string()), "{:?}", ht);
+    assert!(ht.contains(&"hello hi from 2".to_string()), "{:?}", ht);
+    assert!(
+        ct.contains(&"connected 2".to_string()) && ct.contains(&"reply 1".to_string()),
+        "{:?}",
+        ct
+    );
+    // The joined editor's end goes (its game left): the player leaves the host's game.
+    drop(host_end);
+    for _ in 0..5 {
+        h.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+        hl.extend(h.take_logs());
+    }
+    assert!(text(&hl).contains(&"left 2".to_string()), "{:?}", text(&hl));
+}
+
 #[test]
 fn timers_checkboxes_sliders_and_layout() {
     let blueprint = r#"(root: (name: "R", kind: Some(Object), scripts: ["res://r.jlb"], children: [

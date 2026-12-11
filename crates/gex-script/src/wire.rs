@@ -7,7 +7,9 @@
 use std::io::ErrorKind;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The biggest frame accepted (a whole asset file goes in one).
@@ -23,7 +25,7 @@ pub enum Frame {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub struct Conn {
+struct Sock {
     stream: TcpStream,
     /// Bytes read but not yet unwrapped (a browser's WebSocket frames, or the first bytes of a
     /// connection that may be one).
@@ -36,8 +38,6 @@ pub struct Conn {
     mode: Mode,
     /// Messages queued before it's known whether this is a browser.
     held: Vec<(u8, Vec<u8>)>,
-    /// When it was made.
-    born: std::time::Instant,
 }
 
 /// How the bytes travel: as they are (GEX to GEX), or in WebSocket frames (a game in a browser,
@@ -52,25 +52,11 @@ enum Mode {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-impl Conn {
-    pub fn new(stream: TcpStream) -> std::io::Result<Conn> {
-        Conn::with_mode(stream, Mode::Plain)
-    }
-
-    /// A connection a host accepted: another GEX game, or a game in a browser (WebSocket).
-    pub fn accepted(stream: TcpStream) -> std::io::Result<Conn> {
-        Conn::with_mode(stream, Mode::Detect)
-    }
-
-    fn with_mode(stream: TcpStream, mode: Mode) -> std::io::Result<Conn> {
+impl Sock {
+    fn with_mode(stream: TcpStream, mode: Mode) -> std::io::Result<Sock> {
         stream.set_nonblocking(true)?;
         let _ = stream.set_nodelay(true);
-        Ok(Conn { stream, raw: Vec::new(), inbuf: Vec::new(), in_pos: 0, out: Vec::new(), out_pos: 0, closed: false, mode, held: Vec::new(), born: std::time::Instant::now() })
-    }
-
-    /// How long ago it was made.
-    pub fn age(&self) -> std::time::Duration {
-        self.born.elapsed()
+        Ok(Sock { stream, raw: Vec::new(), inbuf: Vec::new(), in_pos: 0, out: Vec::new(), out_pos: 0, closed: false, mode, held: Vec::new() })
     }
 
     pub fn peer(&self) -> String {
@@ -104,22 +90,6 @@ impl Conn {
                 self.out.extend_from_slice(body);
             }
         }
-    }
-
-    /// Queues a message (sent by `flush`).
-    pub fn send<T: serde::Serialize>(&mut self, msg: &T) {
-        if let Ok(b) = serde_json::to_vec(msg) {
-            self.frame(0, &b);
-        }
-    }
-
-    /// Queues an already encoded JSON message (one received, to pass on).
-    pub fn send_json(&mut self, body: &[u8]) {
-        self.frame(0, body);
-    }
-
-    pub fn send_bytes(&mut self, body: &[u8]) {
-        self.frame(1, body);
     }
 
     /// Bytes still waiting to go out.
@@ -324,7 +294,7 @@ fn parse_frames(inbuf: &mut Vec<u8>, in_pos: &mut usize, closed: &mut bool) -> V
 /// In a browser, a game's connection to its host is a WebSocket (the only kind a page can
 /// open); the host sees it coming and answers in kind.
 #[cfg(target_arch = "wasm32")]
-pub struct Conn {
+struct Sock {
     inner: std::rc::Rc<WsInner>,
     inbuf: Vec<u8>,
     in_pos: usize,
@@ -341,15 +311,10 @@ struct WsInner {
 
 // The web game runs on one thread.
 #[cfg(target_arch = "wasm32")]
-unsafe impl Send for Conn {}
+unsafe impl Send for Sock {}
 
 #[cfg(target_arch = "wasm32")]
-impl Conn {
-    /// (A browser takes no connections.)
-    pub fn accepted(_: TcpStream) -> std::io::Result<Conn> {
-        Err(std::io::ErrorKind::Unsupported.into())
-    }
-
+impl Sock {
     pub fn peer(&self) -> String {
         self.inner.ws.url()
     }
@@ -372,20 +337,6 @@ impl Conn {
         }
     }
 
-    pub fn send<T: serde::Serialize>(&mut self, msg: &T) {
-        if let Ok(b) = serde_json::to_vec(msg) {
-            self.frame(0, &b);
-        }
-    }
-
-    pub fn send_json(&mut self, body: &[u8]) {
-        self.frame(0, body);
-    }
-
-    pub fn send_bytes(&mut self, body: &[u8]) {
-        self.frame(1, body);
-    }
-
     pub fn backlog(&self) -> usize {
         self.inner.ws.buffered_amount() as usize
     }
@@ -403,9 +354,204 @@ impl Conn {
 }
 
 #[cfg(target_arch = "wasm32")]
-impl Drop for Conn {
+impl Drop for Sock {
     fn drop(&mut self) {
         let _ = self.inner.ws.close();
+    }
+}
+
+/// A game's connection: a socket (TCP, or a WebSocket in a browser), or a pipe to the editor,
+/// which carries it to the others through Work together (playing together: no port to open).
+pub struct Conn {
+    way: Way,
+    pub closed: bool,
+    born: gex_core::time::Instant,
+}
+
+enum Way {
+    Sock(Sock),
+    Pipe(Pipe),
+}
+
+/// One end of a pipe: frames to the other end, and how many bytes sent it hasn't taken yet.
+struct Pipe {
+    tx: Sender<Frame>,
+    rx: Receiver<Frame>,
+    sent: Arc<AtomicUsize>,
+    took: Arc<AtomicUsize>,
+    peer: String,
+}
+
+impl Conn {
+    fn of(way: Way) -> Conn {
+        Conn {
+            way,
+            closed: false,
+            born: gex_core::time::Instant::now(),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn new(stream: TcpStream) -> std::io::Result<Conn> {
+        Ok(Conn::of(Way::Sock(Sock::with_mode(stream, Mode::Plain)?)))
+    }
+
+    /// A connection a host accepted: another GEX game, or a game in a browser (WebSocket).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn accepted(stream: TcpStream) -> std::io::Result<Conn> {
+        Ok(Conn::of(Way::Sock(Sock::with_mode(stream, Mode::Detect)?)))
+    }
+
+    /// (A browser takes no connections.)
+    #[cfg(target_arch = "wasm32")]
+    pub fn accepted(_: TcpStream) -> std::io::Result<Conn> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
+    /// Two connected ends: what's sent on one arrives at the other. `peers`: what each end
+    /// calls the other.
+    pub fn pipe(peers: (&str, &str)) -> (Conn, Conn) {
+        let (ta, rb) = channel();
+        let (tb, ra) = channel();
+        let (a_sent, b_sent) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let a = Pipe {
+            tx: ta,
+            rx: ra,
+            sent: a_sent.clone(),
+            took: b_sent.clone(),
+            peer: peers.0.to_string(),
+        };
+        let b = Pipe {
+            tx: tb,
+            rx: rb,
+            sent: b_sent,
+            took: a_sent,
+            peer: peers.1.to_string(),
+        };
+        (Conn::of(Way::Pipe(a)), Conn::of(Way::Pipe(b)))
+    }
+
+    /// How long ago it was made.
+    pub fn age(&self) -> std::time::Duration {
+        self.born.elapsed()
+    }
+
+    pub fn peer(&self) -> String {
+        match &self.way {
+            Way::Sock(s) => s.peer(),
+            Way::Pipe(p) => p.peer.clone(),
+        }
+    }
+
+    /// Whether this is a game in a browser (joined straight to this host's port).
+    pub fn is_browser(&self) -> bool {
+        matches!(&self.way, Way::Sock(s) if s.is_browser())
+    }
+
+    fn frame(&mut self, kind: u8, body: &[u8]) {
+        if self.closed {
+            return;
+        }
+        match &mut self.way {
+            Way::Sock(s) => {
+                s.frame(kind, body);
+                self.closed |= s.closed;
+            }
+            Way::Pipe(p) => {
+                if p.sent.load(Ordering::Relaxed) + body.len() > MAX_BACKLOG {
+                    self.closed = true;
+                    return;
+                }
+                p.sent.fetch_add(body.len(), Ordering::Relaxed);
+                let f = if kind == 1 {
+                    Frame::Bytes(body.to_vec())
+                } else {
+                    Frame::Json(body.to_vec())
+                };
+                if p.tx.send(f).is_err() {
+                    self.closed = true;
+                }
+            }
+        }
+    }
+
+    /// Queues a message (sent by `flush`).
+    pub fn send<T: serde::Serialize>(&mut self, msg: &T) {
+        if let Ok(b) = serde_json::to_vec(msg) {
+            self.frame(0, &b);
+        }
+    }
+
+    /// Queues an already encoded JSON message (one received, to pass on).
+    pub fn send_json(&mut self, body: &[u8]) {
+        self.frame(0, body);
+    }
+
+    pub fn send_bytes(&mut self, body: &[u8]) {
+        self.frame(1, body);
+    }
+
+    /// Passes on a frame as it came.
+    pub fn send_frame(&mut self, f: &Frame) {
+        match f {
+            Frame::Json(b) => self.frame(0, b),
+            Frame::Bytes(b) => self.frame(1, b),
+        }
+    }
+
+    /// Bytes still waiting to go out.
+    pub fn backlog(&self) -> usize {
+        match &self.way {
+            Way::Sock(s) => s.backlog(),
+            Way::Pipe(p) => p.sent.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Sends what the socket takes now; the rest waits for the next call.
+    pub fn flush(&mut self) {
+        if let Way::Sock(s) = &mut self.way {
+            if !self.closed {
+                s.flush();
+                self.closed |= s.closed;
+            }
+        }
+    }
+
+    /// Every whole frame that has arrived.
+    pub fn recv(&mut self) -> Vec<Frame> {
+        if self.closed {
+            return Vec::new();
+        }
+        match &mut self.way {
+            Way::Sock(s) => {
+                let f = s.recv();
+                self.closed |= s.closed;
+                f
+            }
+            Way::Pipe(p) => {
+                let mut out = Vec::new();
+                loop {
+                    match p.rx.try_recv() {
+                        Ok(f) => {
+                            let n = match &f {
+                                Frame::Json(b) | Frame::Bytes(b) => b.len(),
+                            };
+                            p.took.fetch_sub(
+                                n.min(p.took.load(Ordering::Relaxed)),
+                                Ordering::Relaxed,
+                            );
+                            out.push(f);
+                        }
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => {
+                            self.closed = true;
+                            break;
+                        }
+                    }
+                }
+                out
+            }
+        }
     }
 }
 
@@ -443,7 +589,7 @@ pub fn connect_game(address: &str, port: u16) -> Receiver<Result<Conn, String>> 
         let (i1, t1) = (std::rc::Rc::downgrade(&inner), tx.clone());
         let open = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
             if let (Some(inner), Some(tx)) = (i1.upgrade(), t1.borrow_mut().take()) {
-                let _ = tx.send(Ok(Conn { inner, inbuf: Vec::new(), in_pos: 0, closed: false }));
+                let _ = tx.send(Ok(Conn::of(Way::Sock(Sock { inner, inbuf: Vec::new(), in_pos: 0, closed: false }))));
             }
         });
         let i2 = std::rc::Rc::downgrade(&inner);
@@ -618,7 +764,7 @@ impl Framer {
     }
 }
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::AtomicBool;
 
 impl Link {
     pub fn new(stream: TcpStream, wake: Waker) -> std::io::Result<Link> {

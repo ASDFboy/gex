@@ -48,10 +48,9 @@ mod share;
 mod window;
 pub(crate) use window::*;
 
+/// Direct connections (only without a relay: tests).
 pub const DEFAULT_PORT: u16 = 7778;
-/// Where games played together host.
-const GAME_PORT: u16 = 7777;
-const PROTOCOL: u32 = 2;
+const PROTOCOL: u32 = 3;
 /// Files bigger than this aren't shared.
 const MAX_FILE: u64 = 256 << 20;
 const MAX_PEOPLE: usize = 16;
@@ -196,7 +195,9 @@ pub(crate) enum M {
     Chat { from: u32, text: String },
     Role { id: u32, editor: bool },
     Kicked,
-    Play { bp: String, port: u16 },
+    /// The host started playing together: play this blueprint; the game's traffic comes and
+    /// goes in sealed kind-2 messages (a game frame's kind byte and body; empty: the game left).
+    Play { bp: String },
     /// The host stopped the game played together.
     StopPlay,
 }
@@ -262,12 +263,15 @@ struct Peer {
     offered: HashMap<String, u64>,
     /// When the connection came (to drop ones that never finish saying hello).
     since: Instant,
+    /// Playing together: this end of the pipe to the game here (hosting: the host's game's
+    /// connection for them; joined: this computer's game's connection to the host's).
+    game: Option<gex_script::wire::Conn>,
 }
 
 impl Peer {
     fn new(link: Link) -> Peer {
         let ip = link.peer_ip();
-        Peer { id: 0, link, ip, stage: Stage::Hi, out: None, inn: None, nonce: Vec::new(), queue: VecDeque::new(), synced_sent: false, asked: false, incoming: None, incoming_asset: false, editor: true, schemes: Vec::new(), assets: VecDeque::new(), offered: HashMap::new(), since: Instant::now() }
+        Peer { id: 0, link, ip, stage: Stage::Hi, out: None, inn: None, nonce: Vec::new(), queue: VecDeque::new(), synced_sent: false, asked: false, incoming: None, incoming_asset: false, editor: true, schemes: Vec::new(), assets: VecDeque::new(), offered: HashMap::new(), since: Instant::now(), game: None }
     }
     fn hi(&mut self, m: &Hi) {
         if let Ok(b) = serde_json::to_vec(m) {
@@ -284,6 +288,25 @@ impl Peer {
         self.send(&M::Asset { path: path.to_string() });
         if let Some(c) = self.out.as_mut() {
             let sealed = c.seal(1, bytes);
+            self.link.send_bytes(&sealed);
+        }
+    }
+    /// A frame from the game here to theirs (`None`: the game here left).
+    fn send_game(&mut self, f: Option<&Frame>) {
+        let mut b = Vec::new();
+        match f {
+            Some(Frame::Json(x)) => {
+                b.push(0);
+                b.extend_from_slice(x);
+            }
+            Some(Frame::Bytes(x)) => {
+                b.push(1);
+                b.extend_from_slice(x);
+            }
+            None => {}
+        }
+        if let Some(c) = self.out.as_mut() {
+            let sealed = c.seal(2, &b);
             self.link.send_bytes(&sealed);
         }
     }
@@ -362,8 +385,6 @@ pub struct Session {
     /// Uids to object ids in the blueprint open here, for drawing others' selections.
     ids: (String, HashMap<u64, ObjectId>),
     busy: bool,
-    /// Hosting: this computer's addresses, labelled by network (ZeroTier first).
-    pub addrs: Vec<(String, &'static str)>,
     /// Through the relay: hosting, every joiner that came that way; joined, the host.
     relay: Option<relay::Relay>,
     /// Hosting: the relay address to give ("relay:<room>"); why the relay isn't working, if not.
@@ -397,14 +418,17 @@ pub struct Session {
     /// Following someone: their blueprint, view and script.
     pub following: Option<u32>,
     followed_script: String,
-    /// The host started playing together: (blueprint, port).
-    play: Option<(String, u16)>,
+    /// The host started playing together: the blueprint.
+    play: Option<String>,
     /// Hosting: playing together (the blueprint), for people who join meanwhile. Joined: the
     /// game here was started by the host's.
     playing_together: Option<String>,
     stop_play: bool,
-    /// Joined: the host's address as this computer sees it (for playing together).
-    host_ip: Option<IpAddr>,
+    /// Hosting, playing together: where new players' connections go to the game here.
+    game_in: Option<std::sync::mpsc::Sender<gex_script::wire::Conn>>,
+    /// Hosting: the relay room, and when to try it again after it dropped.
+    relay_room: String,
+    relay_retry: Option<Instant>,
 }
 
 pub fn default_name() -> String {
@@ -566,7 +590,6 @@ impl Session {
             ended: None,
             ids: (String::new(), HashMap::new()),
             busy: false,
-            addrs: Vec::new(),
             asked_assets: HashSet::new(),
             fetching: HashSet::new(),
             waiting: HashMap::new(),
@@ -585,7 +608,9 @@ impl Session {
             play: None,
             playing_together: None,
             stop_play: false,
-            host_ip: None,
+            game_in: None,
+            relay_room: String::new(),
+            relay_retry: None,
             relay: None,
             relay_address: String::new(),
             relay_problem: None,
@@ -595,15 +620,18 @@ impl Session {
     /// Shares the open project.
     pub fn host(ctx: &egui::Context, st: &EditorState, name: &str, port: u16) -> Result<Session, String> {
         let mut s = Session::new(name, st.project.dir.clone(), ctx);
-        // Directly (not in a browser, which can't take connections) and through the relay.
-        if !cfg!(target_arch = "wasm32") {
-            let l = TcpListener::bind(("0.0.0.0", port)).map_err(|e| format!("can't use port {}: {}", port, e))?;
-            s.listener = Some(Listener::new(l, s.waker.clone()).map_err(|e| e.to_string())?);
-        }
+        // Through the relay: from anywhere, no port to open. (Without one, as in tests,
+        // directly on `port`.)
         let room = relay::new_room();
         s.relay = relay::Relay::host(&room, s.waker.clone());
         if s.relay.is_some() {
             s.relay_address = format!("{}{}", relay::PREFIX, room);
+            s.relay_room = room;
+        } else if cfg!(target_arch = "wasm32") {
+            return Err("there's no relay to share through".into());
+        } else {
+            let l = TcpListener::bind(("0.0.0.0", port)).map_err(|e| format!("can't use port {}: {}", port, e))?;
+            s.listener = Some(Listener::new(l, s.waker.clone()).map_err(|e| e.to_string())?);
         }
         s.me = 1;
         s.host = true;
@@ -613,7 +641,6 @@ impl Session {
         s.code = new_code();
         s.project = st.project.config.name.clone();
         s.token = share_id(&st.project.dir);
-        s.addrs = gex_script::wire::addresses();
         s.scan(true);
         s.status = format!("Sharing {}", s.project);
         Ok(s)
@@ -623,11 +650,14 @@ impl Session {
     pub fn join(ctx: &egui::Context, name: &str, address: &str, code: &str, folder: &Path) -> Session {
         let mut s = Session::new(name, folder.to_path_buf(), ctx);
         s.code = code.to_string();
-        // Through the relay ("relay:<room>").
-        if let Some(room) = address.trim().strip_prefix(relay::PREFIX) {
-            s.relay = Some(relay::Relay::join(room.trim(), s.waker.clone()));
+        // Through the relay ("relay:<room>", or just the room).
+        let a = address.trim();
+        let room = a.strip_prefix(relay::PREFIX).map(str::trim).or_else(|| (a.len() == 20 && a.chars().all(|c| c.is_ascii_hexdigit())).then_some(a));
+        if let Some(room) = room {
+            let room = room.to_ascii_lowercase();
+            s.relay = Some(relay::Relay::join(&room, s.waker.clone()));
             s.status = "Connecting through the relay…".into();
-            s.address = (address.trim().to_string(), 0);
+            s.address = (format!("{}{}", relay::PREFIX, room), 0);
             return s;
         }
         let (h, p) = gex_script::wire::split_address(address, DEFAULT_PORT);
@@ -645,11 +675,30 @@ impl Session {
         p.asked = true;
         p.nonce = random::<16>().to_vec();
         p.hi(&Hi::Hi { v: PROTOCOL, nonce: p.nonce.clone() });
-        self.host_ip = p.ip;
         self.hello_at = Some(Instant::now());
         self.peers.push(p);
         if self.reconnect.is_none() {
             self.status = "Connected, checking the invite code…".into();
+        }
+    }
+
+    /// Playing together: what each game here sent goes to the others' (and a game that ended
+    /// is told).
+    fn pump_games(&mut self) {
+        for p in &mut self.peers {
+            let Some(g) = &mut p.game else { continue };
+            let frames = g.recv();
+            let ended = g.closed || p.link.backlog() > gex_script::wire::MAX_BACKLOG;
+            if !frames.is_empty() {
+                self.busy = true;
+            }
+            for f in &frames {
+                p.send_game(Some(f));
+            }
+            if ended {
+                p.game = None;
+                p.send_game(None);
+            }
         }
     }
 
@@ -1010,6 +1059,14 @@ impl Session {
 }
 
 /// Once a frame: the network, files, blueprints, scripts, where everyone is, following.
+/// Hosting, playing together: a new pipe to the game here for `p`'s game.
+fn game_pipe(game_in: &std::sync::mpsc::Sender<gex_script::wire::Conn>, p: &mut Peer) {
+    let (theirs, mine) = gex_script::wire::Conn::pipe((&format!("player {}", p.id), "the host's game"));
+    if game_in.send(theirs).is_ok() {
+        p.game = Some(mine);
+    }
+}
+
 pub fn tick(ctx: &egui::Context, st: &mut EditorState) {
     let Some(mut s) = st.collab.take() else { return };
     s.frame = ctx.cumulative_frame_nr();
@@ -1024,6 +1081,7 @@ pub fn tick(ctx: &egui::Context, st: &mut EditorState) {
         s.follow(st);
         s.start_play(st);
     }
+    s.pump_games();
     s.flush_relay();
     s.wake(ctx);
     st.collab = Some(s);
@@ -1127,10 +1185,15 @@ impl Session {
             let (down, refused) = (r.down.clone(), r.refused);
             if self.host {
                 came = links;
+                if r.up {
+                    self.relay_problem = None;
+                }
                 if let Some(why) = down {
-                    // (Direct connections still work; the relay address doesn't, for now.)
+                    // No one can join until it's back: try again in a few seconds (people
+                    // here get back in by themselves).
                     self.relay_problem = Some(why);
                     self.relay = None;
+                    self.relay_retry = Some(Instant::now() + Duration::from_secs(5));
                 }
             } else {
                 for link in links {
@@ -1146,6 +1209,10 @@ impl Session {
                     }
                 }
             }
+        }
+        if self.host && self.relay.is_none() && self.relay_retry.is_some_and(|t| Instant::now() >= t) {
+            self.relay_retry = None;
+            self.relay = relay::Relay::host(&self.relay_room, self.waker.clone());
         }
         let socks: Vec<Link> = match &self.listener {
             Some(l) => l.rx.try_iter().filter_map(|sock| Link::new(sock, self.waker.clone()).ok()).collect(),
@@ -1177,7 +1244,7 @@ impl Session {
         } else if self.hello_at.is_some_and(|t| t.elapsed() > HANDSHAKE_FOR) {
             self.hello_at = None;
             if !self.opened {
-                self.ended = Some(format!("no answer from {}:{} (is that the right address and port, and is it sharing?)", self.address.0, self.address.1));
+                self.ended = Some(if self.address.1 == 0 { "no answer from the host (is it still sharing?)".to_string() } else { format!("no answer from {}:{} (is that the right address and port, and is it sharing?)", self.address.0, self.address.1) });
                 return;
             }
             for p in &mut self.peers {
@@ -1200,8 +1267,9 @@ impl Session {
                     p.synced_sent = true;
                     synced = true;
                     // Playing together already: their game joins too.
-                    if let Some(bp) = &self.playing_together {
-                        p.send(&M::Play { bp: bp.clone(), port: GAME_PORT });
+                    if let (Some(bp), Some(tx)) = (&self.playing_together, &self.game_in) {
+                        game_pipe(tx, p);
+                        p.send(&M::Play { bp: bp.clone() });
                     }
                 }
             }
@@ -1274,6 +1342,12 @@ impl Session {
                                 }
                                 Ok(m) => items.push((i, Item::Msg(m))),
                                 Err(_) => {}
+                            },
+                            // Playing together: a game frame for the game here.
+                            Some((2, b)) => match (b.split_first(), p.game.as_mut()) {
+                                (None, _) => p.game = None,
+                                (Some((k, body)), Some(g)) => g.send_frame(&if *k == 1 { Frame::Bytes(body.to_vec()) } else { Frame::Json(body.to_vec()) }),
+                                _ => {}
                             },
                             Some((1, bytes)) => {
                                 if let Some(path) = p.incoming.take() {

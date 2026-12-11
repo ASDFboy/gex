@@ -45,7 +45,6 @@ mod sprites;
 mod update;
 mod github;
 mod collab;
-mod firewall;
 mod view_tools;
 mod docks;
 mod neo_ui;

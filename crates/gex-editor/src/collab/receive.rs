@@ -352,9 +352,9 @@ impl Session {
                     x.editor = editor;
                 }
             }
-            M::Play { bp, port } => {
+            M::Play { bp } => {
                 if safe_res(&bp) {
-                    self.play = Some((bp, port));
+                    self.play = Some(bp);
                 }
             }
             M::StopPlay => self.stop_play = true,
