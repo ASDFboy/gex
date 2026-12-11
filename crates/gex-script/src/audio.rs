@@ -443,9 +443,9 @@ impl Audio {
             for id in &ids {
                 self.players[id].pause();
             }
-            let music = self.music.as_ref().is_some_and(|m| !m.is_paused());
+            let music = self.music.as_ref().is_some_and(|m| !m.1.is_paused());
             if music {
-                self.music.as_ref().unwrap().pause();
+                self.music.as_ref().unwrap().1.pause();
             }
             self.held = Some((ids, music));
         } else if !on {
@@ -456,7 +456,7 @@ impl Audio {
                     }
                 }
                 if let (true, Some(m)) = (music, &self.music) {
-                    m.play();
+                    m.1.play();
                 }
             }
         }
