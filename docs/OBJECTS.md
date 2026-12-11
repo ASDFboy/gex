@@ -128,6 +128,12 @@ UI objects are drawn on top of the game at fixed screen positions (they ignore c
 the position is its top-left corner; with `center` it's its middle, so a 200-wide panel at
 x 640 spans 540 to 740.
 
+**Sticking to the window's edges.** Tick **Anchored** on a UI object and it sticks to the
+window edge its `anchor` names: a `top_left` health bar stays in the window's top-left corner and
+a `bottom_right` minimap in its bottom-right corner when the window is wider or taller than the
+game (scale mode `expand`, and phones). What's under it comes along. Off (the default), it stays
+in the game's own window-sized box in the middle.
+
 | Kind | What it is | Main properties | Events |
 |---|---|---|---|
 | `Panel` | a box to put other UI on | `width`, `height`, `color`, `border_color`, `border`, `radius`, `texture`, `slice` | |

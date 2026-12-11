@@ -34,3 +34,6 @@ paths:
 
 ## Instances
 - An instance (and each object inside one) follows its blueprint in everything not set on it; what's set on it (Object::overridden: property names, `@position` and the other transform parts, `@visible`) stays until reset with the undo-arrow button beside it in Properties. Edits mark what they change (state/overrides.rs compares with the undo step from before). Format 3 writes only the set transform parts (`placed`); older files' whole instance transforms keep the parts that differ from the blueprint, as set.
+
+## UI
+- `anchored` (every UI kind with `anchor`, default off) pins it and what's under it to the window edge its anchor names when more than the design size shows (scale mode expand): `render::pin_to_window` at paint time (player and editor's game camera). The owner chose a per-object switch, not always-on.

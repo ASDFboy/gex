@@ -18,7 +18,7 @@ use crate::theme;
 
 const SEL: [f32; 4] = [0.4, 0.75, 0.96, 1.0];
 
-pub use gex_player::paint::{bar_color, input_keys, key_name, mouse_buttons, paint_fade, paint_list, ui_mapping};
+pub use gex_player::paint::{bar_color, input_keys, key_name, mouse_buttons, paint_fade, paint_list, ui_mapping, ui_visible};
 
 fn grid_2d(o: &mut Overlay, cams: &Cameras) {
     let g = crate::view_tools::prefs().grid;
@@ -779,12 +779,15 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         let scale = if world_ui { st.cam2.zoom / ppp } else { map_ui.1 };
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         child.set_clip_rect(if game_cam { view_rect } else { rect });
-        let ev = crate::ui_layer::paint_ui(&mut child, &list.ui, design, &map, scale, playing && game_cam, &mut st.ui_images, &st.vfs);
+        // Seen through the game camera, anchored UI sticks to the view's edges as in the game.
+        let pinned = if world_ui { None } else { gex_core::render::pin_to_window(&list.ui, design, ui_visible(&list.display, design, view_rect)) };
+        let ui_items = pinned.as_deref().unwrap_or(&list.ui);
+        let ev = crate::ui_layer::paint_ui(&mut child, ui_items, design, &map, scale, playing && game_cam, &mut st.ui_images, &st.vfs);
         // Editing: on top of the UI, faint outlines of Rows, Columns, Grids and ScrollBoxes (they
         // show nothing in the game) and the selected UI objects' outlines.
         if !playing && !st.mode_3d {
             let p = child.painter();
-            for u in &list.ui {
+            for u in ui_items {
                 let selected = st.selected == Some(u.object) || st.selection.contains(&u.object);
                 if !selected && !u.kind.is_layout() {
                     continue;
