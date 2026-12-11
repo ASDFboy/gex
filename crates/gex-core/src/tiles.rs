@@ -137,8 +137,9 @@ impl Grid {
 
 /// Reads a TileMap2D's `tiles` text. Blank or "." cells are empty; "|" also ends a row.
 pub fn parse(text: &str) -> Grid {
-    let (mut col0, mut row0, mut text) = (0, 0, text.trim_start());
-    if let Some(rest) = text.strip_prefix('@') {
+    // (Leading blank lines are empty rows: only an "@" header line is taken off.)
+    let (mut col0, mut row0, mut text) = (0, 0, text);
+    if let Some(rest) = text.trim_start_matches([' ', '\t']).strip_prefix('@') {
         let (head, body) = rest.split_once(['\n', '|']).unwrap_or((rest, ""));
         let mut it = head.split(',').map(|v| v.trim().parse::<i32>().unwrap_or(0).clamp(-MAX_CELLS, 0));
         col0 = it.next().unwrap_or(0);
@@ -222,8 +223,9 @@ mod tests {
 
     #[test]
     fn tiles_go_left_of_and_above_the_origin() {
-        // An old map reads and writes the same text.
+        // An old map reads and writes the same text (blank rows at the top too).
         assert_eq!(parse("1,2\n3").to_text(), "1,2\n3");
+        assert_eq!(parse("\n\n5").get(0, 2), 5);
         let mut g = parse("1,2\n3");
         g.set(-2, -1, 5);
         assert_eq!((g.col0, g.row0), (-2, -1));

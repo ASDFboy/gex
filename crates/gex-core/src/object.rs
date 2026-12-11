@@ -280,6 +280,7 @@ impl ObjectKind {
                 ("solid_tiles", Text(String::new())),
                 ("ramps_up", Text(String::new())),
                 ("ramps_down", Text(String::new())),
+                ("one_way_tiles", Text(String::new())),
                 ("layer", Num(0.0)),
                 ("color", Color([1.0; 4])),
                 ("parallax_x", Num(1.0)),
@@ -661,6 +662,7 @@ impl ObjectKind {
                 ("modulate", Color([1.0; 4])),
                 ("layer", Text(String::new())),
                 ("mask", Text(String::new())),
+                ("one_way", Bool(false)),
                 ("clickable", Bool(true)),
             ],
             ObjectKind::Body3D => vec![

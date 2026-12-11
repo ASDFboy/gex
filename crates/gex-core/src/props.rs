@@ -225,6 +225,7 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (Body2D | Body3D, "bounce") => p(&[], Some((0.0, 1.0)), "How bouncy it is: 0 thud, 1 bounces back as high."),
         (Body2D | Body3D, "gravity_scale") => p(&[], Some((-2.0, 4.0)), "Multiplies gravity for this body (0 floats, negative rises)."),
         (Body2D | Body3D, "linear_damping") => p(&[], Some((0.0, 20.0)), "Slows its movement over time, like air or water."),
+        (Body2D, "one_way") => p(&[], None, "A one-way platform: solid only to what lands on it from above (its own up, if it's turned); things pass up and sideways through it."),
         (Body2D | Body3D, "angular_damping") => p(&[], Some((0.0, 20.0)), "Slows its spinning over time."),
         (Body2D | Body3D, "ccd") => p(&["project", "on", "off"], None, "Continuous collision, so it can't pass through thin walls when fast (project: the project's setting)."),
         (Body2D | Body3D, "can_sleep") => p(&[], None, "May go to sleep when still (cheaper). Off keeps it always awake."),
@@ -285,6 +286,7 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (TileMap2D, "solid") => p(&[], None, "Its tiles are walls: bodies and MOVE stop at them."),
         (TileMap2D, "solid_tiles") => p(&[], None, "Which tile ids are walls, like 1,2,5-9 (empty: every tile)."),
         (TileMap2D, "ramps_up") => p(&[], None, "Tile ids that are ramps going up to the right, like 4,6: solid only below the slant, so bodies walk up them."),
+        (TileMap2D, "one_way_tiles") => p(&[], None, "Tile ids that are platforms, like 8-9: solid only to what lands on them from above, so you can jump up through them."),
         (TileMap2D, "ramps_down") => p(&[], None, "Tile ids that are ramps going down to the right, like 5,7: solid only below the slant."),
         // ---- cameras ----
         (_, "current") => p(&[], None, "The camera the game looks through (when several are on, the first in the blueprint)."),

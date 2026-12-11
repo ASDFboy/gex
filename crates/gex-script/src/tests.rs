@@ -2065,6 +2065,31 @@ fn keys_move_the_ui_focus_and_press() {
     assert!(errors_of(&mut g).is_empty(), "{:?}", errors_of(&mut g));
 }
 
+/// One-way platforms (a tile, a body): a body jumps up through them and lands on top; MOVE
+/// does the same.
+#[test]
+fn one_way_platforms_let_things_up_through() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "map", kind: Some(TileMap2D), props: {"tiles": Text("\n\n\n0,0,0,0,0"), "one_way_tiles": Text("0")}),
+        (name: "ledge", kind: Some(Body2D), transform: Some((position: (300.0, 96.0, 0.0))), props: {"body": Text("static"), "width": Num(160.0), "height": Num(32.0), "one_way": Bool(true)}),
+        (name: "jumper", kind: Some(Body2D), transform: Some((position: (48.0, 200.0, 0.0))), props: {"vy": Num(-700.0)}),
+        (name: "walker", kind: Some(Body2D), transform: Some((position: (330.0, 200.0, 0.0))), scripts: ["res://w.jlb"], props: {"body": Text("kinematic")}),
+    ]))"#;
+    // Up for a while, then down.
+    let w = "t = 0\ndef on_step(dt) {\n\tGLOBAL t += dt\n\tIF t < 0.4 { MOVE(NULL, 0, -500 * dt) } ELSE { MOVE(NULL, 0, 300 * dt) }\n}\n";
+    let pr = project("one_way", &[("main.jblueprint", blueprint), ("w.jlb", w)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    for _ in 0..180 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let errs = errors_of(&mut g);
+    assert!(errs.is_empty(), "{:?}", errs);
+    let y = |n: &str| { let t = g.tree(); t.objects[t.find_named(n).unwrap()].transform.position.y };
+    // Both stand on top (the tiles' top is y 96, the ledge's 80; a body's middle is 16 above).
+    assert!((y("jumper") - 80.0).abs() < 3.0, "jumper at {}", y("jumper"));
+    assert!((y("walker") - 64.0).abs() < 3.0, "walker at {}", y("walker"));
+}
+
 /// A heavy 2D scene, timed (run with --ignored --nocapture): big tile maps, many sprites with
 /// scripts, colliders. Not a pass/fail test: it prints where the time goes.
 #[test]

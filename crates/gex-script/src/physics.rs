@@ -94,6 +94,8 @@ pub struct StaticBox2 {
     /// A ramp tile: the half of the box below its slant, which goes up to the right (1) or
     /// down to the right (-1); 0: the whole box.
     pub ramp: i8,
+    /// A one-way platform: solid only to what comes down onto it from above.
+    pub one_way: bool,
 }
 
 impl StaticBox2 {
@@ -130,7 +132,7 @@ fn shape_key(tree: &BlueprintTree, id: ObjectId, scale: Vec3, settings: &Physics
     let r = |v: f32| (v * 1000.0).round() / 1000.0;
     let (o, ro) = (n.transform.origin, n.transform.origin_rotation);
     let mut s = format!("{:?}|{}|{:?}|{:?}", [r(scale.x), r(scale.y), r(scale.z)], settings.sleeping, [o.x, o.y, o.z], [ro.x, ro.y, ro.z]);
-    for k in ["body", "shape", "width", "height", "depth", "radius", "density", "mass", "can_sleep", "layer", "mask"] {
+    for k in ["body", "shape", "width", "height", "depth", "radius", "density", "mass", "can_sleep", "layer", "mask", "one_way"] {
         s.push_str(&format!("|{:?}", n.props.get(k)));
     }
     s
@@ -222,6 +224,24 @@ pub struct World2 {
     statics: Vec<d2::ColliderHandle>,
     statics_key: Vec<StaticBox2>,
     controller: d2::KinematicCharacterController,
+    /// One-way platforms (bodies and tiles): solid only from above.
+    one_way: HashSet<d2::ColliderHandle>,
+}
+
+/// Lets contacts with a one-way platform through unless they push the other thing up out of
+/// its top (y grows downward, so "up" is -y in the platform's own frame).
+struct OneWay<'a>(&'a HashSet<d2::ColliderHandle>);
+
+impl d2::PhysicsHooks for OneWay<'_> {
+    fn modify_solver_contacts(&self, c: &mut d2::ContactModificationContext) {
+        let up = d2::Vector::new(0.0, -1.0);
+        // (About 45° either way still counts as landing on it.)
+        if self.0.contains(&c.collider1) {
+            c.update_as_oneway_platform(up, 0.8);
+        } else if self.0.contains(&c.collider2) {
+            c.update_as_oneway_platform(-up, 0.8);
+        }
+    }
 }
 
 fn pose2(tree: &BlueprintTree, id: ObjectId) -> (Vec2, f32, Vec3) {
@@ -234,7 +254,7 @@ impl World2 {
     fn new(settings: &PhysicsSettings) -> World2 {
         let world = d2::PhysicsWorld::new();
         let controller = d2::KinematicCharacterController { up: d2::Vector::new(0.0, -1.0), offset: d2::CharacterLength::Absolute(0.01), ..Default::default() };
-        let mut w = World2 { world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller };
+        let mut w = World2 { world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller, one_way: HashSet::new() };
         w.configure(settings);
         w
     }
@@ -311,8 +331,13 @@ impl World2 {
         .collision_groups(groups2(layers.of(tree, id)));
         let mass = num(tree, id, "mass", 0.0);
         let col = if mass > 0.0 { col.mass(mass) } else { col.density(num(tree, id, "density", 1.0).max(0.001)) };
+        let one_way = n.prop("one_way").is_some_and(|v| v.as_bool());
+        let col = if one_way { col.active_hooks(d2::ActiveHooks::MODIFY_SOLVER_CONTACTS) } else { col };
         let (body, collider) = self.world.insert(builder, col);
         self.owners.insert(collider, id);
+        if one_way {
+            self.one_way.insert(collider);
+        }
         let spin = num(tree, id, "spin", 0.0);
         self.bodies.insert(id, Entry2 { body, collider, key, params: params_key(tree, id, settings), pos, angle, vel, spin, from: (pos, angle) });
         self.apply_params(id, &BodyParams::of(tree, id, settings));
@@ -321,6 +346,7 @@ impl World2 {
     fn remove(&mut self, id: ObjectId) {
         if let Some(e) = self.bodies.remove(&id) {
             self.owners.remove(&e.collider);
+            self.one_way.remove(&e.collider);
             self.world.remove_body(e.body);
         }
     }
@@ -333,6 +359,7 @@ impl World2 {
         self.statics_key = boxes.to_vec();
         for c in self.statics.drain(..) {
             self.owners.remove(&c);
+            self.one_way.remove(&c);
             self.world.remove_collider(c);
         }
         for b in boxes {
@@ -347,7 +374,11 @@ impl World2 {
                 .rotation(b.angle)
                 .collision_groups(groups2((1, u32::MAX)))
                 .friction(0.5);
+            let c = if b.one_way { c.active_hooks(d2::ActiveHooks::MODIFY_SOLVER_CONTACTS) } else { c };
             let h = self.world.insert_collider(c, None);
+            if b.one_way {
+                self.one_way.insert(h);
+            }
             self.owners.insert(h, b.owner);
             self.statics.push(h);
         }
@@ -460,7 +491,11 @@ impl World2 {
         for e in self.bodies.values_mut() {
             e.from = Self::body_pose(&self.world.bodies[e.body]);
         }
-        self.world.step();
+        if self.one_way.is_empty() {
+            self.world.step();
+        } else {
+            self.world.step_with_events(&OneWay(&self.one_way), &());
+        }
         let floor: HashSet<ObjectId> = self.floor_contacts();
         for (id, e) in self.bodies.iter_mut() {
             let b = &self.world.bodies[e.body];
@@ -548,10 +583,14 @@ impl World2 {
     fn move_body(&mut self, id: ObjectId, delta: Vec2) -> Option<(Vec2, bool)> {
         let e = self.bodies.get_mut(&id)?;
         let col = self.world.colliders.get(e.collider)?;
-        let filter = d2::QueryFilter::default().exclude_rigid_body(e.body).exclude_sensors().groups(col.collision_groups());
+        let d = d2::Vector::new(delta.x, delta.y) / PIXELS_PER_METRE;
+        // One-way platforms only stop it coming down onto them from above.
+        let feet = col.compute_aabb().maxs.y;
+        let one_way = &self.one_way;
+        let from_above = |h: d2::ColliderHandle, c: &d2::Collider| !one_way.contains(&h) || (d.y >= 0.0 && feet <= c.compute_aabb().mins.y + 0.02);
+        let filter = d2::QueryFilter::default().exclude_rigid_body(e.body).exclude_sensors().groups(col.collision_groups()).predicate(&from_above);
         let qp = self.world.query_pipeline_with_filter(filter);
         let pose = *self.world.bodies[e.body].position();
-        let d = d2::Vector::new(delta.x, delta.y) / PIXELS_PER_METRE;
         let mut hits = Vec::new();
         let m = self.controller.move_shape(self.world.integration_parameters.dt, &qp, col.shape(), &pose, d, |c| hits.push(c));
         // What it walked into gets pushed (a crate slides instead of acting like a wall).
