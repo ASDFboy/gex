@@ -1992,3 +1992,29 @@ fn colliding_sees_moves_made_in_the_same_event() {
     let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
     assert!(logs.iter().any(|l| l == "stay []"), "{:?}", logs);
 }
+
+/// The Data page's live GLOBAL values while playing: written as scripts write them, shortened,
+/// and a big table costs only what shows (it used to be written whole a few times a second).
+#[test]
+fn live_globals_are_short_and_cheap() {
+    let blueprint = r#"(root: (name: "R", kind: Some(Object2D), scripts: ["res://s.jlb"]))"#;
+    let script = "DEF on_create() {\n    GLOBAL small = [1, 2, name: \"a b\", \"x y\": [TRUE, NULL]]\n    GLOBAL big = []\n    FOR i IN 1 TO 400000 {\n        INSERT(big, [i, i], -1)\n    }\n}\nDEF helper() {\n}\n";
+    let p = project("live-globals", &[("main.jblueprint", blueprint), ("s.jlb", script)]);
+    let text = p.read_text("res://main.jblueprint").unwrap();
+    let tree = gex_core::blueprint::load(&text, &|q: &str| p.read_text(q)).unwrap();
+    let mut g = Game::new(p, tree, None);
+    g.frame(0.016, HashSet::new(), [0.0; 2], HashSet::new());
+    let full = |n: &str| jlb::value::repr(&g.it.shared.iter().find(|(k, _)| &***k == n).unwrap().1.borrow());
+    let t = std::time::Instant::now();
+    let gl = g.globals(300);
+    let took = t.elapsed();
+    let get = |n: &str| gl.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+    assert_eq!(get("small").as_deref(), Some(full("small").as_str()));
+    assert_eq!(get("small").as_deref(), Some("[1, 2, name: \"a b\", \"x y\": [TRUE, NULL]]"));
+    let big = get("big").unwrap();
+    assert_eq!(big.chars().count(), 300);
+    assert!(big.ends_with('…'));
+    assert!(full("big").starts_with(big.trim_end_matches('…')));
+    assert_eq!(get("helper"), None, "functions aren't values to show");
+    assert!(took < std::time::Duration::from_millis(20), "took {:?}", took);
+}

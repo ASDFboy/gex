@@ -18,3 +18,4 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 
 ## Speed
 - Splitting a hot Rust file into modules can make it slower (release builds cut a crate into codegen units by module, and inlining across them is weaker): gex-script and jlb build as one unit (`Cargo.toml`). Check with `tools/look-speed-check.sh`.
+- Anything the game thread sends the editor every few frames (tree, live GLOBALs) must cost only what shows: a whole `repr` of a big table took ~50 ms.

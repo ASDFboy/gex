@@ -179,7 +179,9 @@ impl Game {
             .iter()
             .filter(|(_, s)| !matches!(&*s.borrow(), jlb::Value::Func(_) | jlb::Value::Builtin(_) | jlb::Value::Task(_)))
             .map(|(k, s)| {
-                let v = jlb::value::repr(&s.borrow());
+                // (Only as much as shows is written: a big table would cost the game time.)
+                let mut v = String::new();
+                short_repr(&mut v, &s.borrow(), max.saturating_mul(4).saturating_add(4), 0);
                 let v = if v.chars().count() > max { format!("{}…", v.chars().take(max.saturating_sub(1)).collect::<String>()) } else { v };
                 (k.to_string(), v)
             })
@@ -430,4 +432,46 @@ impl Game {
         done
     }
 
+}
+
+/// `jlb::value::repr`, stopped once `out` is past `limit` bytes (what's written is the same).
+fn short_repr(out: &mut String, v: &jlb::Value, limit: usize, depth: usize) {
+    use jlb::value::{is_ident, quote_text};
+    let jlb::Value::Table(t, _) = v else {
+        out.push_str(&jlb::value::repr(v));
+        return;
+    };
+    if let Some(r) = &t.report {
+        out.push_str(r);
+        return;
+    }
+    if depth > 40 {
+        out.push_str("[...]");
+        return;
+    }
+    out.push('[');
+    let mut first = true;
+    for s in &t.items {
+        if out.len() > limit {
+            return;
+        }
+        if !first {
+            out.push_str(", ");
+        }
+        first = false;
+        short_repr(out, &s.borrow(), limit, depth + 1);
+    }
+    for (k, s) in t.named.iter() {
+        if out.len() > limit {
+            return;
+        }
+        if !first {
+            out.push_str(", ");
+        }
+        first = false;
+        out.push_str(&if is_ident(k) { k.to_string() } else { quote_text(k) });
+        out.push_str(": ");
+        short_repr(out, &s.borrow(), limit, depth + 1);
+    }
+    out.push(']');
 }
