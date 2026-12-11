@@ -13,9 +13,9 @@ Download it from [Releases](https://github.com/ASDFboy/gex/releases/latest). It'
 no installer, and the docs are inside it.
 
 - **Windows 10 or 11:** `GEX.zip`; unzip it anywhere and run `GEX.exe`.
-- **macOS 11 or newer** (Apple Silicon or Intel): `gex-macos`; in Terminal,
-  `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
-- **Linux** (x86-64, Vulkan or OpenGL): `gex-linux`; `chmod +x gex-linux && ./gex-linux`.
+
+GEX itself is released for Windows (a browser version is planned). Its games still export to
+Windows, macOS, Linux, the web, Android and iOS.
 
 ```
 gex                       the start screen (your projects, new, open)
@@ -59,8 +59,8 @@ other is put in "<project> (sync conflicts)" beside the project. Each computer k
 Half-Life 2 and asset-folder locations.
 
 New releases are built by GitHub: raise the version in `Cargo.toml` and push to `main` (or push the
-`release` branch, or run Actions → Release) and it builds Windows and Linux, runs the tests, and
-publishes `GEX.zip`, `gex-windows.exe`, `gex-linux`, `gex-macos`, the players and `SHA256SUMS`
+`release` branch, or run Actions → Release) and it builds GEX for Windows, runs the tests, and
+publishes `GEX.zip`, `gex-windows.exe`, the players (games' programs for each system) and `SHA256SUMS`
 under that version.
 
 If the window stays blank or GEX closes straight away, the graphics driver may not like the

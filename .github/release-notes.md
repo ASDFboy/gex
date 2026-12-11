@@ -1,7 +1,5 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
-**macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
-
 New in 0.9.0:
 - While a game plays in the editor, Assets → Data shows every GLOBAL variable's value as it is now (the ones from Data first, then the ones scripts made), read-only, the way Properties shows a selected object.
 - Code folding in the script editor: hover the line numbers and click the arrow beside a block in { }, [ ] or ( ) to fold it to one line (a "⋯" shows where; click it to open it again). GEX remembers which blocks are folded for each script, even after closing it.
