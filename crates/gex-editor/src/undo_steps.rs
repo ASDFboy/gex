@@ -184,6 +184,8 @@ mod tests {
         };
         frame(&ctx, 1);
         frame(&ctx, 2);
+        // (A page tells whether it can undo as it's shown, so one more frame.)
+        frame(&ctx, 2);
         assert!(route(&ctx, Ask::Undo), "the page was changed last");
         frame(&ctx, 2);
         assert_eq!(asked_now, Some(Ask::Undo));
