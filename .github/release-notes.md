@@ -2,6 +2,18 @@
 
 **macOS:** download `gex-macos`, then in Terminal: `chmod +x gex-macos && xattr -c gex-macos && ./gex-macos`.
 
+New in 0.9.0:
+- While a game plays in the editor, Assets → Data shows every GLOBAL variable's value as it is now (the ones from Data first, then the ones scripts made), read-only, the way Properties shows a selected object.
+- Code folding in the script editor: hover the line numbers and click the arrow beside a block in { }, [ ] or ( ) to fold it to one line (a "⋯" shows where; click it to open it again). GEX remembers which blocks are folded for each script, even after closing it.
+- Tab with several lines selected indents them all; Shift+Tab takes one step off each (or off the line you're on).
+- Pause and Next frame while playing: two small buttons beside Stop (F7, Shift+F7).
+- Pick an asset from a list: fields for pictures, sounds, fonts, shaders and other files have a "…" button listing the project's files that fit (you can still type a path or drop a file from Assets).
+- Add event: Enter adds the key or custom event typed in the box.
+- Every dialog looks and works the same: Enter presses the main button (never for deleting), Esc or a click outside cancels.
+- Ctrl+Z and Ctrl+Y now undo and redo in settings pages and Data too, when that's what you changed last (they have no Undo buttons of their own any more).
+- Small text is a little bigger and easier to read; shortcut hints in tips show your own keys if you've changed them; counts read "1 error", "3 errors"; Help has GEX Docs and JLB Docs; Export is the main button in its window.
+- Under the hood: the biggest source files are split up and GEX now has a look-and-speed check run before each release. It looks, behaves and runs the same as before.
+
 New in 0.8.18:
 - Instances follow their blueprint: change the player blueprint's scale (or anything else) and every instance of it changes, except what was set on that instance itself. What's set on an instance has a reset button (an undo arrow) beside it in Properties that puts the blueprint's value back. Blueprints saved before kept each instance's whole transform, so the parts that differ from the blueprint stay as set, with the reset button.
 - Google Play Games on Android: with a Play Games project ID in the project's Online settings, an Android export signs the player in as the game starts, and ACHIEVE and POST_SCORE go to the achievements and leaderboards made in the Play Console. (Google's Play Games library comes with the Android player, under the Android SDK License.)
