@@ -1,0 +1,277 @@
+//! Timers, conditions, collisions, mouse events on objects, and work left for the end of the frame.
+
+use super::*;
+
+impl Game {
+    pub(super) fn timers(&mut self, dt: f64) {
+        let mut fire = Vec::new();
+        {
+            let mut st = self.st.borrow_mut();
+            let st = &mut *st;
+            let frozen: HashSet<ObjectId> = if st.paused { st.timers.iter().map(|t| t.object).filter(|i| st.frozen(*i)).collect() } else { HashSet::new() };
+            let tree = &st.tree;
+            st.timers.retain_mut(|t| {
+                if !tree.contains(t.object) {
+                    return false;
+                }
+                if frozen.contains(&t.object) {
+                    return true;
+                }
+                t.left -= dt;
+                if t.left > 0.0 {
+                    return true;
+                }
+                fire.push((t.object, t.name.clone()));
+                match t.every {
+                    Some(e) => {
+                        t.left += e.max(0.001);
+                        true
+                    }
+                    None => false,
+                }
+            });
+        }
+        for (n, name) in fire {
+            self.run(n, "on_timer", vec![Value::text(&name)]);
+            self.run(n, &format!("on_timer_{}", name), vec![]);
+        }
+        // Timer objects: on_timeout(name) on the Timer and its parent, on_timeout_<name>() everywhere.
+        let mut done = Vec::new();
+        {
+            let mut st = self.st.borrow_mut();
+            let paused = st.paused;
+            for (id, n) in st.tree.objects.iter_mut() {
+                if n.kind != ObjectKind::Timer || !n.prop("running").is_none_or(|v| v.as_bool()) {
+                    continue;
+                }
+                if paused && !n.groups.iter().any(|g| g == PAUSE_GROUP) {
+                    continue;
+                }
+                let wait = n.num("wait_time", 1.0).max(0.001);
+                // Nothing left (new, or started again after it ran out): the whole wait.
+                let mut left = n.prop("time_left").and_then(|v| v.as_f64()).filter(|l| *l > 0.0).unwrap_or(wait);
+                left -= dt;
+                if left <= 0.0 {
+                    done.push((id, n.parent, n.name.clone()));
+                    if n.prop("repeat").is_none_or(|v| v.as_bool()) {
+                        left = (left + wait).max(0.001);
+                    } else {
+                        left = 0.0;
+                        n.props.insert("running".into(), Variant::Bool(false));
+                    }
+                }
+                n.props.insert("time_left".into(), Variant::Num(left.max(0.0)));
+            }
+        }
+        for (id, parent, name) in done {
+            self.run(id, "on_timeout", vec![Value::text(&name)]);
+            if let Some(p) = parent {
+                self.run(p, "on_timeout", vec![Value::text(&name)]);
+            }
+            let slug: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+            self.broadcast(&format!("on_timeout_{}", slug), vec![]);
+        }
+    }
+
+    /// `DEF when_x()` turning true runs `on_x()`.
+    pub(super) fn conditions(&mut self) {
+        let mut checks = Vec::new();
+        for (id, list) in &self.scripts {
+            for (i, s) in list.iter().enumerate() {
+                for h in &s.handlers {
+                    if h.starts_with("when_") && !s.dead && !self.st.borrow().frozen(*id) {
+                        checks.push((*id, i, h.clone()));
+                    }
+                }
+            }
+        }
+        checks.sort_by(|a, b| a.2.cmp(&b.2));
+        for (id, i, h) in checks {
+            let now = self.run_one(id, i, &h, vec![]).is_some_and(|v| jlb::ops::truth(&v).unwrap_or(false));
+            let Some(s) = self.scripts.get_mut(&id).and_then(|v| v.get_mut(i)) else { continue };
+            let was = s.when_was.insert(h.clone(), now).unwrap_or(false);
+            if now && !was {
+                let on = format!("on_{}", &h[5..]);
+                self.run_one(id, i, &on, vec![]);
+            }
+        }
+    }
+
+    pub(super) fn collisions(&mut self) {
+        let (now, before) = {
+            let st = self.st.borrow();
+            let now = touching_pairs(&st, None, |id| self.scripts.contains_key(&id));
+            (now, st.touching.clone())
+        };
+        let mut started: Vec<_> = now.difference(&before).copied().collect();
+        let mut ended: Vec<_> = before.difference(&now).copied().collect();
+        let mut during: Vec<_> = now.iter().copied().collect();
+        started.sort();
+        ended.sort();
+        during.sort();
+        self.st.borrow_mut().touching = now;
+        for (a, b) in started {
+            self.run(a, "on_collide_start", vec![id_value(b)]);
+        }
+        for (a, b) in during {
+            self.run(a, "on_collide", vec![id_value(b)]);
+        }
+        for (a, b) in ended {
+            self.run(a, "on_collide_end", vec![id_value(b)]);
+        }
+    }
+
+    /// SPAWN(..., [hp: 5, speed: 300]): each value goes to the variable of that name in
+    /// the new object's scripts (after their outside code ran, before on_create), or, when
+    /// no script has one, to the object's property of that name.
+    pub(super) fn give_vars(&mut self, id: ObjectId, vars: Vec<(String, Value)>) {
+        for (k, v) in vars {
+            let mut found = false;
+            if let Some(list) = self.scripts.get(&id) {
+                for s in list {
+                    if !s.dead && Interp::env_get(&s.env, &k).is_some_and(|old| !old.is_func()) {
+                        Interp::env_set(&s.env, &k, v.clone());
+                        found = true;
+                    }
+                }
+            }
+            if !found {
+                let mut st = self.st.borrow_mut();
+                if st.tree.contains(id) {
+                    if let Err(f) = crate::commands::set_prop(&mut st, id, &k, &v) {
+                        let msg = match f { jlb::Fault::Error(e) | jlb::Fault::TaskError(e) => e.msg.clone(), _ => String::new() };
+                        st.log(LogKind::Error, format!("SPAWN's {}: {}", k, msg));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The mouse on 2D objects: on_mouse_enter() and on_mouse_leave() as it goes over and off
+    /// one, and while it's over one, on_clicked(button) when a button goes down,
+    /// on_click_held(button) each frame it's held and on_click_released(button) when it's let
+    /// go. Every object under the mouse gets them (not just the top one), like GameMaker.
+    pub(super) fn object_mouse(&mut self) {
+        const EVENTS: [&str; 5] = ["on_mouse_enter", "on_mouse_leave", "on_clicked", "on_click_held", "on_click_released"];
+        let mut ids: HashSet<ObjectId> = HashSet::new();
+        for e in EVENTS {
+            ids.extend(self.with_handler(e).iter().copied());
+        }
+        if ids.is_empty() && self.hovered.is_empty() {
+            return;
+        }
+        let was_hovered = self.hovered.clone();
+        let (order, now, pressed, down, released) = {
+            let mut st = self.st.borrow_mut();
+            let st = &mut *st;
+            let p = glam::Vec2::new(st.input.mouse[0], st.input.mouse[1]);
+            let mut now = HashSet::new();
+            for id in &ids {
+                // Its clickable switch says whether mouse events reach it (nothing else does).
+                let Some(n) = st.tree.get(*id) else { continue };
+                if !n.prop("clickable").is_none_or(|v| v.as_bool()) {
+                    continue;
+                }
+                let precise = n.prop("mouse_precise").is_some_and(|v| v.as_bool());
+                if crate::hit::point_on(st, *id, p, precise) {
+                    now.insert(*id);
+                }
+            }
+            let sorted = |h: &HashSet<String>| {
+                let mut v: Vec<String> = h.iter().cloned().collect();
+                v.sort();
+                v
+            };
+            // The objects that can have the mouse on them, in tree order.
+            let order: Vec<ObjectId> = st.tree.of_kinds(&[ObjectKind::Sprite2D, ObjectKind::Collider2D, ObjectKind::Body2D, ObjectKind::Label2D, ObjectKind::Canvas2D, ObjectKind::TileMap2D]).iter().copied().filter(|i| ids.contains(i) || was_hovered.contains(i)).collect();
+            (order, now, sorted(&st.input.mouse_pressed), sorted(&st.input.mouse_down), sorted(&st.input.mouse_released))
+        };
+        let was = std::mem::take(&mut self.hovered);
+        for id in order {
+            let (on, before) = (now.contains(&id), was.contains(&id));
+            if on && !before {
+                self.run(id, "on_mouse_enter", vec![]);
+            }
+            if before && !on {
+                self.run(id, "on_mouse_leave", vec![]);
+            }
+            if on {
+                for b in &pressed {
+                    self.run(id, "on_clicked", vec![Value::text(b)]);
+                }
+                for b in &down {
+                    self.run(id, "on_click_held", vec![Value::text(b)]);
+                }
+                for b in &released {
+                    self.run(id, "on_click_released", vec![Value::text(b)]);
+                }
+            }
+        }
+        self.hovered = now;
+    }
+
+    /// Handles queued events, spawns and destroys (scripts' requests), in order.
+    pub(super) fn drain(&mut self) {
+        for _ in 0..10_000 {
+            let Some(p) = self.st.borrow_mut().queue.pop_front() else { return };
+            match p {
+                Pending::Event { target: Some(t), handler, args } => self.run(t, &handler, args),
+                Pending::Event { target: None, handler, args } => self.broadcast(&handler, args),
+                Pending::Adopt(id) => {
+                    let mut ids = Vec::new();
+                    self.st.borrow().tree.walk_from(id, &mut ids);
+                    let mine: Vec<(ObjectId, Vec<ScriptInst>)> = {
+                        let mut st = self.st.borrow_mut();
+                        let (mine, rest) = std::mem::take(&mut st.adopt).into_iter().partition(|(o, _)| ids.contains(o));
+                        st.adopt = rest;
+                        mine
+                    };
+                    for (o, list) in mine {
+                        // Only objects with scripts get an entry: an entry, even an empty one,
+                        // makes a collider speak for itself instead of for its parent.
+                        if !list.is_empty() && self.st.borrow().tree.contains(o) {
+                            self.scripts.entry(o).or_default().extend(list);
+                        }
+                    }
+                    self.scripts_rev += 1;
+                    self.autoplay(&ids);
+                }
+                Pending::Created(id, vars) => {
+                    let mut ids = Vec::new();
+                    self.st.borrow().tree.walk_from(id, &mut ids);
+                    self.attach_all(&ids);
+                    self.give_vars(id, vars);
+                    self.autoplay(&ids);
+                    for i in ids {
+                        self.run(i, "on_create", vec![]);
+                    }
+                }
+                Pending::Destroy(id) => {
+                    if !self.st.borrow().tree.contains(id) {
+                        continue;
+                    }
+                    let mut ids = Vec::new();
+                    self.st.borrow().tree.walk_from(id, &mut ids);
+                    for i in ids.iter().rev() {
+                        self.run(*i, "on_destroy", vec![]);
+                    }
+                    let mut st = self.st.borrow_mut();
+                    if !st.tree.contains(id) {
+                        continue;
+                    }
+                    let gone = st.tree.remove(id);
+                    crate::net::forget(&mut st, &gone);
+                    for g in gone {
+                        self.it.cancel_tagged(object_tag(g));
+                        self.scripts.remove(&g);
+                        if let Some(s) = st.audio.by_object.remove(&g) {
+                            st.audio.stop(s);
+                        }
+                    }
+                }
+            }
+        }
+        self.st.borrow_mut().log(LogKind::Error, "too many events in one frame (do two scripts keep SENDing to each other?)");
+        self.st.borrow_mut().queue.clear();
+    }
+}
