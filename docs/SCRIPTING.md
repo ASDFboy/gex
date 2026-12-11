@@ -321,6 +321,7 @@ blueprint's sprites and labels by layer, in the order they were drawn.
 | `SET_CURSOR(file, x, y)` | a picture as the mouse pointer (x, y its hot spot); `"hidden"` hides it; NULL brings the normal one back |
 | `MOUSE_Y()` | mouse y in game coordinates |
 | `MOUSE_WHEEL()` | how far the wheel turned this frame |
+| `TOUCHES()` | every finger on a touch screen: a list of `{id, x, y}` (in the world, like `MOUSE_X`); `id` stays while that finger stays down |
 | `AXIS(name)` | a gamepad stick or trigger, -1 to 1: left_x, left_y, right_x, right_y, lt, rt (any pad), or one pad's: pad1_left_x, pad2_rt... |
 | `DELTA_TIME()` | seconds since the last frame |
 | `GAME_TIME()` | seconds since the game started |

@@ -27,6 +27,7 @@ impl Game {
             axes: HashMap::new(),
             wheel: 0.0,
             mouse_delta: [0.0; 2],
+            touches: Vec::new(),
             mouse_locked: false,
             window_title: None,
             window: Default::default(),

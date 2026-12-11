@@ -8,6 +8,7 @@ pub mod pack;
 pub mod paint;
 pub mod play;
 pub mod text;
+pub mod touch;
 pub mod ui_layer;
 
 // (Shared by the desktop programs, the editor and its exports, also in a browser.)

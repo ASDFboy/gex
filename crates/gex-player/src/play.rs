@@ -50,6 +50,7 @@ pub struct PlayerApp {
     ui_events: Vec<gex_script::UiEvent>,
     ui_images: HashMap<String, egui::TextureHandle>,
     pads: crate::gamepad::Pads,
+    fingers: crate::touch::Fingers,
     /// Keys and buttons that went down since the last game frame, so a quick tap (down and
     /// up between two frames) still counts as pressed once.
     taps: std::collections::HashSet<String>,
@@ -99,7 +100,7 @@ impl PlayerApp {
         if list.display.transparent {
             list.clear = [0.0; 4];
         }
-        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices })
+        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), fingers: Default::default(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices })
     }
 }
 
@@ -388,7 +389,9 @@ impl eframe::App for PlayerApp {
             let gv = gex_render::GameView::new(&d.scale_mode, px, design);
             let view = egui::Rect::from_min_size(rect.min + egui::vec2(gv.rect[0], gv.rect[1]) / ppp, egui::vec2(gv.rect[2], gv.rect[3]) / ppp);
             let cams = gex_render::Cameras::for_game(&self.list, gv.render, design);
-            let m = ctx.input(|i| i.pointer.hover_pos()).map(|p| cams.screen_to_2d(gv.to_render(gex_core::glam::Vec2::new((p.x - rect.min.x) * ppp, (p.y - rect.min.y) * ppp)))).unwrap_or_default();
+            let to_world = |p: egui::Pos2| cams.screen_to_2d(gv.to_render(gex_core::glam::Vec2::new((p.x - rect.min.x) * ppp, (p.y - rect.min.y) * ppp)));
+            let m = ctx.input(|i| i.pointer.hover_pos()).map(to_world).unwrap_or_default();
+            ctx.input(|i| self.fingers.read(&i.events));
             // pause_unfocused: no frames (and sounds held) while another window is in front.
             let held = self.list.display.pause_unfocused && !ctx.input(|i| i.focused);
             if held != self.held {
@@ -409,6 +412,7 @@ impl eframe::App for PlayerApp {
                     mouse_delta: std::mem::take(&mut self.mouse_delta),
                     axes,
                     ui: std::mem::take(&mut self.ui_events),
+                    touches: self.fingers.take(|p| to_world(p).into()),
                     fullscreen: self.report_full.take(),
                     profile: false,
                 });

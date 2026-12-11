@@ -106,6 +106,9 @@ pub struct FrameInput {
     /// Gamepad sticks and triggers: "left_x", "left_y", "right_x", "right_y", "lt", "rt".
     pub axes: HashMap<String, f32>,
     pub ui: Vec<UiEvent>,
+    /// Fingers on a touch screen: (finger id, where in the world, like `mouse`). A finger
+    /// lifted within one frame still comes once.
+    pub touches: Vec<(u64, [f32; 2])>,
     /// The player switched full screen itself (F11, Alt+Enter): the window's new state.
     pub fullscreen: Option<bool>,
     /// The editor's profiler is open: time every event handler (FrameStats::handlers).
@@ -197,6 +200,8 @@ pub struct WorldState {
     pub axes: HashMap<String, f32>,
     pub wheel: f32,
     pub mouse_delta: [f32; 2],
+    /// Fingers on the screen this frame (TOUCHES()).
+    pub touches: Vec<(u64, [f32; 2])>,
     /// A script asked for the mouse to be hidden and held (first-person look).
     pub mouse_locked: bool,
     pub window_title: Option<String>,

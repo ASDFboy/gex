@@ -2028,6 +2028,20 @@ fn live_edits_reach_the_running_game() {
     assert_eq!(g.tree().objects[id].transform.position.x, 42.0);
 }
 
+/// TOUCHES() gives every finger on the screen.
+#[test]
+fn touches_give_every_finger() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://p.jlb"]))"#;
+    let p = "def on_step(dt) {\n\tt = TOUCHES()\n\tself.n = LEN(t)\n\tIF LEN(t) > 1 { self.second = t[2].x + t[2].id }\n}\n";
+    let pr = project("touches", &[("main.jblueprint", blueprint), ("p.jlb", p)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    g.step(crate::FrameInput { dt: 1.0 / 60.0, touches: vec![(3, [10.0, 20.0]), (7, [100.0, 5.0])], ..Default::default() });
+    assert_eq!(prop_of(&g, "Root", "n"), Some(Variant::Num(2.0)));
+    assert_eq!(prop_of(&g, "Root", "second"), Some(Variant::Num(107.0)));
+    g.step(crate::FrameInput { dt: 1.0 / 60.0, ..Default::default() });
+    assert_eq!(prop_of(&g, "Root", "n"), Some(Variant::Num(0.0)));
+}
+
 /// A heavy 2D scene, timed (run with --ignored --nocapture): big tile maps, many sprites with
 /// scripts, colliders. Not a pass/fail test: it prints where the time goes.
 #[test]

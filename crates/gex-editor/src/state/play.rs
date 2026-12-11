@@ -156,6 +156,7 @@ impl EditorState {
                 mouse_delta: std::mem::take(&mut p.mouse_delta),
                 axes: p.axes.clone(),
                 ui: std::mem::take(&mut p.ui_events),
+                touches: Vec::new(),
                 fullscreen: None,
                 profile: p.profiled.is_some_and(|t| t.elapsed().as_secs_f32() < 1.0),
             });
