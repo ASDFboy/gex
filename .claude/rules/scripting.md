@@ -1,0 +1,28 @@
+---
+paths:
+  - "crates/gex-script/**"
+  - "third_party/jlb/**"
+  - "crates/gex-editor/src/code*"
+  - "crates/gex-editor/src/folds.rs"
+  - "crates/gex-editor/src/vim.rs"
+  - "crates/gex-editor/src/jlb_docs.rs"
+  - "crates/gex-editor/src/neo_ui.rs"
+---
+
+# Scripting (JLB in GEX)
+
+- Built-in commands may be typed in lowercase in GEX (the JLB language itself is unchanged). The user's own names win over a lowercase command name.
+- Hovering a built-in shows its documentation. Script editor suggests command names while typing: nothing is inserted unless Tab is pressed, and inputs are shown only as a hint (never typed in).
+- Dragging a script into an open script adds `IMPORT "res://..."` (skipped if already there).
+- Docs windows (GEX and JLB): search looks inside every category, not just category names.
+- Code folding: { } [ ] ( ) blocks spanning lines fold from an arrow in the gutter (arrows show while the mouse is near; a folded one always shows, with a "⋯" after the line that opens it). Folded lines stay in the text, drawn with no height (`folds.rs`); Up/Down step over them, an edit or a jump into them opens the fold. Kept per script in the project's `.gex/folds.ron`.
+- Tab on a selection spanning lines indents each by one tab; Shift+Tab outdents (one tab or up to four spaces), the selected lines or the cursor's line (`script.indent` / `script.outdent` in shortcuts.rs).
+- While playing in the editor, Assets → Data shows every GLOBAL variable's live value (the project's data first, then ones scripts made), read-only like Properties shows the selected object.
+
+## Script coloring
+- `code.rs` `highlight` must follow JLB's lexer exactly (raw multi-line "..." with no escapes; '...' with \n \t \' \" \\; 0x/exponent numbers; >> and >>> <<< comments) and GEX casing (lowercase built-ins coloured unless the script's own name, via `casing::own_names`).
+- Code color schemes (`code_schemes.rs`) are chosen apart from the GEX theme (stored in code_colors.txt in the config dir; "" = the theme's own). Code that reads code colors uses `code_schemes::look()`, not `themes::current().code`.
+
+## Engine commands
+- Every command has a guide entry (`command_guide.rs`; a test checks it). Built-in names may be typed lowercase (`casing.rs`).
+- Not wanted: a built-in way for MOVE to slide plain objects along walls with their colliders. Movement is each game's own business.

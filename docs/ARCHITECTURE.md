@@ -67,13 +67,24 @@ right after, so scripts never re-enter each other.
 |---|---|
 | Objects, properties, blueprint files, instancing | `gex-core/src/{object,blueprint,tree,variant}.rs` |
 | What gets drawn | `gex-core/src/render.rs` (`extract`), `gex-render/src/lib.rs`, `shaders.wgsl` |
-| The game loop and events | `gex-script/src/world.rs` (`Game::step`) |
-| Engine commands | `gex-script/src/commands.rs` (the `COMMANDS` list feeds completion and a docs test) |
+| The game loop and events | `gex-script/src/world/` (`step.rs`: `Game::step`; `motion.rs`, `events.rs`, `areas.rs` for COLLIDING) |
+| Engine commands | `gex-script/src/commands/` (the `COMMANDS` list in `mod.rs` feeds completion and a docs test; each guide group's commands in its own file) |
 | Physics | `gex-script/src/physics.rs` (rapier2d / rapier3d) |
 | Particles, tweens, audio, saves, paths | `gex-script/src/{particles,tween,audio,extras}.rs` |
 | The game thread | `gex-script/src/thread.rs` |
 | Files and mounts, Source formats, models | `gex-assets/src/{vfs,vpk,vtf,vmt,source,model}.rs` |
 | Editor panels, blueprint view, script editor | `gex-editor/src/{app,panels,viewport,code,vim}.rs` |
+| The Sprite editor | `gex-editor/src/pixel/` |
+| Key bindings | `gex-editor/src/shortcuts.rs` |
 | Editor state, undo, play mode, export | `gex-editor/src/state.rs` |
 | Project file operations | `gex-editor/src/files.rs` |
 | The built-in demo | `gex-editor/src/demo/` (its test plays every blueprint) |
+
+## Extension points
+
+Places built so a new thing is added in one spot: `COMMANDS` and the command groups (gex-script
+`commands/`), the guide (`command_guide.rs`, tested), `shortcuts.rs` (every key), `props.rs`
+(every built-in property's section and help), themes (`.gextheme`) and code colour schemes, the
+built-in asset pack (gex-assets `builtin/`). Planned, each with the first feature that needs it:
+one table of object kind facts, one table of file types, a shared editor-tab interface, and a
+platform layer for files, time and threads (the browser editor).

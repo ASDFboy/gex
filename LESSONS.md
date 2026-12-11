@@ -15,3 +15,6 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - Dialogs go through `theme::dialog`; settings pages take Ctrl+Z through `undo_steps::asked` (no Undo buttons of their own).
 - Headless tests: keys need `xdotool windowfocus` + `--window`; a viewport click starts (then drops) an undo step.
 - Key names in tips and labels come from `shortcuts::tip`/`label` (never typed in text: people rebind keys). Counts use `theme::count` ("1 error", not "1 error(s)").
+
+## Speed
+- Splitting a hot Rust file into modules can make it slower (release builds cut a crate into codegen units by module, and inlining across them is weaker): gex-script and jlb build as one unit (`Cargo.toml`). Check with `tools/look-speed-check.sh`.

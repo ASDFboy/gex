@@ -1,0 +1,362 @@
+//! Undo steps, adding and removing objects, instancing, selection, copy and paste.
+
+use super::*;
+
+impl EditorState {
+    /// Call before changing the tree. Changes to the same thing within a second share one
+    /// undo step (so dragging a value is one step).
+    pub fn will_change(&mut self, what: &str) {
+        if self.playing.is_some() {
+            return;
+        }
+        // Inside a drag: its one step already holds the tree from before.
+        match &self.open_change {
+            Some((w, _)) if w == what => return,
+            Some(_) => self.end_change(false),
+            None => {}
+        }
+        self.mark_overrides();
+        self.mark_pending = true;
+        crate::undo_steps::blueprint_changed();
+        let now = Instant::now();
+        let merge = self.last_change.as_ref().is_some_and(|(w, t)| w == what && now.duration_since(*t).as_secs_f32() < 1.0);
+        if !merge {
+            self.undo.push(self.tree.clone());
+            if self.undo.len() > 200 {
+                self.undo.remove(0);
+            }
+            self.redo.clear();
+        }
+        self.last_change = Some((what.to_string(), now));
+    }
+
+    /// A drag starts: one undo step for all of it, however long it takes (`end_change` at the end).
+    pub fn begin_change(&mut self, what: &str) {
+        if self.playing.is_some() {
+            return;
+        }
+        self.end_change(false);
+        self.mark_overrides();
+        self.mark_pending = true;
+        let redo = std::mem::take(&mut self.redo);
+        self.undo.push(self.tree.clone());
+        if self.undo.len() > 200 {
+            self.undo.remove(0);
+        }
+        self.last_change = None;
+        self.open_change = Some((what.to_string(), redo));
+    }
+
+    /// The drag ended. `nothing_changed`: it was only a click, so its step goes and redo is as it was.
+    pub fn end_change(&mut self, nothing_changed: bool) {
+        if let Some((_, redo)) = self.open_change.take() {
+            if nothing_changed {
+                self.undo.pop();
+                self.redo = redo;
+            } else {
+                crate::undo_steps::blueprint_changed();
+            }
+        }
+        self.last_change = None;
+    }
+
+    pub fn undo(&mut self) {
+        self.end_change(false);
+        self.mark_overrides();
+        self.mark_pending = false;
+        if let Some(t) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.tree, t));
+            self.fix_selection();
+            self.last_change = None;
+        }
+    }
+    pub fn redo(&mut self) {
+        self.end_change(false);
+        self.mark_overrides();
+        self.mark_pending = false;
+        if let Some(t) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.tree, t));
+            self.fix_selection();
+            self.last_change = None;
+        }
+    }
+    pub(super) fn fix_selection(&mut self) {
+        let tree = &self.tree;
+        self.selection.retain(|s| tree.contains(*s));
+        if self.selected.is_some_and(|s| !self.tree.contains(s)) {
+            self.selected = self.tree.root;
+        }
+    }
+
+    // ---------- objects ----------
+
+    /// Adds an object from the "+ Object" menu: at the top of the blueprint, in the middle of the view.
+    /// Colliders are the exception: they go on the selected object, fitted to it.
+    pub fn add_object(&mut self, kind: gex_core::ObjectKind) -> ObjectId {
+        use gex_core::ObjectKind as K;
+        let on_selected = matches!(kind, K::Collider2D | K::Collider3D) && self.selected.is_some_and(|s| Some(s) != self.tree.root && !matches!(self.tree.objects[s].kind, K::Collider2D | K::Collider3D));
+        let parent = if on_selected { self.selected } else { self.tree.root };
+        self.add_child(parent, kind)
+    }
+
+    /// Adds an object under a parent. Under the blueprint's root it appears in the middle of the view;
+    /// under anything else it sits on its parent.
+    pub fn add_child(&mut self, parent: Option<ObjectId>, kind: gex_core::ObjectKind) -> ObjectId {
+        self.will_change("add");
+        let mut n = gex_core::Object::new(kind.name(), kind);
+        let root = self.tree.root;
+        let mut parent = parent.or(root);
+        // New objects start at 0,0 of what they're put in.
+        if kind.is_ui() {
+            parent = parent.filter(|s| self.tree.objects[*s].kind.is_ui()).or(root);
+        } else if let (gex_core::ObjectKind::Collider2D, Some(p)) = (kind, parent) {
+            // A collider starts the size of what it's on.
+            let pn = &self.tree.objects[p];
+            for k in ["width", "height"] {
+                if let Some(v) = pn.prop(k).and_then(gex_core::Variant::as_f64) {
+                    n.props.insert(k.into(), gex_core::Variant::Num(v));
+                }
+            }
+        }
+        let id = self.tree.add(parent, n);
+        self.select(Some(id));
+        id
+    }
+
+    pub fn instance_blueprint(&mut self, res: &str) -> Option<ObjectId> {
+        if Some(res) == self.blueprint_res.as_deref() {
+            self.log(LogKind::Error, "a blueprint can't contain itself");
+            return None;
+        }
+        self.will_change("instance");
+        let parent = self.selected.or(self.tree.root);
+        let reader = |p: &str| self.project.read_text(p);
+        let mut tree = std::mem::take(&mut self.tree);
+        let r = blueprint::instance(&mut tree, parent, res, &reader);
+        self.tree = tree;
+        match r {
+            Ok(id) => {
+                // Named after the blueprint it's an instance of ("enemy", "enemy2"...).
+                let stem = res.rsplit('/').next().unwrap_or(res).trim_end_matches(".jblueprint").to_string();
+                let taken: Vec<String> = self.tree.objects[id].parent.map(|p| self.tree.objects[p].children.iter().filter(|c| **c != id).map(|c| self.tree.objects[*c].name.clone()).collect()).unwrap_or_default();
+                let name = std::iter::once(stem.clone()).chain((2..).map(|i| format!("{}{}", stem, i))).find(|n| !taken.contains(n)).unwrap_or(stem);
+                self.tree.objects[id].name = name;
+                self.selected = Some(id);
+                Some(id)
+            }
+            Err(e) => {
+                self.log(LogKind::Error, e.0);
+                None
+            }
+        }
+    }
+
+    /// Saves a branch as its own blueprint file, then puts an instance of that file where the
+    /// branch was (so the branch can be reused in other blueprints and stays in sync).
+    pub fn save_branch_as_blueprint(&mut self, id: ObjectId) -> Option<String> {
+        let n = self.tree.get(id)?;
+        if n.from_instance {
+            self.status = "this object belongs to an instanced blueprint; open that blueprint to change it".into();
+            return None;
+        }
+        let slug: String = n.name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+        let slug = if slug.trim_matches('_').is_empty() { "branch".to_string() } else { slug };
+        // (A name no other blueprint has.)
+        let res = crate::files::free_name(&self.project, "res://blueprints", &format!("{}.jblueprint", slug))?;
+        // The branch on its own, with its root at the origin.
+        let mut sub = BlueprintTree::new();
+        let root = sub.copy_subtree(&self.tree, id, None);
+        sub.objects[root].transform = Default::default();
+        sub.objects[root].parent = None;
+        let saved = blueprint::save(&sub, &self.reader());
+        let text = match saved {
+            Ok(t) => t,
+            Err(e) => {
+                self.log(LogKind::Error, e.0);
+                return None;
+            }
+        };
+        let path = self.project.res_to_path(&res)?;
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if let Err(e) = std::fs::write(&path, text) {
+            self.log(LogKind::Error, format!("{}: {}", path.display(), e));
+            return None;
+        }
+        self.will_change("branch to blueprint");
+        let (name, transform, visible, parent) = {
+            let n = &self.tree.objects[id];
+            (n.name.clone(), n.transform, n.visible, n.parent)
+        };
+        let index = parent.and_then(|p| self.tree.objects[p].children.iter().position(|c| *c == id));
+        let reader = |p: &str| self.project.read_text(p);
+        let mut tree = std::mem::take(&mut self.tree);
+        let made = blueprint::instance(&mut tree, parent, &res, &reader);
+        self.tree = tree;
+        match made {
+            Ok(new_id) => {
+                self.tree.remove(id);
+                let n = &mut self.tree.objects[new_id];
+                n.name = name;
+                n.transform = transform;
+                n.visible = visible;
+                if let (Some(p), Some(i)) = (parent, index) {
+                    self.tree.reparent(new_id, p, Some(i));
+                } else if parent.is_none() {
+                    self.tree.root = Some(new_id);
+                }
+                self.selection.clear();
+                self.selected = Some(new_id);
+                self.log(LogKind::Info, format!("saved the branch as {}", res));
+                Some(res)
+            }
+            Err(e) => {
+                self.log(LogKind::Error, e.0);
+                None
+            }
+        }
+    }
+
+    /// Turns an instance into ordinary objects of this blueprint (it stops following its file).
+    pub fn make_local(&mut self, id: ObjectId) {
+        if self.tree.get(id).is_none_or(|n| n.instance_of.is_none()) {
+            return;
+        }
+        self.will_change("make local");
+        let mut all = Vec::new();
+        self.tree.walk_from(id, &mut all);
+        for n in all {
+            let object = &mut self.tree.objects[n];
+            object.instance_of = None;
+            object.from_instance = false;
+        }
+    }
+
+    /// Selects just this object.
+    pub fn select(&mut self, id: Option<ObjectId>) {
+        self.selected = id;
+        self.selection = id.into_iter().collect();
+    }
+
+    /// Selects every object in the blueprint (but its root).
+    pub fn select_all(&mut self) {
+        let root = self.tree.root;
+        self.selection = self.tree.walk().into_iter().filter(|i| Some(*i) != root).collect();
+        self.selected = self.selection.first().copied();
+    }
+
+    /// Renames an object (not one inside an instance: those names are its blueprint's).
+    pub fn rename_object(&mut self, id: ObjectId, name: &str) {
+        let name = name.trim();
+        if !self.tree.contains(id) || name.is_empty() || name.contains('/') || self.tree.objects[id].from_instance || self.tree.objects[id].name == name {
+            return;
+        }
+        self.will_change(&format!("name {:?}", id));
+        self.tree.objects[id].name = name.to_string();
+    }
+
+    /// Copies the selected objects (for Ctrl+V / Edit → Paste); gives the text for the clipboard.
+    pub fn copy_selected(&mut self) -> Option<String> {
+        let t = self.copy_text()?;
+        self.clipboard = t.clone();
+        self.status = format!("copied {}", crate::theme::count(self.selected_roots().len(), "object"));
+        Some(t)
+    }
+
+    /// Adds or removes an object from the selection (Ctrl+click).
+    pub fn toggle_select(&mut self, id: ObjectId) {
+        if let Some(i) = self.selection.iter().position(|s| *s == id) {
+            self.selection.remove(i);
+            if self.selected == Some(id) {
+                self.selected = self.selection.last().copied();
+            }
+        } else {
+            self.selection.push(id);
+            self.selected = Some(id);
+        }
+    }
+
+    pub fn is_selected(&self, id: ObjectId) -> bool {
+        self.selected == Some(id) || self.selection.contains(&id)
+    }
+
+    /// The selected objects that still exist, without any whose parent is also selected.
+    pub fn selected_roots(&self) -> Vec<ObjectId> {
+        let tree = &self.tree;
+        let mut all: Vec<ObjectId> = self.selection.iter().copied().chain(self.selected).filter(|i| tree.contains(*i)).collect();
+        all.sort();
+        all.dedup();
+        let set = all.clone();
+        all.into_iter().filter(|i| !set.iter().any(|o| o != i && tree.is_ancestor(*o, *i))).collect()
+    }
+
+    pub fn delete_selected(&mut self) {
+        let ids = self.selected_roots();
+        if ids.is_empty() {
+            return;
+        }
+        if ids.iter().any(|i| Some(*i) == self.tree.root) {
+            self.status = "the root object can't be deleted".into();
+            return;
+        }
+        if ids.iter().any(|i| self.tree.objects[*i].from_instance) {
+            self.status = "objects inside an instanced blueprint can't be deleted here (hide them, or edit that blueprint)".into();
+            return;
+        }
+        self.will_change("delete");
+        let parent = self.tree.objects[ids[0]].parent;
+        for id in ids {
+            self.tree.remove(id);
+        }
+        self.select(parent);
+    }
+
+    pub fn duplicate_selected(&mut self) {
+        let ids = self.selected_roots();
+        if ids.is_empty() || ids.iter().any(|i| self.tree.objects[*i].parent.is_none()) {
+            return;
+        }
+        self.will_change("duplicate");
+        let copy = self.tree.clone();
+        let mut new = Vec::new();
+        for id in ids {
+            let parent = self.tree.objects[id].parent;
+            new.push(self.tree.copy_subtree(&copy, id, parent));
+        }
+        self.selected = new.last().copied();
+        self.selection = new;
+    }
+
+    /// The selected objects as text (for the clipboard): a list of blueprint-file object entries.
+    pub fn copy_text(&self) -> Option<String> {
+        let ids = self.selected_roots();
+        if ids.is_empty() {
+            return None;
+        }
+        let read = self.reader();
+        let descs: Vec<blueprint::ObjectDesc> = ids.iter().filter_map(|i| blueprint::describe(&self.tree, *i, &read).ok()).collect();
+        ron::ser::to_string_pretty(&descs, ron::ser::PrettyConfig::new().struct_names(false)).ok()
+    }
+
+    /// Pastes objects copied with `copy_text` (here or from another blueprint) next to the selection.
+    pub fn paste_text(&mut self, text: &str) -> bool {
+        let Ok(descs) = ron::from_str::<Vec<blueprint::ObjectDesc>>(text) else { return false };
+        if descs.is_empty() || self.playing.is_some() {
+            return false;
+        }
+        self.will_change("paste");
+        let parent = self.selected.and_then(|s| self.tree.objects.get(s).and_then(|n| n.parent)).or(self.tree.root);
+        let file = blueprint::BlueprintFile { format: blueprint::FORMAT, root: blueprint::ObjectDesc { name: "Paste".into(), kind: Some(gex_core::ObjectKind::Object), children: descs, ..Default::default() } };
+        let Ok(tmp) = blueprint::load(&blueprint::to_text(&file), &self.reader()) else { return false };
+        let troot = tmp.root.unwrap();
+        let mut new = Vec::new();
+        for c in tmp.objects[troot].children.clone() {
+            new.push(self.tree.copy_subtree(&tmp, c, parent));
+        }
+        self.selected = new.last().copied();
+        self.selection = new;
+        true
+    }
+
+}

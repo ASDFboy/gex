@@ -1,0 +1,36 @@
+---
+paths:
+  - "crates/gex-core/**"
+  - "crates/gex-script/**"
+  - "crates/gex-render/**"
+  - "crates/gex-player/**"
+  - "crates/gex-editor/src/viewport*"
+  - "crates/gex-editor/src/gizmo*"
+  - "crates/gex-editor/src/state/**"
+  - "crates/gex-editor/src/state.rs"
+  - "crates/gex-editor/src/panels/**"
+---
+
+# Objects, origin and instances
+
+## Origin (2D and 3D)
+- An object's origin is a point of its own picture/box, in pixels (metres in 3D) from its top-left corner. That point sits at the object's position.
+- The object turns and scales around its origin. Move/rotate/scale handles, the selection marker and script wires sit on it.
+- Children are placed from the parent's origin point; the parent's origin does not move its children. Example: parent at 0,0 with origin 0,0; a 10x10 sprite at 0,0 with origin 5,5 looks centered on the parent.
+- Origin has its own rotation (`origin_rotation`): children are placed turned by it; the object's own drawing doesn't turn.
+- No "Centered" switch and no pivot_x/pivot_y: the origin replaces them. New sprites and 2D shapes start with the origin in the middle (16,16 for 32x32). Resizing keeps the origin's relative place.
+- Inspector: a nine-point picker next to the origin fields (opens on hover) sets corners/edges/middle.
+- Toolbar: an Object / Origin switch (default Object). In Origin mode, Move and Rotate move/turn the origin (drawing stays put, children follow); no Scale.
+- Old blueprints (format < 2) are converted on load so nothing moves.
+
+## Objects
+- One switch, one job. Never tie features to another switch (the owner calls this out): `visible` only decides drawing (hidden things still collide, get mouse events, emit particles, run); `clickable` (every 2D object with an area, and Button) only decides mouse events; `lit` only decides lighting (2D sprites are lit per sprite in the shader, so unlit ones keep their layer); `solid`/`collision` only collision; Particles3D `glow` only bloom, `lit` only lighting. `disabled` (UI) is greyed + unusable, as UI toolkits mean it.
+- Tile maps' cells are counted from where they're drawn (`content_matrix`, i.e. from the origin), everywhere: painting, TILE_AT, FIND_PATH, solids.
+- Solid: Sprite2D, Canvas2D (`solid` + `solid_shape`), TileMap2D, Sprite3D (`solid`, thin box), Mesh3D (`collision`). Objects without a shape can't be solid.
+- Object types: root prop `editor_object_type` (inspector switch on non-main blueprints' roots) puts the blueprint in + Object's "Your objects" column (2D/3D filtered like kinds) instead of + Instance; placing one makes an instance.
+- Inspector: 3D rotations are yaw (y), pitch (x), roll (z); "Origin Rotation".
+- Collider outline colour: view toolbar colour button (ViewTools.collider_color), editor and play.
+- Undo: a viewport drag is one step (`begin_change`/`end_change`); a click with no move makes no step and keeps redo.
+
+## Instances
+- An instance (and each object inside one) follows its blueprint in everything not set on it; what's set on it (Object::overridden: property names, `@position` and the other transform parts, `@visible`) stays until reset with the undo-arrow button beside it in Properties. Edits mark what they change (state/overrides.rs compares with the undo step from before). Format 3 writes only the set transform parts (`placed`); older files' whole instance transforms keep the parts that differ from the blueprint, as set.
