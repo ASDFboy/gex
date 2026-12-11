@@ -695,7 +695,8 @@ impl ObjectKind {
                 ("layer", Text(String::new())),
                 ("mask", Text(String::new())),
             ],
-            ObjectKind::Object2D | ObjectKind::Object3D => vec![("modulate", Color([1.0; 4]))],
+            ObjectKind::Object2D => vec![("modulate", Color([1.0; 4])), ("y_sort", Bool(false))],
+            ObjectKind::Object3D => vec![("modulate", Color([1.0; 4]))],
             _ => vec![],
         }
     }

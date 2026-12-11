@@ -111,6 +111,7 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (_, "filter") => p(FILTER, None, "Texture filtering: pixel keeps texels blocky, smooth blends them, project uses the project's setting."),
         (Particles3D, "lit") => p(&[], None, "Lights and shade touch them, like any surface. Off: drawn at their own colour, bright in the dark (fire, sparks, magic)."),
         (_, "lit") => p(&[], None, "Darkened by 2D lighting. Off: always full brightness, for glowing things and HUD-like sprites. (It still draws in its own place among the others.)"),
+        (Object2D, "y_sort") => p(&[], None, "What's directly in it draws in order of how far down the screen each one is (lower on top), for top-down and isometric games: walk behind a tree and in front of it. Their z still counts first."),
         (_, "modulate") => p(&[], None, "A color multiplied into this object and everything under it (alpha fades the whole group)."),
         (_, "sides") => p(&["auto", "front", "both"], None, "Which faces draw: front only, both (thin things like leaves and paper), or auto (planes both, solids front)."),
         (_, "emissive") => p(&[], Some((0.0, 10.0)), "How much it glows on its own, without light (works with bloom)."),

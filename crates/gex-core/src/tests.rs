@@ -515,3 +515,35 @@ fn a_labels_width_is_a_normal_property_and_0_keeps_the_old_look() {
     assert_eq!(item(wide).size.x, 300.0);
     assert!(item(wide).props.contains_key("width"));
 }
+
+/// In an Object2D with y_sort on, what's lower on the screen draws on top (with what's under
+/// it), z still first; outside one, the order stays as placed.
+#[test]
+fn y_sort_draws_lower_things_on_top() {
+    use crate::render::{draw_order, extract};
+    let sprite = |name: &str, y: f32, z: f32| {
+        let mut o = Object::new(name, ObjectKind::Sprite2D);
+        o.transform.position = glam::Vec3::new(0.0, y, z);
+        o.props.insert("texture".into(), Variant::Res("res://a.png".into()));
+        o
+    };
+    let mut t = BlueprintTree::new();
+    let root = t.add(None, Object::new("Root", ObjectKind::Object2D));
+    let mut group = Object::new("World", ObjectKind::Object2D);
+    group.props.insert("y_sort".into(), Variant::Bool(true));
+    let group = t.add(Some(root), group);
+    let tree_ = t.add(Some(group), sprite("Tree", 300.0, 0.0));
+    let hero = t.add(Some(group), sprite("Hero", 200.0, 0.0));
+    let hat = t.add(Some(hero), sprite("Hat", -20.0, 0.0));
+    let sky = t.add(Some(group), sprite("Bird", 900.0, -1.0));
+    let names = |t: &BlueprintTree| extract(t).sprites.iter().map(|s| t.objects[s.object].name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&t), ["Bird", "Hero", "Hat", "Tree"]);
+    assert!(draw_order(&t, hero) < draw_order(&t, tree_) && draw_order(&t, hat) < draw_order(&t, tree_) && draw_order(&t, sky) < draw_order(&t, hero));
+    // The hero walks below the tree: now in front of it.
+    t.objects[hero].transform.position.y = 400.0;
+    assert_eq!(names(&t), ["Bird", "Tree", "Hero", "Hat"]);
+    // Off: as placed (the hero, back above the tree, still draws after it).
+    t.objects[hero].transform.position.y = 200.0;
+    t.objects[group].props.insert("y_sort".into(), Variant::Bool(false));
+    assert_eq!(names(&t), ["Bird", "Tree", "Hero", "Hat"]);
+}

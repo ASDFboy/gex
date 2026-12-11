@@ -35,7 +35,7 @@ on top. `layer` adds to z, for drawing order that scripts change without moving 
 
 | Kind | What it is | Main properties |
 |---|---|---|
-| `Object2D` | an empty 2D object to group others | |
+| `Object2D` | an empty 2D object to group others; `y_sort` on: what's directly in it draws lower-on-the-screen on top (top-down and isometric games; z still counts first) | `y_sort` |
 | `Sprite2D` | a picture or a colored rectangle | `texture`, `width`, `height`, `color` (tint), `layer` (higher draws on top), `flip_h`, `flip_v`, `parallax_x/y`, `repeat_x/y`, `slice` (nine-slice: that many of the picture's pixels on each side keep their size when it's stretched, for panels and frames), `video` (an .mp4 shown as its picture, with its sound) with `video_playing`, `video_loop`, `video_volume`, `solid` (a wall its own size, turning with it) and `solid_shape` (box or circle), `mouse_precise`; effects `brightness`, `hue`, `saturation`, `invert`, and a custom `shader` with `value_1`–`value_4` (see SHADERS.md) |
 | `Label2D` | text in the world (moves with the camera), in layer order with sprites | `text`, `size`, `color`, `font`, `layer`, `align` (left, center, right), `valign` (top, middle, bottom), `wrap_width`, `outline` and `outline_color`; turns and scales with its transform |
 | `Camera2D` | what the game shows; follows its parent | `zoom`, `current`, `smoothing` (0 = locked on, higher = catches up faster), `limits` with `limit_left/top/right/bottom` (the view stays inside), `ambient` (below white darkens the blueprint for Light2Ds) |

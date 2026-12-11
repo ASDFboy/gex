@@ -949,6 +949,17 @@ pub fn canvas_key(id: ObjectId) -> String {
     format!("@canvas:{:?}", id)
 }
 
+/// Inside an Object2D with `y_sort` on, how much further on top a child draws for being lower
+/// down the screen (its world y): always less than half a z step, and always growing with y.
+pub fn y_sort_offset(y: f32) -> f32 {
+    0.49 * (y / 10000.0).tanh()
+}
+
+/// Whether `n`'s parent sorts its children by y.
+fn in_y_sort(tree: &BlueprintTree, n: &crate::Object) -> bool {
+    n.parent.and_then(|p| tree.get(p)).is_some_and(|p| p.kind == ObjectKind::Object2D && p.prop("y_sort").is_some_and(|v| v.as_bool()))
+}
+
 /// A 2D object's place in the drawing order: its z added to its parents' (higher on top), as
 /// extract works it out, plus its own `layer`.
 pub fn draw_order(tree: &BlueprintTree, id: ObjectId) -> f32 {
@@ -961,6 +972,9 @@ pub fn draw_order(tree: &BlueprintTree, id: ObjectId) -> f32 {
             break;
         }
         z += n.transform.position.z;
+        if in_y_sort(tree, n) {
+            z += y_sort_offset(tree.global_matrix(c).w_axis.y);
+        }
         cur = n.parent;
     }
     let n = &tree.objects[id];
@@ -972,13 +986,18 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
     // One pass down the tree works out each object's world transform, whether it shows and
     // the color its parents pass down, from its parent's (instead of climbing up the tree from
     // every object, three times over).
-    let mut info: slotmap::SecondaryMap<ObjectId, (Mat4, bool, [f32; 4], f32)> = slotmap::SecondaryMap::with_capacity(tree.objects.len());
+    // (The last: whether its children are y-sorted.)
+    let mut info: slotmap::SecondaryMap<ObjectId, (Mat4, bool, [f32; 4], f32, bool)> = slotmap::SecondaryMap::with_capacity(tree.objects.len());
     for id in tree.walk() {
         let n = &tree.objects[id];
-        let (pm, pvis, pmod, pz) = n.parent.and_then(|p| info.get(p).copied()).unwrap_or((Mat4::IDENTITY, true, [1.0; 4], 0.0));
+        let (pm, pvis, pmod, pz, sorted) = n.parent.and_then(|p| info.get(p).copied()).unwrap_or((Mat4::IDENTITY, true, [1.0; 4], 0.0, false));
         let world = pm * n.transform.matrix();
         // A 2D object's drawing order: its z added to its parents' (never scaled or turned by them).
-        let z_order = if n.kind.is_2d() { pz + n.transform.position.z } else { world.w_axis.z };
+        let mut z_order = if n.kind.is_2d() { pz + n.transform.position.z } else { world.w_axis.z };
+        // In a y_sort group: lower on the screen draws on top (with all that's under it).
+        if sorted && n.kind.is_2d() {
+            z_order += y_sort_offset(world.w_axis.y);
+        }
         let vis = pvis && n.visible;
         let tint_down = match n.props.get("modulate") {
             Some(v) => {
@@ -987,7 +1006,8 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
             }
             None => pmod,
         };
-        info.insert(id, (world, vis, tint_down, z_order));
+        let y_sorts = n.kind == ObjectKind::Object2D && matches!(n.props.get("y_sort"), Some(crate::Variant::Bool(true)));
+        info.insert(id, (world, vis, tint_down, z_order, y_sorts));
         // What it draws sits with its origin point at its position.
         let mut model = if n.transform.origin == Vec3::ZERO && n.transform.origin_rotation == Vec3::ZERO { world } else { world * n.transform.origin_offset() };
         // 2D things are flat: their z (with their parents') is the order they draw in,
