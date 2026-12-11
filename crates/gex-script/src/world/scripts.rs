@@ -253,14 +253,9 @@ impl Game {
         match r {
             Ok(v) => Some(v),
             Err(f) => {
+                // Only this call stops; the script's next events run as usual.
                 let res = res(self);
-                self.report(&f, &res);
-                if !matches!(f, Fault::End) {
-                    if let Some(s) = self.scripts.get_mut(&id).and_then(|v| v.get_mut(i)) {
-                        s.dead = true;
-                        self.scripts_rev += 1;
-                    }
-                }
+                report_event(&self.st, &f, &res);
                 None
             }
         }

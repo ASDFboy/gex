@@ -272,6 +272,9 @@ pub struct WorldState {
     /// Goes up when an object loses a property (objects otherwise only gain them), so a
     /// script's `self` only needs its names checked one by one after that.
     pub(crate) props_gen: u64,
+    /// Errors already shown (file, line, message): one that happens again (every frame in
+    /// on_step) isn't shown again.
+    pub(crate) shown_errors: std::collections::HashSet<(String, usize, String)>,
 }
 
 impl WorldState {
