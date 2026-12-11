@@ -348,6 +348,11 @@ impl EditorState {
         }
     }
 
+    /// Whether it, or an object it's inside, has a view switch on (hidden or locked in the view).
+    pub fn view_flag(&self, id: ObjectId, key: &str) -> bool {
+        std::iter::successors(Some(id), |i| self.tree.get(*i).and_then(|n| n.parent)).any(|i| self.tree.get(i).is_some_and(|n| n.prop(key).is_some_and(|v| v.as_bool())))
+    }
+
     pub fn is_selected(&self, id: ObjectId) -> bool {
         self.selected == Some(id) || self.selection.contains(&id)
     }

@@ -657,7 +657,7 @@ fn inspector_one(ui: &mut egui::Ui, st: &mut EditorState) {
         }
     }
     let custom = egui::CollapsingHeader::new("Custom properties").id_salt(("insp", &okey, "Custom properties")).default_open(st.inspector_mem.is_open(&okey, "Custom properties")).show(ui, |ui| {
-        let keys: Vec<String> = st.tree.objects[id].props.keys().filter(|k| !defaults.contains(&k.as_str()) && k.as_str() != crate::icons::PROP && k.as_str() != crate::panels::OBJECT_TYPE_PROP && k.as_str() != COLOR_PROP && !vars.contains(k)).cloned().collect();
+        let keys: Vec<String> = st.tree.objects[id].props.keys().filter(|k| !defaults.contains(&k.as_str()) && k.as_str() != crate::icons::PROP && k.as_str() != crate::panels::OBJECT_TYPE_PROP && k.as_str() != COLOR_PROP && !k.starts_with("editor_") && !vars.contains(k)).cloned().collect();
         let mut remove = None;
         let mut reset: Option<String> = None;
         let from_blueprint: Vec<String> = st.instance_base(id).map(|b| b.props.keys().cloned().collect()).unwrap_or_default();

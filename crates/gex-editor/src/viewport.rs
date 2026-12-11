@@ -208,10 +208,12 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
 /// The object under a point in the view.
 fn pick(st: &EditorState, list: &RenderList, cams: &Cameras, screen: Vec2) -> Option<ObjectId> {
     let tree = &st.tree;
+    // Locked or hidden in the view: clicks pass through to what's behind.
+    let free = |id: ObjectId| !st.view_flag(id, crate::panels::LOCKED_PROP) && !st.view_flag(id, crate::panels::HIDDEN_PROP);
     if st.mode_3d {
         let (o, d) = cams.ray(screen);
         let mut best: Option<(f32, ObjectId)> = None;
-        for m in &list.meshes {
+        for m in list.meshes.iter().filter(|m| free(m.object)) {
             let model = if gex_render::mesh::primitive(&m.mesh) == "plane" { m.model * Mat4::from_scale(Vec3::new(1.0, 0.02, 1.0)) } else { m.model };
             if let Some(t) = ray_box(o, d, model) {
                 if best.is_none_or(|b| t < b.0) {
@@ -227,7 +229,7 @@ fn pick(st: &EditorState, list: &RenderList, cams: &Cameras, screen: Vec2) -> Op
     let [dw, dh] = list.display.size();
     for u in list.ui.iter().rev() {
         let tl = u.top_left(Vec2::new(dw as f32, dh as f32));
-        if w.x >= tl.x && w.y >= tl.y && w.x <= tl.x + u.size.x && w.y <= tl.y + u.size.y {
+        if w.x >= tl.x && w.y >= tl.y && w.x <= tl.x + u.size.x && w.y <= tl.y + u.size.y && free(u.object) {
             return Some(u.object);
         }
     }
@@ -241,28 +243,28 @@ fn pick(st: &EditorState, list: &RenderList, cams: &Cameras, screen: Vec2) -> Op
     let mut labels = list.labels.iter().rev().filter(|l| !l.text.is_empty()).peekable();
     for s in list.sprites.iter().rev() {
         while let Some(l) = labels.next_if(|l| l.layer >= s.layer) {
-            if label_hit(l) {
+            if label_hit(l) && free(l.object) {
                 return Some(l.object);
             }
         }
         let off = -s.pivot * s.size;
         let local = s.model.inverse().transform_point3(w.extend(0.0)).truncate() - off;
-        if local.x >= 0.0 && local.y >= 0.0 && local.x <= s.size.x && local.y <= s.size.y {
+        if local.x >= 0.0 && local.y >= 0.0 && local.x <= s.size.x && local.y <= s.size.y && free(s.object) {
             return Some(s.object);
         }
     }
-    if let Some(l) = labels.find(|l| label_hit(l)) {
+    if let Some(l) = labels.find(|l| label_hit(l) && free(l.object)) {
         return Some(l.object);
     }
     for c in &list.colliders {
         let local = c.model.inverse().transform_point3(w.extend(0.0)).truncate();
-        if local.x.abs() <= c.size.x / 2.0 && local.y.abs() <= c.size.y / 2.0 {
+        if local.x.abs() <= c.size.x / 2.0 && local.y.abs() <= c.size.y / 2.0 && free(c.object) {
             return Some(c.object);
         }
     }
     tree.walk().into_iter().find(|id| {
         let n = &tree.objects[*id];
-        matches!(n.kind, ObjectKind::Object2D | ObjectKind::Camera2D) && tree.pivot(*id).truncate().distance(w) * zoom < 10.0
+        matches!(n.kind, ObjectKind::Object2D | ObjectKind::Camera2D) && tree.pivot(*id).truncate().distance(w) * zoom < 10.0 && free(*id)
     })
 }
 
@@ -361,7 +363,9 @@ fn pick_box(st: &EditorState, list: &RenderList, cams: &Cameras, a: Vec2, b: Vec
             }
         }
     }
-    // Not the blueprint's root, and objects of the other mode stay out.
+    // Not the blueprint's root, nothing locked or hidden in the view, and objects of the other
+    // mode stay out.
+    out.retain(|i| !st.view_flag(*i, crate::panels::LOCKED_PROP) && !st.view_flag(*i, crate::panels::HIDDEN_PROP));
     out.retain(|i| Some(*i) != st.tree.root && st.tree.get(*i).is_some_and(|n| n.kind.is_3d() == st.mode_3d || n.kind.is_ui()));
     out
 }
@@ -485,7 +489,21 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     let mut list = match taken {
         Some(l) => l,
         None => {
-            let mut l = extract(&st.tree);
+            // Objects hidden in the view (the Hierarchy's eye) aren't drawn while editing.
+            let hidden: Vec<ObjectId> = st.tree.objects.iter().filter(|(_, n)| n.prop(crate::panels::HIDDEN_PROP).is_some_and(|v| v.as_bool())).map(|(i, _)| i).collect();
+            let mut l = if hidden.is_empty() {
+                extract(&st.tree)
+            } else {
+                let mut t = st.tree.clone();
+                for h in hidden {
+                    let mut under = Vec::new();
+                    t.walk_from(h, &mut under);
+                    for o in under.into_iter().chain([h]) {
+                        t.objects[o].visible = false;
+                    }
+                }
+                extract(&t)
+            };
             let tree = &st.tree;
             gex_core::render::apply_picture_settings(&mut l.sprites, &|id| tree.get(id).map_or(0.0, |n| n.num("frame", 0.0)), &mut |t: &str| st.picture_meta(t));
             l.graphics = st.project.config.graphics.clone();

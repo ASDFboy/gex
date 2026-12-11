@@ -31,15 +31,48 @@ pub fn hierarchy(ui: &mut egui::Ui, st: &mut EditorState) {
         ui.label("empty blueprint");
         return;
     };
+    // Typing in the filter shows only the objects whose names have it (and what they're in).
+    let filter_id = egui::Id::new("hierarchy filter");
+    let mut filter: String = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
+    let fr = ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Filter").desired_width(f32::INFINITY));
+    if fr.changed() {
+        ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));
+    }
+    let shown = (!filter.trim().is_empty()).then(|| filtered(st.view_tree(), &filter.trim().to_lowercase()));
     let mut action: Option<Action> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         // (The tree is read where it is: no copy of it every frame.)
         let st: &EditorState = st;
-        object_row(ui, st, st.view_tree(), root, &mut action, playing);
+        let rows = Rows { playing, shown: shown.as_ref() };
+        object_row(ui, st, st.view_tree(), root, &mut action, &rows);
+        if shown.as_ref().is_some_and(|s| s.is_empty()) {
+            ui.label(RichText::new("No object's name has that.").color(theme::text_dim()));
+        }
     });
     match action {
         Some(Action::Select(id)) => st.select(Some(id)),
         Some(Action::Toggle(id)) => st.toggle_select(id),
+        Some(Action::Range(id)) => {
+            // Shift+click: everything from the selected object to this one, as listed.
+            let order: Vec<ObjectId> = st.view_tree().walk().into_iter().filter(|i| shown.as_ref().is_none_or(|s| s.contains(i))).collect();
+            match (st.selected.and_then(|a| order.iter().position(|i| *i == a)), order.iter().position(|i| *i == id)) {
+                (Some(a), Some(b)) => {
+                    let main = st.selected;
+                    st.selection = order[a.min(b)..=a.max(b)].to_vec();
+                    st.selected = main;
+                }
+                _ => st.select(Some(id)),
+            }
+        }
+        Some(Action::ViewFlag(id, key)) if !playing => {
+            st.will_change(key);
+            let on = st.tree.objects[id].prop(key).is_some_and(|v| v.as_bool());
+            if on {
+                st.tree.objects[id].props.remove(key);
+            } else {
+                st.tree.objects[id].props.insert(key.into(), Variant::Bool(true));
+            }
+        }
         Some(Action::StartRename(id)) if !playing => {
             st.select(Some(id));
             st.renaming = Some(id);
@@ -133,6 +166,10 @@ pub(crate) enum Action {
     Copy(ObjectId, bool),
     Paste(ObjectId),
     Toggle(ObjectId),
+    /// Shift+click: selects the rows from the selected one to this one.
+    Range(ObjectId),
+    /// Hides it in the view (HIDDEN_PROP) or locks it there (LOCKED_PROP), or undoes that.
+    ViewFlag(ObjectId, &'static str),
     /// Moves an object (with the rest of the selection) under another, at a place among its
     /// children (None: last).
     Reparent(ObjectId, ObjectId, Option<usize>),
@@ -146,7 +183,40 @@ pub(crate) enum Action {
     Color(ObjectId, Option<String>),
 }
 
-pub(crate) fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::BlueprintTree, id: ObjectId, action: &mut Option<Action>, playing: bool) {
+/// Hidden in the blueprint view while editing (not in the game): `visible` is the game's.
+pub const HIDDEN_PROP: &str = "editor_hidden";
+/// Can't be clicked or box-selected in the blueprint view (still in the Hierarchy).
+pub const LOCKED_PROP: &str = "editor_locked";
+
+/// How the rows are drawn this frame.
+pub(crate) struct Rows<'a> {
+    playing: bool,
+    /// While filtering: the objects shown (matches and what they're in).
+    shown: Option<&'a std::collections::HashSet<ObjectId>>,
+}
+
+/// The objects whose names have `f` (lowercase), and every object they're inside.
+fn filtered(tree: &gex_core::BlueprintTree, f: &str) -> std::collections::HashSet<ObjectId> {
+    let mut out = std::collections::HashSet::new();
+    for id in tree.walk() {
+        if tree.objects[id].name.to_lowercase().contains(f) {
+            let mut cur = Some(id);
+            while let Some(c) = cur {
+                if !out.insert(c) {
+                    break;
+                }
+                cur = tree.objects[c].parent;
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::BlueprintTree, id: ObjectId, action: &mut Option<Action>, rows: &Rows) {
+    if rows.shown.is_some_and(|s| !s.contains(&id)) {
+        return;
+    }
+    let playing = rows.playing;
     let n = &tree.objects[id];
     let selected = st.is_selected(id);
     let label = n.name.clone();
@@ -195,8 +265,33 @@ pub(crate) fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::B
                 m.tip(tip);
             }
         }
+        // Hide in the view / lock in the view: shown while the mouse is over the row, or when on.
+        if !playing {
+            // (The row is as wide as the panel: the mouse anywhere along it.)
+            let over = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| r.rect.y_range().contains(p.y) && ui.clip_rect().x_range().contains(p.x));
+            for (key, icon, tip_on, tip_off) in [
+                (HIDDEN_PROP, "eye", "Hidden in the view while editing (the game still shows it). Click to show it.", "Hide it in the view while editing (the game still shows it)"),
+                (LOCKED_PROP, "lock", "Locked: clicks and boxes in the view pass through it. Click to unlock.", "Lock it: clicks and boxes in the view pass through it (the Hierarchy still selects it)"),
+            ] {
+                let on = n.prop(key).is_some_and(|v| v.as_bool());
+                if !on && !over {
+                    continue;
+                }
+                let (mr, m) = ui.allocate_exact_size(egui::vec2(14.0, 16.0), egui::Sense::click());
+                let rect = egui::Rect::from_center_size(mr.center(), egui::vec2(12.0, 12.0));
+                crate::icons::paint(ui, st, &crate::icons::Icon::Silk(icon.into()), rect);
+                if !on {
+                    // Faint until it's on.
+                    ui.painter().rect_filled(rect.expand(1.0), 0.0, ui.visuals().panel_fill.gamma_multiply(0.6));
+                }
+                if m.on_hover_text(if on { tip_on } else { tip_off }).clicked() {
+                    *action = Some(Action::ViewFlag(id, key));
+                }
+            }
+        }
         if r.clicked() {
-            *action = Some(if ui.input(|i| i.modifiers.command) { Action::Toggle(id) } else { Action::Select(id) });
+            let m = ui.input(|i| i.modifiers);
+            *action = Some(if m.shift { Action::Range(id) } else if m.command { Action::Toggle(id) } else { Action::Select(id) });
         }
         if r.double_clicked() && !playing && !n.from_instance {
             *action = Some(Action::StartRename(id));
@@ -316,14 +411,48 @@ pub(crate) fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::B
             draw_label(ui, action);
         });
     } else {
-        let cid = ui.make_persistent_id(("tree", id));
+        // (While filtering, everything shown is unfolded, without changing what's folded.)
+        let cid = ui.make_persistent_id(("tree", id, rows.shown.is_some()));
         // An instance starts folded: what's inside it is its blueprint's business.
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), cid, n.instance_of.is_none())
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), cid, n.instance_of.is_none() || rows.shown.is_some())
             .show_header(ui, |ui| draw_label(ui, action))
             .body(|ui| {
                 for c in &n.children {
-                    object_row(ui, st, tree, *c, action, playing);
+                    object_row(ui, st, tree, *c, action, rows);
                 }
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_filter_shows_matches_and_what_they_are_in() {
+        let mut t = gex_core::BlueprintTree::new();
+        let root = t.add(None, gex_core::Object::new("Level", ObjectKind::Object2D));
+        let enemies = t.add(Some(root), gex_core::Object::new("Enemies", ObjectKind::Object2D));
+        let bat = t.add(Some(enemies), gex_core::Object::new("Bat", ObjectKind::Sprite2D));
+        let wall = t.add(Some(root), gex_core::Object::new("Wall", ObjectKind::Sprite2D));
+        let s = filtered(&t, "bat");
+        assert!(s.contains(&bat) && s.contains(&enemies) && s.contains(&root));
+        assert!(!s.contains(&wall));
+        assert!(filtered(&t, "nothing").is_empty());
+    }
+
+    #[test]
+    fn hiding_or_locking_a_group_covers_what_is_in_it() {
+        let dir = std::env::temp_dir().join(format!("gex-viewflag-{}", std::process::id()));
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        crate::templates::create_demo(&dir).unwrap();
+        let mut st = EditorState::new(gex_core::project::Project::open(&dir).unwrap());
+        st.open_blueprint("res://blueprints/menu.jblueprint");
+        let root = st.tree.root.unwrap();
+        let coins = st.tree.find_path(None, "Menu/Coins").unwrap();
+        assert!(!st.view_flag(coins, LOCKED_PROP));
+        st.tree.objects[root].props.insert(LOCKED_PROP.into(), Variant::Bool(true));
+        assert!(st.view_flag(coins, LOCKED_PROP) && !st.view_flag(coins, HIDDEN_PROP));
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }
