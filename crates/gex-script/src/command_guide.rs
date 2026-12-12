@@ -561,6 +561,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("on_mouse_moved(x, y) / on_mouse_wheel(amount)", "the mouse moved / the wheel turned"),
     ("on_mouse_enter() / on_mouse_leave()", "a 2D object (a Sprite2D's picture, a Collider2D, Body2D or Label2D): the mouse went over it / off it. A Sprite2D with mouse_precise counts only its visible pixels"),
     ("on_clicked(button) / on_click_held(button) / on_click_released(button)", "a 2D object: a mouse button went down / is held / came up while the mouse is over it. Every object under the mouse gets them, not just the top one"),
+    ("on_mouse_enter(part) / on_clicked(button, part) ...", "optional: give any of the mouse events one input more, part, and it also runs for this object's children that have no scripts of their own (each by its own shape), once per child, with part = that child's name (or this object's own name for its own shape): IF part == \"Yes\" { ... }. Without part nothing changes"),
     ("on_collide_start(other, part)", "started touching another body or collider (other is its id). part is optional: give it and you get the name of which of this object's child colliders (or bodies, or solid sprites) touched, or this object's own name, once for each child that touches: IF part == \"Hitbox\" { ... }. Without it you get one call per object touched"),
     ("on_collide(other, part)", "every frame while touching (part: optional, as for on_collide_start)"),
     ("on_collide_end(other, part)", "stopped touching (part: optional, as for on_collide_start)"),

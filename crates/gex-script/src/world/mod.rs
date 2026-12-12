@@ -345,6 +345,8 @@ pub struct Game {
     /// Names of the parts touching at the last collision check (for on_collide_end(other,
     /// part) after the part was destroyed). Only kept while a script asks for the part.
     part_names: HashMap<ObjectId, String>,
+    /// Children under the mouse for handlers that take the part: (owner, part) -> part's name.
+    hovered_parts: HashMap<(ObjectId, ObjectId), String>,
     /// Which objects have each event, in tree order (made when first asked, again after the
     /// tree or the scripts change: see `with_handler`).
     handler_index: HashMap<String, Rc<Vec<ObjectId>>>,

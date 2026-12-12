@@ -2443,3 +2443,28 @@ fn frame_sequence_default_and_custom() {
     let custom = gex_core::sequence::Sequence { stages: vec![Stage::Conditions, Stage::DrawGui, Stage::Step], first: vec!["res://b.jlb".into()] };
     assert_eq!(run(custom), "B when, A when, B gui, A gui, B step, A step, B physics, A physics, B draw, A draw");
 }
+
+/// Mouse events with the optional part input: a parent hears about its children (without
+/// scripts of their own), named; handlers without it are untouched (the shapeless parent hears
+/// nothing, as before).
+#[test]
+fn mouse_part_names_the_child() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "Panel", kind: Some(Object2D), scripts: ["res://old.jlb", "res://new.jlb"], children: [
+            (name: "Yes", kind: Some(Collider2D), props: {"width": Num(32.0), "height": Num(32.0)}),
+            (name: "No", kind: Some(Collider2D), transform: Some((position: (100.0, 0.0, 0.0))), props: {"width": Num(32.0), "height": Num(32.0)}),
+            (name: "Own", kind: Some(Collider2D), transform: Some((position: (200.0, 0.0, 0.0))), props: {"width": Num(32.0), "height": Num(32.0)}, scripts: ["res://own.jlb"]),
+        ]),
+    ]))"#;
+    let old = "DEF on_mouse_enter() { PRINT(\"old enter\") }\nDEF on_clicked(b) { PRINT(\"old click\") }\n";
+    let new = "DEF on_mouse_enter(part) { PRINT(\"enter \" + part) }\nDEF on_mouse_leave(part) { PRINT(\"leave \" + part) }\nDEF on_clicked(b, part) { PRINT(b + \" \" + part) }\n";
+    let own = "DEF on_mouse_enter() { PRINT(\"own enter\") }\n";
+    let p = project("mouse_part", &[("main.jblueprint", blueprint), ("old.jlb", old), ("new.jlb", new), ("own.jlb", own)]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    let left: HashSet<String> = ["left".to_string()].into();
+    for (at, b) in [([-500.0, -500.0], HashSet::new()), ([2.0, 2.0], HashSet::new()), ([2.0, 2.0], left), ([102.0, 2.0], HashSet::new()), ([202.0, 2.0], HashSet::new())] {
+        g.frame(1.0 / 60.0, HashSet::new(), at, b);
+    }
+    let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    assert_eq!(logs, vec!["enter Yes", "left Yes", "leave Yes", "enter No", "own enter", "leave No"], "{:?}", logs);
+}

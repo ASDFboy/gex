@@ -177,11 +177,16 @@ impl Game {
 
     /// For each of an object's scripts: does its `handler` take a second input (the part)?
     fn part_scripts(&self, id: ObjectId, handler: &str) -> impl Iterator<Item = bool> + '_ {
+        self.takes_inputs(id, handler, 2)
+    }
+
+    /// For each of an object's scripts: does its `handler` declare at least `inputs` inputs?
+    fn takes_inputs(&self, id: ObjectId, handler: &str, inputs: usize) -> impl Iterator<Item = bool> + '_ {
         let handler = handler.to_string();
         self.scripts.get(&id).into_iter().flatten().map(move |s| {
             !s.dead
                 && s.handlers.contains(&handler)
-                && matches!(Interp::env_get(&s.env, &handler), Some(Value::Func(f)) if f.decl.params.iter().filter(|p| !p.rest).count() >= 2)
+                && matches!(Interp::env_get(&s.env, &handler), Some(Value::Func(f)) if f.decl.params.iter().filter(|p| !p.rest).count() >= inputs)
         })
     }
 
@@ -215,30 +220,72 @@ impl Game {
     /// one, and while it's over one, on_clicked(button) when a button goes down,
     /// on_click_held(button) each frame it's held and on_click_released(button) when it's let
     /// go. Every object under the mouse gets them (not just the top one), like GameMaker.
+    ///
+    /// Optional, per handler: one that declares a last input more, `part` (on_mouse_enter(part),
+    /// on_clicked(button, part)...), also hears about its children that have no scripts of their
+    /// own (each by its own shape and clickable switch), once per child, part being the child's
+    /// name (or its own name for its own shape). Handlers without it work as they always did.
     pub(super) fn object_mouse(&mut self) {
-        const EVENTS: [&str; 5] = ["on_mouse_enter", "on_mouse_leave", "on_clicked", "on_click_held", "on_click_released"];
+        const EVENTS: [(&str, usize); 5] = [("on_mouse_enter", 1), ("on_mouse_leave", 1), ("on_clicked", 2), ("on_click_held", 2), ("on_click_released", 2)];
+        const KINDS: [ObjectKind; 6] = [ObjectKind::Sprite2D, ObjectKind::Collider2D, ObjectKind::Body2D, ObjectKind::Label2D, ObjectKind::Canvas2D, ObjectKind::TileMap2D];
         let mut ids: HashSet<ObjectId> = HashSet::new();
-        for e in EVENTS {
+        for (e, _) in EVENTS {
             ids.extend(self.with_handler(e).iter().copied());
         }
-        if ids.is_empty() && self.hovered.is_empty() {
+        if ids.is_empty() && self.hovered.is_empty() && self.hovered_parts.is_empty() {
             return;
         }
+        // Which scripts take the part, by event: (object, script index) -> [wants part per event].
+        let mut wants: HashMap<ObjectId, Vec<[bool; 5]>> = HashMap::new();
+        for id in &ids {
+            let n = self.scripts.get(id).map_or(0, |v| v.len());
+            let mut per = vec![[false; 5]; n];
+            for (k, (e, inputs)) in EVENTS.iter().enumerate() {
+                for (i, w) in self.takes_inputs(*id, e, *inputs).enumerate() {
+                    per[i][k] = w;
+                }
+            }
+            if per.iter().any(|p| p.contains(&true)) {
+                wants.insert(*id, per);
+            }
+        }
         let was_hovered = self.hovered.clone();
-        let (order, now, pressed, down, released) = {
+        let (order, now, parts_now, pressed, down, released) = {
             let mut st = self.st.borrow_mut();
             let st = &mut *st;
             let p = glam::Vec2::new(st.input.mouse[0], st.input.mouse[1]);
-            let mut now = HashSet::new();
-            for id in &ids {
+            let on = |st: &mut WorldState, id: ObjectId| -> bool {
                 // Its clickable switch says whether mouse events reach it (nothing else does).
-                let Some(n) = st.tree.get(*id) else { continue };
+                let Some(n) = st.tree.get(id) else { return false };
                 if !n.prop("clickable").is_none_or(|v| v.as_bool()) {
-                    continue;
+                    return false;
                 }
                 let precise = n.prop("mouse_precise").is_some_and(|v| v.as_bool());
-                if crate::hit::point_on(st, *id, p, precise) {
+                crate::hit::point_on(st, id, p, precise)
+            };
+            let mut now = HashSet::new();
+            for id in &ids {
+                if on(st, *id) {
                     now.insert(*id);
+                }
+            }
+            // Parts under the mouse: (owner, part, part's name), in tree order.
+            let mut parts_now: Vec<(ObjectId, ObjectId, String)> = Vec::new();
+            if !wants.is_empty() {
+                let mut owners: Vec<ObjectId> = wants.keys().copied().collect();
+                owners.sort();
+                for o in owners {
+                    let Some(n) = st.tree.get(o) else { continue };
+                    let mut cand = Vec::new();
+                    if KINDS.contains(&n.kind) {
+                        cand.push(o);
+                    }
+                    cand.extend(n.children.iter().copied().filter(|c| st.tree.get(*c).is_some_and(|cn| KINDS.contains(&cn.kind) && cn.scripts.is_empty())));
+                    for c in cand {
+                        if (c == o && now.contains(&o)) || (c != o && on(st, c)) {
+                            parts_now.push((o, c, st.tree.objects[c].name.clone()));
+                        }
+                    }
                 }
             }
             let sorted = |h: &HashSet<String>| {
@@ -247,31 +294,65 @@ impl Game {
                 v
             };
             // The objects that can have the mouse on them, in tree order.
-            let order: Vec<ObjectId> = st.tree.of_kinds(&[ObjectKind::Sprite2D, ObjectKind::Collider2D, ObjectKind::Body2D, ObjectKind::Label2D, ObjectKind::Canvas2D, ObjectKind::TileMap2D]).iter().copied().filter(|i| ids.contains(i) || was_hovered.contains(i)).collect();
-            (order, now, sorted(&st.input.mouse_pressed), sorted(&st.input.mouse_down), sorted(&st.input.mouse_released))
+            let order: Vec<ObjectId> = st.tree.of_kinds(&KINDS).iter().copied().filter(|i| ids.contains(i) || was_hovered.contains(i)).collect();
+            (order, now, parts_now, sorted(&st.input.mouse_pressed), sorted(&st.input.mouse_down), sorted(&st.input.mouse_released))
+        };
+        // Runs `event` (index into EVENTS) on the object's scripts that do (part) or don't (!part) take the part.
+        let fire = |g: &mut Self, id: ObjectId, k: usize, part: bool, args: Vec<Value>| match wants.get(&id) {
+            None if !part => g.run(id, EVENTS[k].0, args),
+            None => {}
+            Some(per) => {
+                for (i, w) in per.iter().enumerate() {
+                    if w[k] == part {
+                        g.run_one(id, i, EVENTS[k].0, args.clone());
+                    }
+                }
+            }
         };
         let was = std::mem::take(&mut self.hovered);
         for id in order {
             let (on, before) = (now.contains(&id), was.contains(&id));
             if on && !before {
-                self.run(id, "on_mouse_enter", vec![]);
+                fire(self, id, 0, false, vec![]);
             }
             if before && !on {
-                self.run(id, "on_mouse_leave", vec![]);
+                fire(self, id, 1, false, vec![]);
             }
             if on {
                 for b in &pressed {
-                    self.run(id, "on_clicked", vec![Value::text(b)]);
+                    fire(self, id, 2, false, vec![Value::text(b)]);
                 }
                 for b in &down {
-                    self.run(id, "on_click_held", vec![Value::text(b)]);
+                    fire(self, id, 3, false, vec![Value::text(b)]);
                 }
                 for b in &released {
-                    self.run(id, "on_click_released", vec![Value::text(b)]);
+                    fire(self, id, 4, false, vec![Value::text(b)]);
                 }
             }
         }
         self.hovered = now;
+        // Parts: enter / leave by (owner, part), then the buttons on each part under the mouse.
+        let was_parts = std::mem::take(&mut self.hovered_parts);
+        let mut left: Vec<(ObjectId, ObjectId, String)> = was_parts.iter().filter(|(k, _)| !parts_now.iter().any(|(o, c, _)| (*o, *c) == **k)).map(|(k, n)| (k.0, k.1, n.clone())).collect();
+        left.sort();
+        for (o, _, name) in left {
+            fire(self, o, 1, true, vec![Value::text(&name)]);
+        }
+        for (o, c, name) in &parts_now {
+            if !was_parts.contains_key(&(*o, *c)) {
+                fire(self, *o, 0, true, vec![Value::text(name)]);
+            }
+            for b in &pressed {
+                fire(self, *o, 2, true, vec![Value::text(b), Value::text(name)]);
+            }
+            for b in &down {
+                fire(self, *o, 3, true, vec![Value::text(b), Value::text(name)]);
+            }
+            for b in &released {
+                fire(self, *o, 4, true, vec![Value::text(b), Value::text(name)]);
+            }
+        }
+        self.hovered_parts = parts_now.into_iter().map(|(o, c, n)| ((o, c), n)).collect();
     }
 
     /// Handles queued events, spawns and destroys (scripts' requests), in order.
