@@ -275,13 +275,15 @@ pub fn show(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState, rs: Option<
             let r = ui.available_rect_before_wrap();
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("ws assets inner"));
             inner.set_clip_rect(r.intersect(ui.clip_rect()));
-            // Two pages: the project's files, and its Data (GLOBAL variables).
+            // Three pages: the project's files, its Data (GLOBAL variables), and the order a frame runs scripts in.
             let id = egui::Id::new("assets page");
             let mut page: usize = inner.data(|d| d.get_temp(id).unwrap_or(0));
-            theme::tab_row(&mut inner, &["Assets", "Data"], &mut page);
+            theme::tab_row(&mut inner, &["Assets", "Data", "Sequence"], &mut page);
             inner.data_mut(|d| d.insert_temp(id, page));
             if page == 1 {
                 crate::values::data_page(&mut inner, st);
+            } else if page == 2 {
+                crate::sequence_ui::sequence_page(&mut inner, st);
             } else {
                 panels::assets(&mut inner, st);
             }

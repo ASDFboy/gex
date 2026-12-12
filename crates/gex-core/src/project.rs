@@ -62,6 +62,9 @@ pub struct ProjectConfig {
     /// as GLOBAL.name, in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub data: Vec<(String, crate::Variant)>,
+    /// The order a frame runs scripts in (Assets → Sequence; see sequence.rs).
+    #[serde(skip_serializing_if = "crate::sequence::Sequence::is_default")]
+    pub sequence: crate::sequence::Sequence,
     /// A script error shows on the game's screen for a few seconds (games in a window of their
     /// own: Build and exports), so a player can tell why something stopped working.
     #[serde(skip_serializing_if = "is_true")]
@@ -81,7 +84,7 @@ pub const PROJECT_FORMAT: u32 = 1;
 
 impl Default for ProjectConfig {
     fn default() -> Self {
-        ProjectConfig { name: "New Game".into(), version: String::new(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), splash: Default::default(), installer: Default::default(), online: Default::default(), data: Vec::new(), error_notices: true, format: PROJECT_FORMAT }
+        ProjectConfig { name: "New Game".into(), version: String::new(), main_blueprint: "res://blueprints/main.jblueprint".into(), display: Default::default(), mounts: Vec::new(), gravity_2d: None, gravity_3d: None, graphics: Default::default(), physics: Default::default(), actions: Default::default(), window_size: None, fullscreen: None, resizable: None, vsync: None, icon: String::new(), splash: Default::default(), installer: Default::default(), online: Default::default(), data: Vec::new(), sequence: Default::default(), error_notices: true, format: PROJECT_FORMAT }
     }
 }
 

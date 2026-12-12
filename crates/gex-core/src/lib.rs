@@ -29,6 +29,7 @@ pub mod project;
 pub mod props;
 pub mod render;
 pub mod blueprint;
+pub mod sequence;
 pub mod settings;
 pub mod shader_graph;
 pub mod tiles;

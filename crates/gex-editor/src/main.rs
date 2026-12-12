@@ -58,6 +58,7 @@ mod shader_ui;
 mod jlb_docs;
 mod materials;
 mod values;
+mod sequence_ui;
 mod inspector_mem;
 mod color_pick;
 mod outside;

@@ -304,7 +304,8 @@ impl Game {
         *self.st.borrow().area_cache.borrow_mut() = AreaCache::default();
     }
 
-    /// The objects with a script that has this event, in tree order (parents first). Kept
+    /// The objects with a script that has this event, in tree order (parents first; objects
+    /// with the scripts Assets → Sequence lists first). Kept
     /// from frame to frame until the tree or the scripts change, so an event that most
     /// objects don't have costs nothing.
     pub(super) fn with_handler(&mut self, handler: &str) -> Rc<Vec<ObjectId>> {
@@ -324,6 +325,17 @@ impl Game {
             .into_iter()
             .filter(|id| self.scripts.get(id).is_some_and(|s| s.iter().any(|s| !s.dead && s.handlers.contains(handler))))
             .collect();
+        // Objects with the scripts Assets → Sequence lists go first, in its order.
+        let ids = {
+            let st = self.st.borrow();
+            let seq = &st.project.config.sequence;
+            let mut ids = ids;
+            if !seq.first.is_empty() {
+                let rank = |id: &ObjectId| seq.rank(self.scripts.get(id).into_iter().flatten().filter(|s| !s.dead && s.handlers.contains(handler)).map(|s| s.res.as_str()));
+                ids.sort_by_cached_key(rank);
+            }
+            ids
+        };
         let v = Rc::new(ids);
         self.handler_index.insert(handler.to_string(), v.clone());
         v

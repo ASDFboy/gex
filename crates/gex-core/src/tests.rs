@@ -547,3 +547,26 @@ fn y_sort_draws_lower_things_on_top() {
     t.objects[group].props.insert("y_sort".into(), Variant::Bool(false));
     assert_eq!(names(&t), ["Bird", "Tree", "Hero", "Hat"]);
 }
+
+/// The frame order: default leaves the project file as it was; a custom order fills the
+/// script places, keeps engine work where it is, and survives saving.
+#[test]
+fn sequence_order_and_saving() {
+    use crate::sequence::{Engine, Sequence, Slot, Stage, FRAME, STAGES};
+    let cfg = crate::project::ProjectConfig::default();
+    assert!(!ron::to_string(&cfg).unwrap().contains("sequence"));
+    assert_eq!(cfg.sequence.frame(), FRAME);
+    let s = Sequence { stages: vec![Stage::Step, Stage::Step, Stage::Input], first: vec![] };
+    assert_eq!(s.order()[..3], [Stage::Step, Stage::Input, Stage::Physics]);
+    let f = s.frame();
+    assert_eq!(f[0], Slot::Engine(Engine::Network));
+    assert_eq!(f[1], Slot::Script(Stage::Step));
+    assert_eq!(f.iter().filter(|x| matches!(x, Slot::Script(_))).count(), STAGES.len());
+    assert_eq!(f.iter().position(|x| *x == Slot::Engine(Engine::Animation)), FRAME.iter().position(|x| *x == Slot::Engine(Engine::Animation)));
+    let cfg = crate::project::ProjectConfig { sequence: Sequence { stages: vec![Stage::Draw], first: vec!["res://p.jlb".into()] }, ..Default::default() };
+    let back: crate::project::ProjectConfig = ron::from_str(&ron::to_string(&cfg).unwrap()).unwrap();
+    assert_eq!(back.sequence, cfg.sequence);
+    assert_eq!(back.sequence.rank(["res://x.jlb", "res://p.jlb"]), 0);
+    assert_eq!(back.sequence.rank(["res://x.jlb"]), 1);
+    assert!(Sequence { stages: STAGES.to_vec(), first: vec![] }.is_default());
+}

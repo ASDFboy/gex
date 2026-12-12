@@ -75,17 +75,35 @@ impl Game {
 
     /// `DEF when_x()` turning true runs `on_x()`.
     pub(super) fn conditions(&mut self) {
-        let mut checks = Vec::new();
-        for (id, list) in &self.scripts {
-            for (i, s) in list.iter().enumerate() {
+        let mut names: Vec<String> = Vec::new();
+        for list in self.scripts.values() {
+            for s in list.iter().filter(|s| !s.dead) {
                 for h in &s.handlers {
-                    if h.starts_with("when_") && !s.dead && !self.st.borrow().frozen(*id) {
+                    if h.starts_with("when_") && !names.contains(h) {
+                        names.push(h.clone());
+                    }
+                }
+            }
+        }
+        if names.is_empty() {
+            return;
+        }
+        // By name, then in the event order (Assets → Sequence: listed scripts first, then the tree's order).
+        names.sort();
+        let mut checks = Vec::new();
+        for h in names {
+            for id in self.with_handler(&h).iter() {
+                if self.st.borrow().frozen(*id) {
+                    continue;
+                }
+                let Some(list) = self.scripts.get(id) else { continue };
+                for (i, s) in list.iter().enumerate() {
+                    if !s.dead && s.handlers.contains(&h) {
                         checks.push((*id, i, h.clone()));
                     }
                 }
             }
         }
-        checks.sort_by(|a, b| a.2.cmp(&b.2));
         for (id, i, h) in checks {
             let now = self.run_one(id, i, &h, vec![]).is_some_and(|v| jlb::ops::truth(&v).unwrap_or(false));
             let Some(s) = self.scripts.get_mut(&id).and_then(|v| v.get_mut(i)) else { continue };

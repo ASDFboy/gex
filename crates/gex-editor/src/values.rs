@@ -182,8 +182,6 @@ pub fn data_page(ui: &mut egui::Ui, st: &mut crate::state::EditorState) {
         data.remove(i);
         changed = true;
     }
-    let steps_id = egui::Id::new(("project config steps", st.project.dir.clone()));
-    let undo = if editing { crate::undo_steps::asked::<String>(ui, steps_id) } else { None };
     if editing {
         let mem = egui::Id::new("new data name");
         let mut name: String = ui.data(|d| d.get_temp(mem)).unwrap_or_default();
@@ -202,10 +200,19 @@ pub fn data_page(ui: &mut egui::Ui, st: &mut crate::state::EditorState) {
         });
         ui.data_mut(|d| d.insert_temp(mem, name));
     }
-    // Kept in the project file: written when a change is done (not on every step of a drag).
-    let pending = egui::Id::new("data unsaved");
     if changed {
         st.project.config.data = data;
+    }
+    keep_config(ui, st, editing, changed);
+}
+
+/// The end of a page that edits the project file (Data, Sequence): Ctrl+Z through the
+/// project's own undo steps, and saving once a change is done (not on every step of a drag).
+pub fn keep_config(ui: &mut egui::Ui, st: &mut crate::state::EditorState, editing: bool, changed: bool) {
+    let steps_id = egui::Id::new(("project config steps", st.project.dir.clone()));
+    let undo = if editing { crate::undo_steps::asked::<String>(ui, steps_id) } else { None };
+    let pending = egui::Id::new("data unsaved");
+    if changed {
         ui.data_mut(|d| d.insert_temp(pending, true));
     }
     if let Some(ask) = undo {
@@ -223,7 +230,7 @@ pub fn data_page(ui: &mut egui::Ui, st: &mut crate::state::EditorState) {
             Ok(()) => {
                 ui.data_mut(|d| d.insert_temp(pending, false));
             }
-            Err(e) => st.status = format!("couldn't save the project's data: {}", e),
+            Err(e) => st.status = format!("couldn't save the project: {}", e),
         }
     }
 }

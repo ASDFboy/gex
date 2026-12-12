@@ -29,3 +29,4 @@ paths:
 ## Engine commands
 - Every command has a guide entry (`command_guide.rs`; a test checks it). Built-in names may be typed lowercase (`casing.rs`).
 - Not wanted: a built-in way for MOVE to slide plain objects along walls with their colliders. Movement is each game's own business.
+- Frame order = `gex_core::sequence` (Assets → Sequence tab, `sequence_ui.rs`; saved as `sequence` in project.jproj, left out when default). `Game::step` runs `Sequence::frame()`: script stages move, engine work (`Engine::*`) keeps its slot; the default must stay exactly the old order. "Scripts that go first" ranks objects in `with_handler` (cached, so free per frame) and `when_` checks (now tree order, were HashMap order).

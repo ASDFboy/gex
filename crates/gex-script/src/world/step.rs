@@ -1,6 +1,7 @@
 //! One frame (step): input, the network, UI events.
 
 use super::*;
+use gex_core::sequence::{Engine, Slot, Stage};
 
 impl Game {
     /// One frame of the game (the simple form, for tools and tests).
@@ -39,10 +40,47 @@ impl Game {
             st.canvas_draws.clear();
             st.canvas_clear.clear();
         }
-        self.net_poll(real_dt);
-        self.online_poll();
+        // The frame, in the project's order (Assets → Sequence; the default is gex_core::sequence::FRAME).
+        let frame = self.st.borrow().project.config.sequence.frame();
+        let mut ui = Some(input.ui);
+        for slot in frame {
+            match slot {
+                Slot::Engine(Engine::Network) => {
+                    self.net_poll(real_dt);
+                    self.online_poll();
+                }
+                Slot::Script(Stage::Input) => self.input_events(ui.take().unwrap_or_default(), moved, input.wheel),
+                Slot::Script(Stage::Physics) => self.physics_stage(dt, paused),
+                Slot::Script(Stage::Step) => self.broadcast("on_step", vec![num(dt)]),
+                Slot::Script(Stage::Draw) => self.broadcast("on_draw", vec![]),
+                Slot::Script(Stage::DrawGui) => {
+                    // Drawing over everything, in the window's pixels (GameMaker's Draw GUI).
+                    self.st.borrow_mut().gui = true;
+                    self.broadcast("on_draw_gui", vec![]);
+                    self.st.borrow_mut().gui = false;
+                }
+                Slot::Engine(Engine::Animation) => self.animation_stage(dt),
+                Slot::Script(Stage::Timers) => self.timers(dt),
+                Slot::Engine(Engine::Videos) => self.videos(),
+                Slot::Script(Stage::Tweens) => self.tweens_stage(dt),
+                Slot::Engine(Engine::Clips) => self.play_clips(dt as f32),
+                Slot::Script(Stage::Waits) => {
+                    if !self.st.borrow().paused {
+                        self.run_tasks();
+                    }
+                }
+                Slot::Engine(Engine::CameraSound) => self.camera_sound_stage(dt),
+                Slot::Script(Stage::Conditions) => self.conditions(),
+                Slot::Engine(Engine::Queue) => self.drain(),
+            }
+        }
+        crate::net::send_states(&mut self.st.borrow_mut(), real_dt);
+    }
+
+    /// UI events, keys, mouse buttons and the wheel, then the mouse over objects.
+    fn input_events(&mut self, ui: Vec<UiEvent>, moved: bool, wheel: f32) {
         // UI first: a click belongs to the frame it happened in.
-        for ev in input.ui {
+        for ev in ui {
             self.ui_event(ev);
         }
         self.ui_navigate();
@@ -71,12 +109,15 @@ impl Game {
         if moved {
             self.broadcast("on_mouse_moved", vec![num(mouse[0] as f64), num(mouse[1] as f64)]);
         }
-        if input.wheel != 0.0 {
-            self.broadcast("on_mouse_wheel", vec![num(input.wheel as f64)]);
+        if wheel != 0.0 {
+            self.broadcast("on_mouse_wheel", vec![num(wheel as f64)]);
         }
         self.object_mouse();
+    }
+
+    /// Fixed-rate physics steps (on_physics before each) and their collision events.
+    fn physics_stage(&mut self, dt: f64, paused: bool) {
         self.tile_statics();
-        // Fixed-rate physics and collisions.
         if !paused {
             self.physics_acc += dt;
         }
@@ -109,12 +150,9 @@ impl Game {
             let st = &mut *st;
             st.physics.present(&mut st.tree, alpha);
         }
-        self.broadcast("on_step", vec![num(dt)]);
-        self.broadcast("on_draw", vec![]);
-        // Drawing over everything, in the window's pixels (GameMaker's Draw GUI).
-        self.st.borrow_mut().gui = true;
-        self.broadcast("on_draw_gui", vec![]);
-        self.st.borrow_mut().gui = false;
+    }
+
+    fn animation_stage(&mut self, dt: f64) {
         self.animate(dt);
         {
             let mut st = self.st.borrow_mut();
@@ -125,8 +163,9 @@ impl Game {
             let frozen3: Vec<ObjectId> = if st.paused { st.particles_3d.keys().copied().filter(|i| st.frozen(*i)).collect() } else { Vec::new() };
             crate::particles::update_3d(&st.tree, &mut st.particles_3d, dt as f32, &frozen3, amount);
         }
-        self.timers(dt);
-        self.videos();
+    }
+
+    fn tweens_stage(&mut self, dt: f64) {
         let finished = {
             let mut st = self.st.borrow_mut();
             let st = &mut *st;
@@ -136,10 +175,9 @@ impl Game {
         for (id, prop) in finished {
             self.run(id, "on_tween_end", vec![Value::text(&prop)]);
         }
-        self.play_clips(dt as f32);
-        if !self.st.borrow().paused {
-            self.run_tasks();
-        }
+    }
+
+    fn camera_sound_stage(&mut self, dt: f64) {
         self.camera_and_fade(dt as f32);
         {
             // Sound objects report whether they're still playing.
@@ -191,9 +229,6 @@ impl Game {
                 st.tree.objects[i].props.insert("playing".into(), Variant::Bool(p));
             }
         }
-        self.conditions();
-        self.drain();
-        crate::net::send_states(&mut self.st.borrow_mut(), real_dt);
     }
 
     /// Multiplayer: what other players' games sent since the last frame.

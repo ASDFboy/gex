@@ -2414,3 +2414,32 @@ DEF on_step(dt) {\n    GLOBAL n += 1\n    IF n == 2 {\n        PRINT(\"hitbox [\
     assert_eq!(count("end Feet Enemy"), 0, "{:?}", logs);
     assert_eq!(count("old end Enemy"), 0, "{:?}", logs);
 }
+
+/// Assets → Sequence: by default a frame runs physics, step, draw, draw GUI, then when_ checks,
+/// each in the tree's order; a project can move the stages and put some scripts' objects first.
+#[test]
+fn frame_sequence_default_and_custom() {
+    use gex_core::sequence::Stage;
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "A", kind: Some(Object2D), scripts: ["res://a.jlb"]),
+        (name: "B", kind: Some(Object2D), scripts: ["res://b.jlb"]),
+    ]))"#;
+    let script = |n: &str| format!("DEF on_physics(dt) {{ PRINT(\"{n} physics\") }}\nDEF on_step(dt) {{ PRINT(\"{n} step\") }}\nDEF on_draw() {{ PRINT(\"{n} draw\") }}\nDEF on_draw_gui() {{ PRINT(\"{n} gui\") }}\nDEF when_on() {{ RETURN TRUE }}\nDEF on_on() {{ PRINT(\"{n} when\") }}\n");
+    let (a, b) = (script("A"), script("B"));
+    let run = |seq: gex_core::sequence::Sequence| {
+        let mut p = project("sequence", &[("main.jblueprint", blueprint), ("a.jlb", &a), ("b.jlb", &b)]);
+        p.config.sequence = seq;
+        let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+        g.frame(0.05, HashSet::new(), [0.0; 2], HashSet::new());
+        let mut seen: Vec<String> = Vec::new();
+        for l in g.take_logs() {
+            if l.kind == LogKind::Print && !seen.contains(&l.text) {
+                seen.push(l.text);
+            }
+        }
+        seen.join(", ")
+    };
+    assert_eq!(run(Default::default()), "A physics, B physics, A step, B step, A draw, B draw, A gui, B gui, A when, B when");
+    let custom = gex_core::sequence::Sequence { stages: vec![Stage::Conditions, Stage::DrawGui, Stage::Step], first: vec!["res://b.jlb".into()] };
+    assert_eq!(run(custom), "B when, A when, B gui, A gui, B step, A step, B physics, A physics, B draw, A draw");
+}

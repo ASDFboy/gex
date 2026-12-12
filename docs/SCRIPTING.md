@@ -144,6 +144,22 @@ scripts can read it with `GET(object, "speed")`.
 | `on_disconnected(reason)` | multiplayer: the host left, or the connection broke |
 | `when_<name>()` → `on_<name>()` | a condition: `on_<name>` runs once each time `when_<name>` turns TRUE |
 
+### The order a frame runs in
+
+The **Sequence** tab of the Assets panel shows it and can change it (kept in the project file).
+By default each frame runs: network messages, input (UI, keys, mouse, mouse over objects),
+physics (`on_physics` before each fixed physics step, then collision events), `on_step`,
+`on_draw`, `on_draw_gui`, animations and particles, timers, videos, tweens, Animator clips,
+scripts going on after `WAIT`, camera/fades/sounds, `when_` checks, and last new and removed
+objects (`on_create`, `on_destroy`) with `SEND`/`EMIT` events. The script stages (input,
+physics, step, draw, draw GUI, timers, tweens, WAITs, `when_` checks) can be moved with the
+arrows; the engine's own work keeps its place.
+
+Within an event, objects run in the scene tree's order (parents first, top to bottom) and an
+object's scripts in the order they're attached. "Scripts that go first" puts the objects with
+the listed scripts ahead of the rest, in the list's order (in every event). A change applies the
+next time the game starts; exported games use the same order.
+
 The Events panel lists these; click one to add it to a script. Events can also come from a file
 the script IMPORTs: a shared `events.jlb` with an `on_step` works for every script that imports it.
 
