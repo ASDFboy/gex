@@ -1,5 +1,23 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.1:
+- GEX in your browser: the same editor, with every feature of the Windows one, at ogb2.net/gex.html. Projects are kept in the browser; import or download them as a .zip, open real folders in Chrome or Edge, play, build, export to every platform, and keep projects on GitHub.
+- Work together and Play together now go through GEX's own relay, so they work from anywhere and in the browser, with no ports, IP addresses or firewall settings. A browser can host too.
+- GEX itself is now released for Windows (and the web). Games still export to Windows, Linux, macOS, web, Android and iPhone/iPad.
+- Blueprint view: drag on empty space to box select (Ctrl adds), F shows the selected objects, and a Local switch makes the Move and Rotate handles follow the object's own axes.
+- Properties: a change goes to every selected object that has it (one undo step), and while a game plays you can change positions, rotation, scale, Visible and properties in the running game.
+- Hierarchy: drag a row onto another's top or bottom edge to reorder, a Filter box, Shift+click to select a range, and eye/lock switches (hide while editing, or make an object unclickable in the view).
+- Tiles: Box, Fill and Pick tools beside the Pen (Alt+click picks), painting left of and above a map's origin, and ramp tiles (ramps_up / ramps_down). The Pen now paints every cell a quick stroke crosses.
+- Physics: one-way platforms (Body2D one_way, TileMap2D one_way_tiles) and joints for Body2D and Body3D (hinge, ball, spring, rope, weld).
+- Input: each gamepad has its own buttons and sticks (pad1_a, AXIS("pad2_left_x")), pads work in web games, on iPhone/iPad and on Android, TOUCHES() gives every finger on the screen, and arrow keys or a pad can move between Buttons, Checkboxes and Sliders (Display → ui_navigation).
+- Drawing: Y-sort (an Object2D with y_sort draws what's lower on the screen on top), and an Anchored switch that sticks a UI object to its window edge on wide windows and phones.
+- Sound: VOLUME reaches sounds already playing and the music; SOUND_VOLUME changes one sound's own volume.
+- Timeline: event tracks whose keys run on_<name>() as the clip passes them.
+- Scripts: an error skips only the event it happens in, and the script carries on; the same error is shown once.
+- Appearance: a theme editor with search, Find by clicking, follow the system's light or dark, shift every color, a readability check, panel colors, text sizes and code line spacing, and themes copied and pasted as text.
+- Label width is a normal property; Cut/Copy/Paste show your system's keys; a Box select option in GEX settings.
+- Fixes: the Blueprint list no longer draws over the Properties tabs when squeezed; Tileset and Clips lists offer only pictures and clips; messages keep file names as written; turned bodies land on one-way platforms properly; an error whose text changes each frame is shown once; the tile Box tool no longer paints a stray box after letting go outside the view; the origin picker of a tile map covers cells left of and above its origin.
+
 New in 0.9.0:
 - While a game plays in the editor, Assets → Data shows every GLOBAL variable's value as it is now (the ones from Data first, then the ones scripts made), read-only, the way Properties shows a selected object.
 - Code folding in the script editor: hover the line numbers and click the arrow beside a block in { }, [ ] or ( ) to fold it to one line (a "⋯" shows where; click it to open it again). GEX remembers which blocks are folded for each script, even after closing it.
