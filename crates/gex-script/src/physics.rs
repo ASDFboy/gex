@@ -237,13 +237,20 @@ struct OneWay<'a>(&'a HashSet<d2::ColliderHandle>);
 
 impl d2::PhysicsHooks for OneWay<'_> {
     fn modify_solver_contacts(&self, c: &mut d2::ContactModificationContext) {
-        let up = d2::Vector::new(0.0, -1.0);
-        // (About 45° either way still counts as landing on it.)
-        if self.0.contains(&c.collider1) {
-            c.update_as_oneway_platform(up, 0.8);
+        // rapier compares the normal in collider1's OWN frame, so the platform's
+        // world up (its own -y) is turned into that frame; a turned falling body
+        // must not change which side lets it through.
+        let (plat, flip) = if self.0.contains(&c.collider1) {
+            (c.collider1, 1.0)
         } else if self.0.contains(&c.collider2) {
-            c.update_as_oneway_platform(-up, 0.8);
-        }
+            (c.collider2, -1.0)
+        } else {
+            return;
+        };
+        let up = c.colliders[plat].position().rotation * d2::Vector::new(0.0, -1.0) * flip;
+        let local = c.colliders[c.collider1].position().rotation.inverse() * up;
+        // (About 45° either way still counts as landing on it.)
+        c.update_as_oneway_platform(local, 0.8);
     }
 }
 

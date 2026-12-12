@@ -137,8 +137,8 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
             drag(ui, &mut t.origin.x, speed, "x ");
             drag(ui, &mut t.origin.y, speed, "y ");
             drag(ui, &mut t.origin.z, speed, "z ");
-            if let Some(size) = origin_box(&st.tree.objects[id]) {
-                if let Some(o) = origin_picker(ui, size, t.origin.truncate()) {
+            if let Some((min, size)) = origin_box(&st.tree.objects[id]) {
+                if let Some(o) = origin_picker(ui, min, size, t.origin.truncate()) {
                     t.origin.x = o.x;
                     t.origin.y = o.y;
                 }
@@ -173,27 +173,30 @@ pub(crate) fn transform_ui(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId
 
 /// The box an object's origin is measured in (its picture or shape, from its top-left
 /// corner): what the nine-point picker places the origin on. None: it has no box.
-pub(crate) fn origin_box(n: &gex_core::Object) -> Option<gex_core::glam::Vec2> {
+pub(crate) fn origin_box(n: &gex_core::Object) -> Option<(gex_core::glam::Vec2, gex_core::glam::Vec2)> {
     use gex_core::glam::Vec2;
     let wh = |d: f64| Vec2::new(n.num("width", d) as f32, n.num("height", d) as f32);
-    match n.kind {
+    let size = match n.kind {
         ObjectKind::Sprite2D | ObjectKind::Collider2D => Some(wh(32.0)),
         ObjectKind::Body2D if matches!(n.text("shape"), "circle" | "ball") => Some(Vec2::splat(n.num("radius", 16.0) as f32 * 2.0)),
         ObjectKind::Body2D => Some(wh(32.0)),
         ObjectKind::Canvas2D => Some(wh(256.0)),
         ObjectKind::TileMap2D => {
-            let rows: Vec<&str> = n.text("tiles").lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('@')).collect();
-            let cols = rows.iter().map(|r| r.split(',').count()).max().unwrap_or(0);
-            Some(Vec2::new(cols as f32 * n.num("tile_width", 32.0) as f32, rows.len() as f32 * n.num("tile_height", 32.0) as f32)).filter(|s| s.x > 0.0)
+            // Its cells as drawn, "@c,r" header (cells left of or above the origin) included.
+            let (c0, r0, c1, r1) = gex_core::tiles::parse(n.text("tiles")).bounds();
+            let t = Vec2::new(n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
+            let min = Vec2::new(c0 as f32, r0 as f32) * t;
+            return Some((min, Vec2::new(c1 as f32, r1 as f32) * t - min)).filter(|(_, s)| s.x > 0.0 && s.y > 0.0);
         }
         _ if n.kind.is_ui() && n.num("width", 0.0) > 0.0 => Some(wh(100.0)),
         _ => None,
-    }
+    };
+    size.map(|s| (Vec2::ZERO, s))
 }
 
 /// The nine-point origin picker: a small grid that opens nine boxes when hovered (top-left to
-/// bottom-right of `size`); the origin picked, if one was.
-fn origin_picker(ui: &mut egui::Ui, size: gex_core::glam::Vec2, now: gex_core::glam::Vec2) -> Option<gex_core::glam::Vec2> {
+/// bottom-right of the box at `min`, `size` big); the origin picked, if one was.
+fn origin_picker(ui: &mut egui::Ui, min: gex_core::glam::Vec2, size: gex_core::glam::Vec2, now: gex_core::glam::Vec2) -> Option<gex_core::glam::Vec2> {
     let (rect, r) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
     let open_id = ui.id().with("origin picker open");
     let mut open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(false);
@@ -201,7 +204,7 @@ fn origin_picker(ui: &mut egui::Ui, size: gex_core::glam::Vec2, now: gex_core::g
     // The button: nine dots, the one nearest the origin filled.
     let at = |i: usize, j: usize| rect.min + egui::vec2(3.0 + i as f32 * 6.0, 3.0 + j as f32 * 6.0);
     let near = |v: f32, s: f32| if s <= 0.0 { 0 } else { ((v / s) * 2.0).round().clamp(0.0, 2.0) as usize };
-    let (ni, nj) = (near(now.x, size.x), near(now.y, size.y));
+    let (ni, nj) = (near(now.x - min.x, size.x), near(now.y - min.y, size.y));
     for j in 0..3 {
         for i in 0..3 {
             let p = at(i, j);
@@ -231,7 +234,7 @@ fn origin_picker(ui: &mut egui::Ui, size: gex_core::glam::Vec2, now: gex_core::g
                         ui.painter().rect_filled(cell, 2.0, fill);
                         ui.painter().rect_stroke(cell, 2.0, egui::Stroke::new(1.0, theme::text_dim()), egui::StrokeKind::Inside);
                         if r.clicked() {
-                            picked = Some(gex_core::glam::Vec2::new(size.x * i as f32 / 2.0, size.y * j as f32 / 2.0));
+                            picked = Some(min + gex_core::glam::Vec2::new(size.x * i as f32 / 2.0, size.y * j as f32 / 2.0));
                         }
                     }
                 }
@@ -458,7 +461,6 @@ fn project_assets(keep: fn(&str) -> bool) -> Vec<String> {
     out
 }
 
-/// Any file that isn't GEX's own working data.
 /// Which files a property's "…" list offers: pictures for a texture or a tileset, sounds for a
 /// stream...
 pub fn res_filter(key: &str) -> fn(&str) -> bool {
@@ -472,6 +474,7 @@ pub fn res_filter(key: &str) -> fn(&str) -> bool {
     }
 }
 
+/// Any file that isn't GEX's own working data.
 pub fn any_asset(res: &str) -> bool {
     !res.ends_with(".sprite") && !res.ends_with(".jproj")
 }
@@ -942,5 +945,18 @@ mod tests {
         let clips = super::res_filter("clips");
         assert!(clips("res://animations/main.anim") && !clips("res://tiles.png"));
         assert!(super::res_filter("texture")("res://a.png") && !super::res_filter("stream")("res://a.png"));
+    }
+
+
+    /// A tile map's origin picker covers its cells as drawn, those an "@c,r" header puts left
+    /// of and above the origin included.
+    #[test]
+    fn origin_box_of_a_tile_map_with_cells_before_the_origin() {
+        use gex_core::glam::Vec2;
+        let mut n = gex_core::object::Object::new("Map", gex_core::object::ObjectKind::TileMap2D);
+        n.props.insert("tiles".into(), gex_core::Variant::Text("@-2,-1\n1,1,1\n1,1,1".into()));
+        assert_eq!(super::origin_box(&n), Some((Vec2::new(-64.0, -32.0), Vec2::new(96.0, 64.0))));
+        n.props.insert("tiles".into(), gex_core::Variant::Text("1,1\n1,1\n1,1".into()));
+        assert_eq!(super::origin_box(&n), Some((Vec2::ZERO, Vec2::new(64.0, 96.0))));
     }
 }

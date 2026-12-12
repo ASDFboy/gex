@@ -55,6 +55,13 @@ mod web {
             let mut text = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             text.push_str(&line);
             text.push('\n');
+            // (The whole log is stored again with each line: keep it small, newest lines kept.)
+            if text.len() > 64 * 1024 {
+                let cut = text.len() - 48 * 1024;
+                if let Some(i) = text.as_bytes()[cut..].iter().position(|&b| b == b'\n') {
+                    text.drain(..cut + i + 1);
+                }
+            }
             let _ = gex_core::disk::write(super::log_path(), text.as_bytes());
         }
         fn flush(&self) {}

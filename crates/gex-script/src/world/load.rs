@@ -171,7 +171,10 @@ fn report_as(rc: &Rc<RefCell<WorldState>>, f: &Fault, res: &str, script_off: boo
         Fault::Cancelled => st.log(LogKind::Info, "stopped"),
         Fault::Error(e) | Fault::TaskError(e) => {
             let (head, details) = crate::errors::friendly(e);
-            if !script_off && !st.shown_errors.insert((e.path.clone(), e.line, head.clone())) {
+            // Keyed on the place, not the text: the text can hold values that change every
+            // frame, which would show it again each frame and grow the set without end.
+            let key = (e.path.clone(), e.line, if e.line > 0 { String::new() } else { e.msg.clone() });
+            if !script_off && (st.shown_errors.len() >= 1000 || !st.shown_errors.insert(key)) {
                 return;
             }
             let file = res.rsplit('/').next().unwrap_or(res);

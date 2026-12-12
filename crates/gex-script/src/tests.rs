@@ -1563,6 +1563,20 @@ fn timers_checkboxes_sliders_and_layout() {
     assert_eq!(list.ui.iter().find(|u| u.object == id(&g, "R/List/L1")).unwrap().top_left(gex_core::glam::Vec2::ZERO).y, -20.0, "no further than the end");
 }
 
+/// An error whose text changes every frame (it holds a value) is still shown once.
+#[test]
+fn a_changing_error_shows_once() {
+    let bp = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://e.jlb"]))"#;
+    let e = "GLOBAL n = 0\nDEF on_step(dt) {\n    GLOBAL.n += 1\n    LOCAL x = NUM(\"x\" + STR(GLOBAL.n))\n}\n";
+    let p = project("errs_once", &[("main.jblueprint", bp), ("e.jlb", e)]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    for _ in 0..5 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0, 0.0], HashSet::new());
+    }
+    let errors = errors_of(&mut g);
+    assert_eq!(errors.len(), 1, "{:#?}", errors);
+}
+
 fn errors_of(g: &mut Game) -> Vec<String> {
     g.take_logs().into_iter().filter(|l| l.kind == LogKind::Error).map(|l| l.text).collect()
 }
@@ -2155,6 +2169,26 @@ fn one_way_platforms_let_things_up_through() {
     // Both stand on top (the tiles' top is y 96, the ledge's 80; a body's middle is 16 above).
     assert!((y("jumper") - 80.0).abs() < 3.0, "jumper at {}", y("jumper"));
     assert!((y("walker") - 64.0).abs() < 3.0, "walker at {}", y("walker"));
+}
+
+/// A turned body landing on a one-way platform stays on it (the allowed direction is the
+/// world's up, whichever of the two rapier puts first; a turned body once fell through).
+#[test]
+fn turned_bodies_land_on_one_way_platforms() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "turned", kind: Some(Body2D), transform: Some((position: (300.0, 0.0, 0.0), rotation: (0.0, 0.0, 180.0)))),
+        (name: "ledge", kind: Some(Body2D), transform: Some((position: (300.0, 96.0, 0.0))), props: {"body": Text("static"), "width": Num(160.0), "height": Num(32.0), "one_way": Bool(true)}),
+        (name: "tilted", kind: Some(Body2D), transform: Some((position: (600.0, 0.0, 0.0), rotation: (0.0, 0.0, 90.0)))),
+        (name: "ledge2", kind: Some(Body2D), transform: Some((position: (600.0, 96.0, 0.0))), props: {"body": Text("static"), "width": Num(160.0), "height": Num(32.0), "one_way": Bool(true)}),
+    ]))"#;
+    let pr = project("one_way_turned", &[("main.jblueprint", blueprint)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    for _ in 0..120 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let y = |n: &str| { let t = g.tree(); t.objects[t.find_named(n).unwrap()].transform.position.y };
+    assert!((y("turned") - 64.0).abs() < 3.0, "turned at {}", y("turned"));
+    assert!((y("tilted") - 64.0).abs() < 3.0, "tilted at {}", y("tilted"));
 }
 
 /// Joints: a rope holds a body under a point in the world, a hinge keeps a body's point on

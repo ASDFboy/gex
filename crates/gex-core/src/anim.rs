@@ -157,7 +157,6 @@ pub fn target(tree: &BlueprintTree, animator: ObjectId, path: &str) -> Option<Ob
     }
 }
 
-/// Puts every track of a clip at time `t`.
 /// The "property" of a track whose keys call events: a key's value is a name, and when the clip
 /// passes it, `on_<name>()` runs on the track's object (a footstep, a hitbox, a sound).
 pub const CALL: &str = "call";
@@ -189,6 +188,7 @@ pub fn calls(clip: &Clip, from: f32, to: f32, wrapped: bool, ended: bool) -> Vec
     out
 }
 
+/// Puts every track of a clip at time `t`.
 pub fn apply(tree: &mut BlueprintTree, animator: ObjectId, clip: &Clip, t: f32) {
     for tr in clip.tracks.iter().filter(|t| t.prop != CALL) {
         if let (Some(id), Some(v)) = (target(tree, animator, &tr.target), tr.sample(t)) {

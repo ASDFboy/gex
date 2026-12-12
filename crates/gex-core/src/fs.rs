@@ -219,3 +219,22 @@ pub fn is_file(p: impl AsRef<Path>) -> bool {
 pub fn is_dir(p: impl AsRef<Path>) -> bool {
     metadata(p.as_ref()).is_ok_and(|m| m.is_dir)
 }
+
+/// Whether a browser should keep a write between visits: files under /tmp (picked files on
+/// their way in, zips on their way out) are only for now.
+pub fn worth_keeping(p: &Path) -> bool {
+    !p.starts_with("/tmp")
+}
+
+#[cfg(test)]
+mod keep_tests {
+    use super::*;
+
+    #[test]
+    fn temp_files_are_not_kept() {
+        assert!(!worth_keeping(Path::new("/tmp/picked/17/a.png")));
+        assert!(!worth_keeping(Path::new("/tmp")));
+        assert!(worth_keeping(Path::new("/projects/Demo/a.png")));
+        assert!(worth_keeping(Path::new("/tmpl/a.png")));
+    }
+}

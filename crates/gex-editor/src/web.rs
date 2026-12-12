@@ -314,6 +314,9 @@ pub fn download_folder(dir: &Path, name: &str) -> Result<(), String> {
 
 fn keep(path: &Path, bytes: Option<&[u8]>) {
     let p = path.to_string_lossy();
+    if !gex_core::fs::worth_keeping(path) {
+        return;
+    }
     match bytes {
         Some(b) => store_put(&p, b),
         None => store_del(&p),
@@ -343,6 +346,10 @@ pub async fn start(canvas_id: String) -> Result<(), JsValue> {
         let path = pair.get(0).as_string().unwrap_or_default();
         let bytes = js_sys::Uint8Array::new(&pair.get(1)).to_vec();
         let when = pair.get(2).as_f64().unwrap_or(0.0) as u64;
+        if !gex_core::fs::worth_keeping(Path::new(&path)) {
+            store_del(&path); // kept by an older GEX
+            continue;
+        }
         gex_core::fs::add_at(Path::new(&path), bytes, when);
     }
     gex_core::fs::on_write(keep);

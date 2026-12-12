@@ -25,6 +25,7 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - A cross-origin frame (ogb2.net showing the editor) can't open folder pickers, and its browser storage is separate from the editor's own page.
 
 - rapier 2D `ColliderBuilder::triangle` is one-sided in practice: bodies fell through or were pushed out the wrong side. Ramp tiles use `convex_hull` instead.
+- rapier `update_as_oneway_platform` takes the normal in collider1's OWN frame (not world): a turned body made one-way platforms solid or let it through. Rotate it into that frame.
 - A tile map's text can start with blank lines (empty top rows): never trim the start of it when reading.
 
 ## Speed

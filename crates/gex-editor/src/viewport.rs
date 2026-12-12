@@ -363,6 +363,10 @@ fn paint_tiles(ui: &egui::Ui, st: &mut EditorState, resp: &egui::Response, at: O
         }
         _ => {}
     }
+    // Let go off the view or with another tool: no box waits to be painted on the next hover.
+    if !down {
+        ui.data_mut(|d| d.remove::<(i32, i32)>(start_id));
+    }
     if changed {
         let text = grid.to_text();
         if text != st.tree.objects[id].text("tiles") {
@@ -1230,5 +1234,39 @@ fn compass(ui: &egui::Ui, view: Rect, mode_3d: bool, cams: &Cameras) {
         if d.dot(f) <= 0.0 {
             axis(d, name, col);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A box let go off the view isn't painted later when the pointer comes back over the map.
+    #[test]
+    fn a_box_let_go_off_the_view_is_dropped() {
+        let dir = std::env::temp_dir().join(format!("gex-tilebox-{}", std::process::id()));
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        crate::templates::create_demo(&dir).unwrap();
+        let mut st = EditorState::new(gex_core::project::Project::open(&dir).unwrap());
+        let root = st.tree.root;
+        let map = st.tree.add(root, gex_core::object::Object::new("Map", gex_core::object::ObjectKind::TileMap2D));
+        st.selected = Some(map);
+        st.tile_tool = crate::state::TileTool::Box;
+        st.tile_brush = Some(0);
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 400.0));
+        let frame = |st: &mut EditorState, events: Vec<egui::Event>, at: Option<Vec2>| {
+            let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| {
+                let resp = ui.interact(screen, egui::Id::new("view"), egui::Sense::click_and_drag());
+                paint_tiles(ui, st, &resp, at, &mut None);
+            });
+        };
+        let button = |pressed| egui::Event::PointerButton { pos: egui::pos2(40.0, 40.0), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(&mut st, vec![egui::Event::PointerMoved(egui::pos2(40.0, 40.0))], Some(Vec2::new(40.0, 40.0)));
+        frame(&mut st, vec![button(true)], Some(Vec2::new(40.0, 40.0)));
+        frame(&mut st, vec![egui::Event::PointerMoved(egui::pos2(500.0, 500.0)), button(false)], None);
+        frame(&mut st, vec![egui::Event::PointerMoved(egui::pos2(200.0, 200.0))], Some(Vec2::new(200.0, 200.0)));
+        assert_eq!(st.tree.objects[map].text("tiles"), "", "nothing painted");
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

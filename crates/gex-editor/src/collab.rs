@@ -1058,7 +1058,6 @@ impl Session {
     }
 }
 
-/// Once a frame: the network, files, blueprints, scripts, where everyone is, following.
 /// Hosting, playing together: a new pipe to the game here for `p`'s game.
 fn game_pipe(game_in: &std::sync::mpsc::Sender<gex_script::wire::Conn>, p: &mut Peer) {
     let (theirs, mine) = gex_script::wire::Conn::pipe((&format!("player {}", p.id), "the host's game"));
@@ -1067,6 +1066,7 @@ fn game_pipe(game_in: &std::sync::mpsc::Sender<gex_script::wire::Conn>, p: &mut 
     }
 }
 
+/// Once a frame: the network, files, blueprints, scripts, where everyone is, following.
 pub fn tick(ctx: &egui::Context, st: &mut EditorState) {
     let Some(mut s) = st.collab.take() else { return };
     s.frame = ctx.cumulative_frame_nr();
