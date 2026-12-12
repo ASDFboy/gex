@@ -21,6 +21,8 @@ use sha2::Digest;
 pub const REPO: &str = "ASDFboy/gex";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const RECHECK: Duration = Duration::from_secs(6 * 3600);
+/// After a failed check or download (a dropped connection, say): how soon to try again.
+const RETRY_FAILED: Duration = Duration::from_secs(10 * 60);
 const CHECKSUMS: &str = "SHA256SUMS";
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -188,7 +190,7 @@ impl Updater {
                 self.state = s;
             }
         }
-        if matches!(self.state, State::UpToDate | State::Failed(_)) && self.settings.mode != Mode::Off && self.checked.elapsed() > RECHECK && !cfg!(debug_assertions) {
+        if check_due(&self.state, self.checked.elapsed()) && self.settings.mode != Mode::Off && !cfg!(debug_assertions) {
             self.check();
         }
         match &self.state {
@@ -199,6 +201,16 @@ impl Updater {
             }
             _ => None,
         }
+    }
+}
+
+/// Whether to ask GitHub again: every 6 hours, but soon after a failure (a connection that
+/// dropped mid-download must not leave GEX on the old version for hours).
+fn check_due(state: &State, since: Duration) -> bool {
+    match state {
+        State::UpToDate => since > RECHECK,
+        State::Failed(_) => since > RETRY_FAILED,
+        _ => false,
     }
 }
 
@@ -231,7 +243,34 @@ fn curl() -> Command {
     }
     // https only, redirects included, and fail on HTTP errors.
     c.args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "-H", "User-Agent: GEX"]);
+    c.args(STALL);
     c
+}
+
+/// A connection that can't be made, or that stops sending, is given up on within half a minute
+/// (without this a stalled download sat for 15 minutes, a stalled API call for ever).
+const STALL: [&str; 6] = ["--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "30"];
+
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+/// Download attempts: a dropped connection is tried again, going on from where it stopped.
+const TRIES: u32 = 4;
+
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+/// curl exit codes worth another try: the network, not the file (can't resolve or connect,
+/// timed out or stalled, connection cut, TLS handshake failed, empty or broken reply).
+fn worth_retry(code: Option<i32>) -> bool {
+    matches!(code, Some(5 | 6 | 7 | 16 | 18 | 28 | 35 | 52 | 55 | 56 | 92))
+}
+
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+/// curl's options for one download attempt: after the first, it goes on from what's there.
+fn download_args(max: u64, resume: bool) -> Vec<String> {
+    let mut a: Vec<String> = ["--max-time", "900", "--max-filesize"].map(String::from).to_vec();
+    a.push(max.to_string());
+    if resume {
+        a.extend(["-C", "-"].map(String::from));
+    }
+    a
 }
 
 /// The release asset for this system: the program itself.
@@ -291,12 +330,24 @@ pub(crate) fn download(url: &str, to: &Path, max: u64) -> Result<(), String> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let out = curl().args(["--max-time", "900", "--max-filesize"]).arg(max.to_string()).arg("-o").arg(to).arg(url).output().map_err(|e| format!("couldn't run curl: {}", e))?;
-        if !out.status.success() {
-            let _ = gex_core::disk::remove_file(to);
-            return Err(format!("download failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        let _ = gex_core::disk::remove_file(to);
+        let mut err = String::new();
+        for i in 0..TRIES {
+            if i > 0 {
+                std::thread::sleep(Duration::from_secs(2 * i as u64));
+            }
+            let resume = i > 0 && gex_core::disk::metadata(to).is_ok_and(|m| m.len() > 0);
+            let out = curl().args(download_args(max, resume)).arg("-o").arg(to).arg(url).output().map_err(|e| format!("couldn't run curl: {}", e))?;
+            if out.status.success() {
+                return Ok(());
+            }
+            err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            if !worth_retry(out.status.code()) {
+                break;
+            }
         }
-        Ok(())
+        let _ = gex_core::disk::remove_file(to);
+        Err(format!("download failed: {}", err))
     }
 }
 
@@ -323,7 +374,8 @@ fn latest() -> Result<Option<Release>, String> {
         .output()
         .map_err(|e| format!("couldn't run curl: {}", e))?;
     if !out.status.success() {
-        return Err("couldn't reach GitHub".into());
+        let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if e.is_empty() { "couldn't reach GitHub".into() } else { format!("couldn't reach GitHub: {}", e) });
     }
     let j: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
     let tag = j["tag_name"].as_str().ok_or("no release found")?;
@@ -426,6 +478,32 @@ mod tests {
         let s: Settings = ron::from_str(r#"(mode: Ask, skip: Some("0.3.0"), previous: Some("0.2.0"))"#).unwrap();
         assert_eq!(s.mode, Mode::Ask);
         assert_eq!(s.skip.as_deref(), Some("0.3.0"));
+    }
+
+    #[test]
+    fn a_stalled_download_is_given_up_and_tried_again() {
+        // Regression (0.9.0 -> 0.9.1 stuck at 7%): a stall must end within half a minute, a
+        // dropped connection must be tried again from where it stopped, and a failed update
+        // must be looked at again within minutes, not 6 hours.
+        let args: Vec<String> = curl().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        for w in STALL.windows(2).step_by(2) {
+            assert!(args.windows(2).any(|a| a[0] == w[0] && a[1] == w[1]), "curl lacks {:?}", w);
+        }
+        assert!(!download_args(10, false).contains(&"-C".to_string()));
+        assert!(download_args(10, true).windows(2).any(|a| a[0] == "-C" && a[1] == "-"));
+        assert!(TRIES > 1);
+        for code in [6, 7, 18, 28, 35, 56] {
+            assert!(worth_retry(Some(code)), "{}", code);
+        }
+        for code in [22, 63, 23] {
+            assert!(!worth_retry(Some(code)), "{}", code);
+        }
+        assert!(!worth_retry(None));
+        let f = State::Failed("x".into());
+        assert!(!check_due(&f, Duration::from_secs(60)));
+        assert!(check_due(&f, Duration::from_secs(11 * 60)));
+        assert!(!check_due(&State::UpToDate, Duration::from_secs(11 * 60)));
+        assert!(check_due(&State::UpToDate, RECHECK + Duration::from_secs(1)));
     }
 
     #[test]

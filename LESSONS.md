@@ -34,3 +34,6 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - Anything the game thread sends the editor every few frames (tree, live GLOBALs) must cost only what shows: a whole `repr` of a big table took ~50 ms.
 - look-speed-check: the first `record` after a fresh build can show a slow or broken editor-demo startup (cold disk cache, or the last window still closing); record again before calling it a regression.
 - winit is vendored (third_party/winit) only for Android gamepads: when updating eframe/winit, re-apply the GEX patch in platform_impl/android/mod.rs + platform/android.rs (grep "GEX patch").
+
+## Network
+- curl with only `--max-time` sits on a stalled connection until that time runs out (15 min for updates), and `%{http_code}` is `000` when nothing answered: every curl GEX runs gets `--connect-timeout`/`--speed-limit`/`--speed-time` (update.rs `STALL`), downloads retry with `-C -`.

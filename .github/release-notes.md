@@ -1,5 +1,9 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.2:
+- Updates no longer get stuck when the internet connection drops mid-download: GEX notices a stalled download within half a minute, carries on from where it stopped, and if it still fails it tries again 10 minutes later (it used to wait 15 minutes, then 6 hours).
+- When GEX can't reach GitHub at all, it says so and why (for example "couldn't reach GitHub (Failed to connect...)") instead of "GitHub said 0". Calls to GitHub that stall are given up on too, instead of waiting for ever.
+
 New in 0.9.1:
 - GEX in your browser: the same editor, with every feature of the Windows one, at ogb2.net/gex.html. Projects are kept in the browser; import or download them as a .zip, open real folders in Chrome or Edge, play, build, export to every platform, and keep projects on GitHub.
 - Work together and Play together now go through GEX's own relay, so they work from anywhere and in the browser, with no ports, IP addresses or firewall settings. A browser can host too.

@@ -235,10 +235,22 @@ fn answer(mut c: Command, token: &str) -> Result<(u16, serde_json::Value), Strin
         i.write_all(format!("header = \"Authorization: Bearer {}\"\n", token.replace(['"', '\\', '\n'], "")).as_bytes()).map_err(|e| e.to_string())?;
     }
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let (json, code) = text.rsplit_once('\n').unwrap_or(("", text.as_str()));
-    let code: u16 = code.trim().parse().map_err(|_| format!("couldn't reach GitHub: {}", String::from_utf8_lossy(&out.stderr).trim()))?;
-    Ok((code, serde_json::from_str(json).unwrap_or(serde_json::Value::Null)))
+    read_answer(&String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))
+}
+
+/// curl's output (the body, then the status on the last line) as (status, body). Status 0 is
+/// curl's "no answer at all" (no connection, or it dropped): that says what curl ran into
+/// rather than "GitHub said 0".
+fn read_answer(stdout: &str, stderr: &str) -> Result<(u16, serde_json::Value), String> {
+    let (json, code) = stdout.rsplit_once('\n').unwrap_or(("", stdout));
+    let why = || {
+        let e = stderr.trim().trim_start_matches("curl: ").trim();
+        if e.is_empty() { "couldn't reach GitHub: check the internet connection".to_string() } else { format!("couldn't reach GitHub ({})", e) }
+    };
+    match code.trim().parse::<u16>() {
+        Ok(0) | Err(_) => Err(why()),
+        Ok(code) => Ok((code, serde_json::from_str(json).unwrap_or(serde_json::Value::Null))),
+    }
 }
 
 /// GitHub calls with a body: the body goes in a file (curl's config already uses stdin).
@@ -1385,6 +1397,17 @@ fn ago(d: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_answer_from_github_says_why_not_status_0() {
+        // Regression: a dropped connection showed "couldn't read your GitHub account (GitHub said 0)".
+        let e = read_answer("\n000", "curl: (28) Failed to connect to api.github.com port 443 after 20001 ms").unwrap_err();
+        assert!(e.contains("couldn't reach GitHub") && e.contains("Failed to connect"), "{}", e);
+        assert!(!e.contains("said 0"));
+        assert!(read_answer("000", "").unwrap_err().contains("internet connection"));
+        assert_eq!(read_answer("{\"login\":\"a\"}\n200", "").unwrap(), (200, serde_json::json!({"login": "a"})));
+        assert_eq!(read_answer("\n401", "").unwrap().0, 401);
+    }
 
     fn sh(dir: &Path, args: &[&str]) {
         assert!(git(dir, args).is_ok(), "git {:?}: {:?}", args, git(dir, args));
