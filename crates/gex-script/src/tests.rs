@@ -997,13 +997,15 @@ fn animator_clips_play_and_end() {
             Clip { name: "spin".into(), length: 0.5, looped: true, tracks: vec![Track { target: String::new(), prop: "rotation".into(), keys: vec![k(0.0, 0.0), k(0.5, 90.0)] }] },
         ],
     };
-    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://a.jlb"], children: [
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://a.jlb", "res://b.jlb"], children: [
         (name: "Box", kind: Some(Sprite2D)),
         (name: "Anim", kind: Some(Animator), props: {"clips": Res("res://a.anim"), "autoplay": Text("slide")}),
     ]))"#;
     let script = "DEF on_clip_end(c) {\n    PRINT(\"ended \" + c)\n    PLAY_CLIP(\"Anim\", \"spin\")\n}\n";
+    // A second input names the Animator that finished.
+    let named = "DEF on_clip_end(c, animator) {\n    PRINT(c + \" from \" + animator)\n}\n";
     let text = file.to_text();
-    let p = project("animator", &[("main.jblueprint", blueprint), ("a.jlb", script), ("a.anim", &text)]);
+    let p = project("animator", &[("main.jblueprint", blueprint), ("a.jlb", script), ("b.jlb", named), ("a.anim", &text)]);
     let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
     for _ in 0..30 {
         g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
@@ -1017,6 +1019,7 @@ fn animator_clips_play_and_end() {
     assert_eq!(g.tree().objects[bx].transform.position.x, 100.0);
     let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
     assert!(logs.iter().any(|l| l == "ended slide"), "{:?}", logs);
+    assert!(logs.iter().any(|l| l == "slide from Anim"), "{:?}", logs);
     assert!(!logs.iter().any(|l| l == "ended spin"), "looping clips don't end");
     let root = g.tree().find_path(None, "Root").unwrap();
     let r = g.tree().objects[root].transform.rotation;
@@ -2370,4 +2373,44 @@ fn live_globals_are_short_and_cheap() {
     assert!(full("big").starts_with(big.trim_end_matches('…')));
     assert_eq!(get("helper"), None, "functions aren't values to show");
     assert!(took < std::time::Duration::from_millis(20), "took {:?}", took);
+}
+
+/// A parent with two child colliders: on_collide_*(other, part) says which child touched
+/// (once per child), on_collide_*(other) stays once per object touched, and
+/// COLLIDING(child) gives what that one child touches.
+#[test]
+fn collide_part_names_the_child() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "Player", kind: Some(Object2D), scripts: ["res://old.jlb", "res://new.jlb"], children: [
+            (name: "Hitbox", kind: Some(Collider2D), props: {"width": Num(32.0), "height": Num(32.0)}),
+            (name: "Feet", kind: Some(Collider2D), transform: Some((position: (0.0, 100.0, 0.0))), props: {"width": Num(32.0), "height": Num(32.0)}),
+        ]),
+        (name: "Enemy", kind: Some(Collider2D), transform: Some((position: (0.0, 50.0, 0.0))), props: {"width": Num(32.0), "height": Num(200.0)}, scripts: ["res://quiet.jlb"]),
+        (name: "Spike", kind: Some(Collider2D), transform: Some((position: (0.0, 110.0, 0.0))), props: {"width": Num(8.0), "height": Num(8.0)}, scripts: ["res://quiet.jlb"]),
+    ]))"#;
+    let old = "DEF on_collide_start(other) { PRINT(\"old \" + NAME_OF(other)) }\nDEF on_collide_end(other) { PRINT(\"old end \" + NAME_OF(other)) }\n";
+    let new = "n = 0\nDEF names(list) {\n    LOCAL out = \"\"\n    FOR o IN list { out += NAME_OF(o) + \" \" }\n    RETURN out\n}\n\
+DEF on_collide_start(other, part) { PRINT(\"start \" + part + \" \" + NAME_OF(other)) }\n\
+DEF on_collide_end(other, part) { PRINT(\"end \" + part + \" \" + NAME_OF(other)) }\n\
+DEF on_step(dt) {\n    GLOBAL n += 1\n    IF n == 2 {\n        PRINT(\"hitbox [\" + names(COLLIDING(OBJECT(\"Hitbox\"))) + \"]\")\n        PRINT(\"feet [\" + names(COLLIDING(OBJECT(\"Feet\"))) + \"]\")\n        PRINT(\"all [\" + names(COLLIDING()) + \"]\")\n        DESTROY(OBJECT(\"Hitbox\"))\n    }\n}\n";
+    let p = project("collide_part", &[("main.jblueprint", blueprint), ("old.jlb", old), ("new.jlb", new), ("quiet.jlb", "DEF on_collide_start(o) {}\n")]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    for _ in 0..5 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    let count = |t: &str| logs.iter().filter(|l| *l == t).count();
+    assert_eq!(count("old Enemy"), 1, "one call per object touched: {:?}", logs);
+    assert_eq!(count("old Spike"), 1, "{:?}", logs);
+    assert_eq!(count("start Hitbox Enemy"), 1, "{:?}", logs);
+    assert_eq!(count("start Feet Enemy"), 1, "{:?}", logs);
+    assert_eq!(count("start Feet Spike"), 1, "{:?}", logs);
+    assert_eq!(count("start Hitbox Spike"), 0, "{:?}", logs);
+    assert_eq!(count("hitbox [Enemy ]"), 1, "{:?}", logs);
+    assert_eq!(count("feet [Enemy Spike ]"), 1, "{:?}", logs);
+    assert_eq!(count("all [Enemy Spike ]"), 1, "COLLIDING() lists each object once: {:?}", logs);
+    // The destroyed Hitbox's touch ends by name; Feet still touches, so (other) hears nothing.
+    assert_eq!(count("end Hitbox Enemy"), 1, "{:?}", logs);
+    assert_eq!(count("end Feet Enemy"), 0, "{:?}", logs);
+    assert_eq!(count("old end Enemy"), 0, "{:?}", logs);
 }

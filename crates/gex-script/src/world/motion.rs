@@ -346,10 +346,13 @@ impl Game {
         for (target, ev) in events {
             self.run(target, &ev, vec![]);
         }
+        // on_clip_end(clip, animator): the Animator's name tells a parent with several apart.
         for (owner, id, name) in ended {
-            self.run(owner, "on_clip_end", vec![Value::text(&name)]);
+            let animator = self.st.borrow().tree.get(id).map(|n| n.name.clone()).unwrap_or_default();
+            let args = vec![Value::text(&name), Value::text(&animator)];
+            self.run(owner, "on_clip_end", args.clone());
             if owner != id {
-                self.run(id, "on_clip_end", vec![Value::text(&name)]);
+                self.run(id, "on_clip_end", args);
             }
         }
     }

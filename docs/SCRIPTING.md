@@ -124,6 +124,7 @@ scripts can read it with `GET(object, "speed")`.
 | `on_mouse_enter()` / `on_mouse_leave()` | a 2D object: the mouse went over / off it (a Sprite2D by its picture, or only its visible pixels with `mouse_precise`; a Collider2D, Body2D or Label2D by its shape) |
 | `on_clicked(button)` / `on_click_held(button)` / `on_click_released(button)` | a 2D object: a mouse button went down / is held / came up with the mouse over it (every object under the mouse gets them, not just the top one) |
 | `on_collide_start(other)` / `on_collide(other)` / `on_collide_end(other)` | a Collider2D or a body touches another, or something solid (a solid TileMap2D or sprite: `other` is the tile map or sprite) |
+| `on_collide_start(other, part)` (and `on_collide`, `on_collide_end`) | the same, with an optional second input: `part` is the name of the child collider, body or solid sprite that touched (or the object's own name), and it comes once for each child that touches: `IF part == "Hitbox" { ... }`. Without `part` it comes once per object touched, however many children touch it |
 | `on_timer(name)` / `on_timer_<name>()` | a `TIMER` finishing |
 | `on_achievement(name)` | every object: `ACHIEVE` unlocked an achievement for the first time |
 | `on_online(service, what, ok, message)` | every object: an online service answered (`what` is `"login"`, `"achievement <name>"` or `"score <board>"`; `ok` is FALSE if it failed, with why in `message`) |
@@ -133,7 +134,7 @@ scripts can read it with `GET(object, "speed")`.
 | `on_toggled(checked)` / `on_toggled_<name>(checked)` | a Checkbox was clicked (on its own scripts / on every script) |
 | `on_value_changed(value)` / `on_value_changed_<name>(value)` | a Slider's handle moved (on its own scripts / on every script) |
 | `on_timeout(name)` / `on_timeout_<name>()` | a Timer object ran out (on the Timer and its parent / on every script) |
-| `on_clip_end(clip)` | on an Animator's parent (and the Animator): its clip finished |
+| `on_clip_end(clip)` / `on_clip_end(clip, animator)` | on an Animator's parent (and the Animator): its clip finished; the optional `animator` is the Animator's name |
 | `on_tween_end(property)` | a `TWEEN` on this object finished |
 | `on_video_end()` | this Sprite2D's `video` played to the end (not when looping) |
 | `on_animation_end(name)` | a non-looping sprite or model animation finished |
@@ -209,7 +210,7 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 
 | Command | |
 |---|---|
-| `COLLIDING(object)` | the objects touching this one right now (colliders, bodies, and anything solid: solid tiles and sprites), as a table of ids; for the object running the script, where the script has just moved it |
+| `COLLIDING(object)` | the objects touching this one right now (colliders, bodies, and anything solid: solid tiles and sprites), as a table of ids; for the object running the script, where the script has just moved it. `COLLIDING("Feet")` on a child collider gives what that one child touches |
 | `MOVE(object, dx, dy, dz)` | moves a body, sliding along walls; gives TRUE when it's on the floor after |
 | `IMPULSE(object, x, y, z)` | adds to a dynamic body's velocity at once (a kick or a jump), whatever its mass |
 | `RAYCAST(x, y, dx, dy, length, ignore, layers)` | the first 2D body along a line: [object:, x:, y:, nx:, ny:, distance:] or NULL; layers (like "world, enemies") limits what it can hit |

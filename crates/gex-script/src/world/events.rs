@@ -97,28 +97,74 @@ impl Game {
         }
     }
 
+    /// on_collide_start / on_collide / on_collide_end. A handler with one input, (other), gets
+    /// one call per object touched, however many of its parts touch it. One with a second
+    /// input, (other, part), gets one call per part that touches, part being that part's name
+    /// (a child collider, body or solid sprite speaking for it, or its own name).
     pub(super) fn collisions(&mut self) {
         let (now, before) = {
             let st = self.st.borrow();
             let now = touching_pairs(&st, None, |id| self.scripts.contains_key(&id));
             (now, st.touching.clone())
         };
-        let mut started: Vec<_> = now.difference(&before).copied().collect();
-        let mut ended: Vec<_> = before.difference(&now).copied().collect();
-        let mut during: Vec<_> = now.iter().copied().collect();
-        started.sort();
-        ended.sort();
+        let pairs = |s: &HashSet<Touch>| -> HashSet<(ObjectId, ObjectId)> { s.iter().map(|t| (t.0, t.2)).collect() };
+        let (now_p, before_p) = (pairs(&now), pairs(&before));
+        let diff = |a: &HashSet<(ObjectId, ObjectId)>, b: &HashSet<(ObjectId, ObjectId)>| {
+            let mut v: Vec<_> = a.difference(b).copied().collect();
+            v.sort();
+            v
+        };
+        let (started, ended) = (diff(&now_p, &before_p), diff(&before_p, &now_p));
+        let mut during: Vec<_> = now_p.into_iter().collect();
         during.sort();
+        const EVENTS: [&str; 3] = ["on_collide_start", "on_collide", "on_collide_end"];
+        let parts = EVENTS.iter().any(|h| self.with_handler(h).iter().any(|id| self.part_scripts(*id, h).any(|w| w)));
+        let (mut p_started, mut p_ended, mut p_during) = (Vec::new(), Vec::new(), Vec::new());
+        let old_names = std::mem::take(&mut self.part_names);
+        if parts {
+            p_started = now.difference(&before).copied().collect();
+            p_ended = before.difference(&now).copied().collect();
+            p_during = now.iter().copied().collect();
+            p_started.sort();
+            p_ended.sort();
+            p_during.sort();
+            let st = self.st.borrow();
+            self.part_names = now.iter().filter_map(|t| st.tree.get(t.1).map(|n| (t.1, n.name.clone()))).collect();
+        }
         self.st.borrow_mut().touching = now;
-        for (a, b) in started {
-            self.run(a, "on_collide_start", vec![id_value(b)]);
+        let name = |g: &Self, p: ObjectId| g.st.borrow().tree.get(p).map(|n| n.name.clone()).or_else(|| old_names.get(&p).cloned());
+        for (h, list, p_list) in [(EVENTS[0], started, p_started), (EVENTS[1], during, p_during), (EVENTS[2], ended, p_ended)] {
+            for (a, b) in list {
+                let wants: Vec<bool> = self.part_scripts(a, h).collect();
+                for (i, w) in wants.into_iter().enumerate() {
+                    if !w {
+                        self.run_one(a, i, h, vec![id_value(b)]);
+                    }
+                }
+            }
+            for (a, p, b) in p_list {
+                let wants: Vec<bool> = self.part_scripts(a, h).collect();
+                if !wants.contains(&true) {
+                    continue;
+                }
+                let part = name(self, p).map_or(Value::Null, |n| Value::text(&n));
+                for (i, w) in wants.into_iter().enumerate() {
+                    if w {
+                        self.run_one(a, i, h, vec![id_value(b), part.clone()]);
+                    }
+                }
+            }
         }
-        for (a, b) in during {
-            self.run(a, "on_collide", vec![id_value(b)]);
-        }
-        for (a, b) in ended {
-            self.run(a, "on_collide_end", vec![id_value(b)]);
-        }
+    }
+
+    /// For each of an object's scripts: does its `handler` take a second input (the part)?
+    fn part_scripts(&self, id: ObjectId, handler: &str) -> impl Iterator<Item = bool> + '_ {
+        let handler = handler.to_string();
+        self.scripts.get(&id).into_iter().flatten().map(move |s| {
+            !s.dead
+                && s.handlers.contains(&handler)
+                && matches!(Interp::env_get(&s.env, &handler), Some(Value::Func(f)) if f.decl.params.iter().filter(|p| !p.rest).count() >= 2)
+        })
     }
 
     /// SPAWN(..., [hp: 5, speed: 300]): each value goes to the variable of that name in

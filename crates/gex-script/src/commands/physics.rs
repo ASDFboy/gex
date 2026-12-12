@@ -16,8 +16,10 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             if let Some(t) = saved {
                 st.tree.objects[id].transform = t;
             }
-            let mut v: Vec<ObjectId> = now.iter().filter(|(x, _)| *x == id).map(|(_, y)| *y).collect();
+            // COLLIDING(a child collider): what that one part touches.
+            let mut v: Vec<ObjectId> = now.iter().filter(|(x, part, _)| *x == id || *part == id).map(|(_, _, y)| *y).collect();
             v.sort();
+            v.dedup();
             Ok(ids(v))
         }
         "MOVE" => {

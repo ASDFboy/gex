@@ -187,8 +187,8 @@ pub struct WorldState {
     pub change_blueprint: Option<String>,
     /// Object whose script is running now (what NULL / no target means in commands).
     pub current: Option<ObjectId>,
-    /// Collision owners overlapping right now.
-    pub touching: HashSet<(ObjectId, ObjectId)>,
+    /// What's touching right now: (owner, part, other).
+    pub touching: HashSet<Touch>,
     /// COLLIDING's areas, kept through one event's scripts (see AreaCache).
     pub(crate) area_cache: RefCell<AreaCache>,
     pub(crate) queue: VecDeque<Pending>,
@@ -342,6 +342,9 @@ pub struct Game {
     /// Per script file: its change stamp, its events and its $variables.
     /// Objects the mouse is over (for on_mouse_enter / on_mouse_leave).
     hovered: HashSet<ObjectId>,
+    /// Names of the parts touching at the last collision check (for on_collide_end(other,
+    /// part) after the part was destroyed). Only kept while a script asks for the part.
+    part_names: HashMap<ObjectId, String>,
     /// Which objects have each event, in tree order (made when first asked, again after the
     /// tree or the scripts change: see `with_handler`).
     handler_index: HashMap<String, Rc<Vec<ObjectId>>>,

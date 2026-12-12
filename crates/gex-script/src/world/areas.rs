@@ -277,21 +277,26 @@ pub(super) fn report_owner(tree: &BlueprintTree, id: ObjectId, has_scripts: &imp
     }
 }
 
-/// Everything touching right now, as (owner, other) both ways: physics bodies in contact,
-/// colliders and bodies overlapping each other, and anything overlapping something solid
-/// (solid tiles and sprites). With `only`, just the touches of that object (for COLLIDING,
-/// as things are at this moment, not as they were at the last physics step).
-pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_scripts: impl Fn(ObjectId) -> bool) -> HashSet<(ObjectId, ObjectId)> {
+/// One touch: (owner, part, other). The owner is the object whose scripts hear about it, the
+/// part is what of it touched (itself, or a child collider, body or solid sprite that speaks
+/// for it), the other is the owner on the other side.
+pub(crate) type Touch = (ObjectId, ObjectId, ObjectId);
+
+/// Everything touching right now, both ways round: physics bodies in contact, colliders and
+/// bodies overlapping each other, and anything overlapping something solid (solid tiles and
+/// sprites). With `only`, just the touches of that object or of a part of something (for
+/// COLLIDING, as things are at this moment, not as they were at the last physics step).
+pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_scripts: impl Fn(ObjectId) -> bool) -> HashSet<Touch> {
     let tree = &st.tree;
     let mut now = HashSet::new();
-    let mut add = |a: ObjectId, b: ObjectId| {
-        if a != b && only.is_none_or(|o| o == a || o == b) {
-            now.insert((a, b));
-            now.insert((b, a));
+    let mut add = |a: ObjectId, pa: ObjectId, b: ObjectId, pb: ObjectId| {
+        if a != b && only.is_none_or(|o| o == a || o == b || o == pa || o == pb) {
+            now.insert((a, pa, b));
+            now.insert((b, pb, a));
         }
     };
     for (a, b) in st.physics.touching() {
-        add(report_owner(tree, a, &has_scripts), report_owner(tree, b, &has_scripts));
+        add(report_owner(tree, a, &has_scripts), a, report_owner(tree, b, &has_scripts), b);
     }
     let meets = |a: &Area, b: &Area| {
         if a.owner == b.owner || (a.body && b.body) || (a.solid && b.solid) {
@@ -330,15 +335,15 @@ pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_script
         let fresh: Vec<Area> = under.iter().filter_map(|d| area_of(tree, &st.physics.layers, &has_scripts, *d)).collect();
         let replaced: Vec<usize> = under.iter().filter_map(|d| cache.moving.get(d).copied()).collect();
         let areas = cache.areas.as_ref().expect("built");
-        for a in fresh.iter().filter(|a| a.owner == o) {
+        for a in fresh.iter().filter(|a| a.owner == o || a.src == o) {
             for i in cache.near(a.shape.bounds()) {
                 if !replaced.contains(&i) && meets(a, &areas[i]) {
-                    add(a.owner, areas[i].owner);
+                    add(a.owner, a.src, areas[i].owner, areas[i].src);
                 }
             }
             for b in fresh.iter() {
                 if !std::ptr::eq(a, b) && meets(a, b) {
-                    add(a.owner, b.owner);
+                    add(a.owner, a.src, b.owner, b.src);
                 }
             }
         }
@@ -349,7 +354,7 @@ pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_script
     areas.extend(solid_areas(st));
     // Only the object's own areas need checking against the rest.
     let mine: Vec<usize> = match only {
-        Some(o) => (0..areas.len()).filter(|i| areas[*i].owner == o).collect(),
+        Some(o) => (0..areas.len()).filter(|i| areas[*i].owner == o || areas[*i].src == o).collect(),
         None => (0..areas.len()).collect(),
     };
     for &i in &mine {
@@ -358,7 +363,7 @@ pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_script
                 continue;
             }
             if meets(&areas[i], &areas[j]) {
-                add(areas[i].owner, areas[j].owner);
+                add(areas[i].owner, areas[i].src, areas[j].owner, areas[j].src);
             }
         }
     }

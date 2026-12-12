@@ -23,6 +23,9 @@ paths:
 - `code.rs` `highlight` must follow JLB's lexer exactly (raw multi-line "..." with no escapes; '...' with \n \t \' \" \\; 0x/exponent numbers; >> and >>> <<< comments) and GEX casing (lowercase built-ins coloured unless the script's own name, via `casing::own_names`).
 - Code color schemes (`code_schemes.rs`) are chosen apart from the GEX theme (stored in code_colors.txt in the config dir; "" = the theme's own). Code that reads code colors uses `code_schemes::look()`, not `themes::current().code`.
 
+## Which child fired a parent's event
+- Events a child reports up to its parent's script take an optional extra last input naming the child (its name, not path: only direct children speak for a parent). `on_collide_start/on_collide/on_collide_end(other, part)`: decided per script by how many inputs its handler declares (`Game::part_scripts`); with `part` they come once per touching child, without it once per object touched, as before. `on_clip_end(clip, animator)`. `COLLIDING(child)` gives what that child touches. Mouse events don't pass from children to parents (not asked for). neoScript triggers keep `(other)`.
+
 ## Engine commands
 - Every command has a guide entry (`command_guide.rs`; a test checks it). Built-in names may be typed lowercase (`casing.rs`).
 - Not wanted: a built-in way for MOVE to slide plain objects along walls with their colliders. Movement is each game's own business.

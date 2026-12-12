@@ -91,7 +91,7 @@ impl Game {
             }
         }
         Game { stats: FrameStats::default(), profile: None, it, st, scripts: HashMap::new(), physics_acc: 0.0,
-            started: false, carried: HashSet::new(), hovered: HashSet::new(), handler_index: HashMap::new(), index_key: (u64::MAX, 0), scripts_rev: 0 }
+            started: false, carried: HashSet::new(), hovered: HashSet::new(), part_names: HashMap::new(), handler_index: HashMap::new(), index_key: (u64::MAX, 0), scripts_rev: 0 }
     }
 
     /// Moving to the next blueprint (CHANGE_BLUEPRINT): what lasts for the whole run comes
