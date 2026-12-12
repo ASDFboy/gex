@@ -346,6 +346,9 @@ pub(crate) fn prop_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str, info: &gex_
     variant_ui(ui, v, key)
 }
 
+/// The most a TileMap2D's tiles text box grows to before it scrolls.
+pub(crate) const TILES_BOX_HEIGHT: f32 = 200.0;
+
 pub fn variant_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str) -> bool {
     match v {
         Variant::Null => {
@@ -354,7 +357,15 @@ pub fn variant_ui(ui: &mut egui::Ui, v: &mut Variant, key: &str) -> bool {
         }
         Variant::Bool(b) => ui.checkbox(b, "").changed(),
         Variant::Num(n) => ui.add(egui::DragValue::new(n).speed(if key == "zoom" || key == "energy" { 0.01 } else { 0.5 }).max_decimals(3).custom_formatter(fmt)).changed(),
-        Variant::Text(s) if key == "tiles" || key == "animations" || key == "text" && s.contains('\n') => {
+        // A big map's tiles text would push the tile palette (and all below) far down: it scrolls instead.
+        Variant::Text(s) if key == "tiles" => egui::ScrollArea::vertical()
+            .id_salt("tiles text")
+            .max_height(TILES_BOX_HEIGHT)
+            .min_scrolled_height(TILES_BOX_HEIGHT * 0.8)
+            .auto_shrink([false, true])
+            .show(ui, |ui| ui.add(egui::TextEdit::multiline(s).code_editor().desired_rows(3).desired_width(f32::INFINITY)).changed())
+            .inner,
+        Variant::Text(s) if key == "animations" || key == "text" && s.contains('\n') => {
             ui.add(egui::TextEdit::multiline(s).code_editor().desired_rows(3).desired_width(f32::INFINITY)).changed()
         }
         Variant::Text(s) => ui.add(egui::TextEdit::singleline(s).desired_width(f32::INFINITY)).changed(),
@@ -958,5 +969,23 @@ mod tests {
         assert_eq!(super::origin_box(&n), Some((Vec2::new(-64.0, -32.0), Vec2::new(96.0, 64.0))));
         n.props.insert("tiles".into(), gex_core::Variant::Text("1,1\n1,1\n1,1".into()));
         assert_eq!(super::origin_box(&n), Some((Vec2::ZERO, Vec2::new(64.0, 96.0))));
+    }
+
+    /// A big map's tiles text box stops growing (it scrolls), so the tile palette below it
+    /// stays in reach (it was pushed hundreds of lines down).
+    #[test]
+    fn a_big_tiles_text_box_scrolls_instead_of_growing() {
+        let row = vec!["-1"; 80].join(",");
+        let mut v = gex_core::Variant::Text(vec![row.as_str(); 40].join("\n"));
+        let ctx = eframe::egui::Context::default();
+        let mut h = 0.0;
+        for _ in 0..3 {
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                let top = ui.cursor().top();
+                super::variant_ui(ui, &mut v, "tiles");
+                h = ui.cursor().top() - top;
+            });
+        }
+        assert!(h > 100.0 && h <= super::TILES_BOX_HEIGHT + 10.0, "the box is {} high", h);
     }
 }

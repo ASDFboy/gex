@@ -422,6 +422,43 @@ fn model_animation_and_mesh_collision() {
     assert!((y - 0.5).abs() < 0.05, "the ball rests on the collision plane: {}", y);
 }
 
+/// A Step shows what PRINT wrote before it (it waited for Continue), and the debugger's
+/// Calls list has no "line 0" entry for the engine's own base frame.
+#[test]
+fn stepping_shows_prints_and_real_call_lines() {
+    use crate::thread::{FromGame, GameHandle, Paused};
+    let blueprint = r#"(root: (name: "R", kind: Some(Object2D), scripts: ["res://s.jlb"]))"#;
+    let p = project("debug-step", &[("main.jblueprint", blueprint), ("s.jlb", "DEF on_step(dt) {\n    PRINT(\"first\")\n    PRINT(\"second\")\n    LOCAL x = 1\n}\n")]);
+    let text = p.read_text("res://main.jblueprint").unwrap();
+    let tree = gex_core::blueprint::load(&text, &|q: &str| p.read_text(q)).unwrap();
+    let mut h = GameHandle::start(p.clone(), tree, "");
+    let file = p.res_to_path("res://s.jlb").unwrap().canonicalize().unwrap();
+    h.breakpoints.set(file.clone(), [3].into());
+    h.request_frame(crate::FrameInput { dt: 0.016, ..Default::default() });
+    let wait = |h: &mut GameHandle| -> Paused {
+        for _ in 0..300 {
+            for m in h.poll() {
+                if let FromGame::Paused(p) = m {
+                    return p;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("didn't pause");
+    };
+    let at = wait(&mut h);
+    assert_eq!(at.line, 3);
+    assert!(at.logs.iter().any(|l| l.text == "first"), "{:?}", at.logs.iter().map(|l| &l.text).collect::<Vec<_>>());
+    assert!(!at.stack.is_empty() && at.stack.iter().all(|(_, l)| *l > 0), "{:?}", at.stack);
+    h.breakpoints.set(file, Default::default());
+    h.step();
+    let at = wait(&mut h);
+    assert_eq!(at.line, 4);
+    assert!(at.logs.iter().any(|l| l.text == "second"), "the stepped-over PRINT shows at once: {:?}", at.logs.iter().map(|l| &l.text).collect::<Vec<_>>());
+    assert!(h.paused.as_ref().is_some_and(|p| p.logs.is_empty()), "the kept copy doesn't hold the logs twice");
+    h.stop();
+}
+
 #[test]
 fn breakpoints_pause_and_scripts_reload() {
     use crate::thread::{FromGame, GameHandle};

@@ -204,10 +204,12 @@ pub(crate) fn check_pause(it: &mut Interp, line: usize) -> R<()> {
         .filter(|(_, v)| !v.is_func())
         .map(|(k, v)| (k.to_string(), short(&v)))
         .collect();
+    // The embedding's base frame (never runs a line of its own) would show as "line 0".
     let stack = it
         .frames
         .iter()
         .rev()
+        .filter(|f| f.func.is_some() || f.line > 0)
         .map(|f| (f.func.as_ref().and_then(|x| x.decl.name.as_ref().map(|n| n.to_string())).unwrap_or_else(|| "(file)".into()), f.line))
         .collect();
     let mut watches: Vec<(String, String)> = Vec::new();
@@ -222,6 +224,8 @@ pub(crate) fn check_pause(it: &mut Interp, line: usize) -> R<()> {
         watches.push((w, v));
     }
     let paused = Paused { file, line, stack, locals, outside, watches };
+    // What PRINT wrote so far shows while stopped (a Step otherwise kept it until Continue).
+    let _ = std::io::Write::flush(&mut it.out);
     let go_on = (it.pause.as_mut().unwrap().on_pause)(paused);
     if go_on {
         Ok(())

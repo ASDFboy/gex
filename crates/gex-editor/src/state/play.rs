@@ -108,7 +108,11 @@ impl EditorState {
                     trim_logs(&mut self.logs);
                     stopped = true;
                 }
-                FromGame::Paused(at) => paused_at = Some(at),
+                FromGame::Paused(mut at) => {
+                    self.logs.append(&mut at.logs);
+                    trim_logs(&mut self.logs);
+                    paused_at = Some(at);
+                }
             }
         }
         if stopped {

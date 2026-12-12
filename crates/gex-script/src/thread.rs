@@ -69,6 +69,8 @@ pub struct Paused {
     pub outside: Vec<(String, String)>,
     /// Watch expressions and their values.
     pub watches: Vec<(String, String)>,
+    /// What scripts printed (and logged) since the last frame, up to the stop.
+    pub logs: Vec<LogLine>,
 }
 
 pub enum Debug {
@@ -184,7 +186,11 @@ impl GameHandle {
         while let Ok(m) = self.rx.try_recv() {
             match &m {
                 FromGame::Frame { .. } => self.waiting = false,
-                FromGame::Paused(p) => self.paused = Some(p.clone()),
+                FromGame::Paused(p) => {
+                    let mut kept = p.clone();
+                    kept.logs.clear();
+                    self.paused = Some(kept);
+                }
                 FromGame::Stopped { .. } => self.paused = None,
             }
             out.push(m);
@@ -212,7 +218,7 @@ impl Drop for GameHandle {
     }
 }
 
-fn pause_hook(bp: Arc<Breakpoints>, tx: Sender<FromGame>, debug: Arc<std::sync::Mutex<Receiver<Debug>>>, cancel: Arc<AtomicBool>) -> PauseHook {
+fn pause_hook(st: std::rc::Rc<std::cell::RefCell<crate::world::WorldState>>, bp: Arc<Breakpoints>, tx: Sender<FromGame>, debug: Arc<std::sync::Mutex<Receiver<Debug>>>, cancel: Arc<AtomicBool>) -> PauseHook {
     let b2 = bp.clone();
     PauseHook {
         breakpoints: bp,
@@ -224,6 +230,7 @@ fn pause_hook(bp: Arc<Breakpoints>, tx: Sender<FromGame>, debug: Arc<std::sync::
                 locals: p.locals,
                 outside: p.outside,
                 watches: p.watches,
+                logs: st.try_borrow_mut().map(|mut w| std::mem::take(&mut w.logs)).unwrap_or_default(),
             }));
             match debug.lock().unwrap_or_else(std::sync::PoisonError::into_inner).recv() {
                 Ok(Debug::Continue) => true,
@@ -270,7 +277,8 @@ impl Runner {
         let mut game = Game::new(project.clone(), tree, Some(cancel.clone()));
         game.st.borrow_mut().blueprint = blueprint;
         if let Some((bp, debug)) = &debugging {
-            game.set_pause_hook(pause_hook(bp.clone(), tx.clone(), debug.clone(), cancel.clone()));
+            let st = game.st.clone();
+            game.set_pause_hook(pause_hook(st, bp.clone(), tx.clone(), debug.clone(), cancel.clone()));
         }
         Runner { project, game, cancel, tx, debugging, frames: 0, done: false }
     }
@@ -349,7 +357,8 @@ impl Runner {
                             next.carry_over(game);
                             *game = next;
                             if let Some((bp, debug)) = &self.debugging {
-                                game.set_pause_hook(pause_hook(bp.clone(), tx.clone(), debug.clone(), cancel.clone()));
+                                let st = game.st.clone();
+            game.set_pause_hook(pause_hook(st, bp.clone(), tx.clone(), debug.clone(), cancel.clone()));
                             }
                             let mut st = game.st.borrow_mut();
                             (st.window_title, st.window) = title;
