@@ -72,6 +72,10 @@ fn field(v: &Value, k: &str, default: f64) -> f64 {
     table_get(v, k).as_ref().and_then(as_f64).unwrap_or(default)
 }
 
+fn is_rgba(e: &[(std::rc::Rc<str>, jlb::value::Slot)]) -> bool {
+    e.len() == 4 && &*e[0].0 == "r" && &*e[1].0 == "g" && &*e[2].0 == "b" && &*e[3].0 == "a"
+}
+
 /// A .jlb value as a property, shaped like `like` (the property's current value) when
 /// there is one, so a color stays a color and a resource path stays a resource.
 /// None for values properties can't hold (functions, tasks, ...).
@@ -86,6 +90,13 @@ pub fn to_variant(v: &Value, like: Option<&Variant>) -> Option<Variant> {
         // [1, 0.5, 0, 1] (no names) into a color property.
         (Value::Table(rc, _), Some(Variant::Color(_))) if rc.named.len() == 0 => Variant::Color(crate::commands::color_arg(Some(v))),
         (Value::Text(s), _) => Variant::Text(s.to_string()),
+        // A color table as `self` hands it out (r, g, b, a in that order): read in place (this
+        // is checked after every event of every object with a color property).
+        (Value::Table(rc, _), Some(Variant::Color(c))) if is_rgba(rc.named.iter().as_slice()) => {
+            let e = rc.named.iter().as_slice();
+            let f = |i: usize| as_f64(&e[i].1.borrow()).unwrap_or(c[i] as f64) as f32;
+            Variant::Color([f(0), f(1), f(2), f(3)])
+        }
         (Value::Table(..), Some(Variant::Color(c))) => Variant::Color([
             field(v, "r", c[0] as f64) as f32,
             field(v, "g", c[1] as f64) as f32,
