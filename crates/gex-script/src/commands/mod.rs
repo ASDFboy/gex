@@ -234,10 +234,27 @@ pub struct EngineHost {
 
 impl Host for EngineHost {
     fn call(&mut self, _it: &mut Interp, name: &'static str, a: Vec<Value>) -> Result<R<Value>, Vec<Value>> {
-        let name = OLD_NAMES.iter().find(|o| o.0 == name).map_or(name, |o| o.1);
-        if !COMMANDS.iter().any(|c| c.0 == name) {
-            return Err(a);
+        // Which engine command a name is, and which group runs it, worked out once per name
+        // (the names come from the scripts' parsed text, so the same name is the same piece
+        // of text): looking through ~200 commands and 14 groups for every call cost more than
+        // many commands themselves.
+        thread_local! {
+            static KNOWN: std::cell::RefCell<std::collections::HashMap<(usize, usize), Option<(&'static str, usize)>>> = std::cell::RefCell::new(std::collections::HashMap::new());
         }
+        let key = (name.as_ptr() as usize, name.len());
+        let known = KNOWN.with(|k| k.borrow().get(&key).copied());
+        let (name, group) = match known {
+            Some(None) => return Err(a),
+            Some(Some(k)) => k,
+            None => {
+                let canon = OLD_NAMES.iter().find(|o| o.0 == name).map_or(name, |o| o.1);
+                if !COMMANDS.iter().any(|c| c.0 == canon) {
+                    KNOWN.with(|k| k.borrow_mut().insert(key, None));
+                    return Err(a);
+                }
+                (canon, usize::MAX)
+            }
+        };
         if name == "SPAWN" {
             return Ok(self.spawn(_it, &a));
         }
@@ -249,9 +266,16 @@ impl Host for EngineHost {
         }
         let a = &a[..];
         let r: R<Value> = (|| {
-            // Each group of commands (commands/<group>.rs) runs its own.
-            for group in GROUPS {
-                if let Some(r) = group(st, _it, name, a) {
+            // Each group of commands (commands/<group>.rs) runs its own (only names in its own
+            // list, so the one that ran a name before is the one to ask).
+            if let Some(g) = GROUPS.get(group) {
+                if let Some(r) = g(st, _it, name, a) {
+                    return r;
+                }
+            }
+            for (i, g) in GROUPS.iter().enumerate() {
+                if let Some(r) = g(st, _it, name, a) {
+                    KNOWN.with(|k| k.borrow_mut().insert(key, Some((name, i))));
                     return r;
                 }
             }

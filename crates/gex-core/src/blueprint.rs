@@ -352,6 +352,12 @@ pub fn instance(tree: &mut BlueprintTree, parent: Option<ObjectId>, path: &str, 
 }
 
 fn build(tree: &mut BlueprintTree, parent: Option<ObjectId>, d: &ObjectDesc, read: BlueprintReader, stack: &mut Vec<String>) -> Result<ObjectId, BlueprintError> {
+    build_in(tree, parent, d, read, stack, false)
+}
+
+/// `unique`: the caller knows no sibling has this object's name yet (so adding it doesn't
+/// look through them all, which made loading thousands of siblings slow down by the square).
+fn build_in(tree: &mut BlueprintTree, parent: Option<ObjectId>, d: &ObjectDesc, read: BlueprintReader, stack: &mut Vec<String>, unique: bool) -> Result<ObjectId, BlueprintError> {
     let id = match &d.instance {
         Some(path) => {
             if stack.contains(path) {
@@ -378,7 +384,11 @@ fn build(tree: &mut BlueprintTree, parent: Option<ObjectId>, d: &ObjectDesc, rea
         None => {
             let kind = d.kind.unwrap_or(ObjectKind::Object);
             let name = if d.name.is_empty() { kind.name().to_string() } else { d.name.clone() };
-            tree.add(parent, Object::new(name, kind))
+            if unique {
+                tree.add_unique(parent, Object::new(name, kind))
+            } else {
+                tree.add(parent, Object::new(name, kind))
+            }
         }
     };
     let n = &mut tree.objects[id];
@@ -430,8 +440,20 @@ fn build(tree: &mut BlueprintTree, parent: Option<ObjectId>, d: &ObjectDesc, rea
             }
         }
     }
+    // Children of a new object only sit beside each other, so their names are known here.
+    let mut names = (tree.objects[id].children.is_empty() && d.children.len() > 16).then(std::collections::HashSet::<String>::new);
     for c in &d.children {
-        build(tree, Some(id), c, read, stack)?;
+        let unique = match &names {
+            Some(set) if c.instance.is_none() => {
+                let name = if c.name.is_empty() { c.kind.unwrap_or(ObjectKind::Object).name() } else { c.name.as_str() };
+                !set.contains(name)
+            }
+            _ => false,
+        };
+        let cid = build_in(tree, Some(id), c, read, stack, unique)?;
+        if let Some(set) = &mut names {
+            set.insert(tree.objects[cid].name.clone());
+        }
     }
     for (path, ov) in &d.overrides {
         // An object the instanced blueprint no longer has: its changes are dropped.

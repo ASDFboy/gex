@@ -570,3 +570,21 @@ fn sequence_order_and_saving() {
     assert_eq!(back.sequence.rank(["res://x.jlb"]), 1);
     assert!(Sequence { stages: STAGES.to_vec(), first: vec![] }.is_default());
 }
+
+/// Loading many children names them as adding them one by one does: a name a sibling already
+/// has gets the next free number, unnamed ones get the kind's name.
+#[test]
+fn many_children_load_with_unique_names() {
+    let mut kids: Vec<String> = (0..30).map(|i| format!("(name: \"s{}\", kind: Some(Sprite2D))", i)).collect();
+    kids.push("(name: \"s3\", kind: Some(Sprite2D))".into());
+    kids.push("(name: \"s3\", kind: Some(Sprite2D))".into());
+    kids.push("(kind: Some(Sprite2D))".into());
+    kids.push("(kind: Some(Sprite2D))".into());
+    let text = format!("(root: (name: \"R\", kind: Some(Object2D), children: [{}]))", kids.join(","));
+    let t = blueprint::load(&text, &|_: &str| Err("none".to_string())).unwrap();
+    let root = t.root.unwrap();
+    let names: Vec<&str> = t.objects[root].children.iter().map(|c| t.objects[*c].name.as_str()).collect();
+    assert_eq!(&names[28..], ["s28", "s29", "s30", "s31", "Sprite2D", "Sprite2D2"]);
+    let mut set = std::collections::HashSet::new();
+    assert!(names.iter().all(|n| set.insert(*n)), "no two siblings share a name");
+}

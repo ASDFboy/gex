@@ -59,6 +59,19 @@ impl BlueprintTree {
     }
 
     /// A sibling-unique version of the object's name ("Enemy", "Enemy2", ...).
+    /// `add` for an object whose name no sibling under `parent` has (the caller checked).
+    pub fn add_unique(&mut self, parent: Option<ObjectId>, mut object: Object) -> ObjectId {
+        let parent = parent.filter(|p| self.contains(*p)).or(self.root);
+        let Some(p) = parent else { return self.add(None, object) };
+        debug_assert!(!self.objects[p].children.iter().any(|c| self.objects[*c].name == object.name));
+        object.parent = Some(p);
+        object.children.clear();
+        let id = self.objects.insert(object);
+        self.rev += 1;
+        self.objects[p].children.push(id);
+        id
+    }
+
     fn unique_name(&self, parent: ObjectId, id: ObjectId) -> String {
         let base = self.objects[id].name.clone();
         let siblings = &self.objects[parent].children;
