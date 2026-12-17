@@ -105,69 +105,141 @@ pub fn sort_by_layer(sprites: &mut Vec<Sprite>) {
 /// A Sprite2D as drawn: its properties read in one pass over them (one look-up each, by
 /// name, costs a lot when there are thousands of sprites).
 #[allow(clippy::too_many_arguments)]
-fn sprite_2d(id: ObjectId, n: &crate::Object, model: Mat4, z: f32, tint_down: [f32; 4], blend: Blend, pixel: Option<bool>, lit: bool) -> Sprite {
-    use crate::Variant;
-    let (mut w, mut h, mut color) = (32.0f64, 32.0f64, [1.0f32; 4]);
-    let (mut texture, mut layer, mut hf, mut vf, mut frame) = ("", 0.0f64, 1.0f64, 1.0f64, 0.0f64);
-    let (mut flip, mut parallax, mut repeat) = ([false; 2], [1.0f64, 1.0f64], [false; 2]);
-    let (mut fx, mut shader, mut values, mut opacity, mut slice) = ([0.0f64, 0.0, 1.0, 0.0], "", [0.0f32; 4], 1.0f64, 0.0f64);
-    let mut part = "";
-    let num = |v: &Variant, d: f64| v.as_f64().unwrap_or(d);
-    for (k, v) in &n.props {
-        match k.as_str() {
-            "width" => w = num(v, 32.0),
-            "height" => h = num(v, 32.0),
-            "color" => color = v.as_color(),
-            "texture" => texture = v.as_str().unwrap_or(""),
-            "layer" => layer = num(v, 0.0),
-            "hframes" => hf = num(v, 1.0),
-            "vframes" => vf = num(v, 1.0),
-            "frame" => frame = num(v, 0.0),
-            "flip_h" => flip[0] = v.as_bool(),
-            "flip_v" => flip[1] = v.as_bool(),
-            "parallax_x" => parallax[0] = num(v, 1.0),
-            "parallax_y" => parallax[1] = num(v, 1.0),
-            "repeat_x" => repeat[0] = v.as_bool(),
-            "repeat_y" => repeat[1] = v.as_bool(),
-            "brightness" => fx[0] = num(v, 0.0),
-            "hue" => fx[1] = num(v, 0.0),
-            "saturation" => fx[2] = num(v, 1.0),
-            "invert" => fx[3] = match v { Variant::Bool(b) => *b as u8 as f64, v => num(v, 0.0) },
-            "shader" => shader = v.as_str().unwrap_or(""),
-            "value_1" => values[0] = num(v, 0.0) as f32,
-            "value_2" => values[1] = num(v, 0.0) as f32,
-            "value_3" => values[2] = num(v, 0.0) as f32,
-            "value_4" => values[3] = num(v, 0.0) as f32,
-            "opacity" => opacity = num(v, 1.0),
-            "slice" => slice = num(v, 0.0),
-            "part" => part = v.as_str().unwrap_or(""),
-            _ => {}
+/// What drawing an object needs from its properties alone, worked out once per change of
+/// them (`Props::derived`) instead of every frame: 50,000 sprites were reading ~40
+/// properties each, every frame.
+pub(crate) struct Look {
+    modulate: Option<[f32; 4]>,
+    y_sort: bool,
+    solid: bool,
+    blend: Blend,
+    pixel: Option<bool>,
+    lit: bool,
+    sprite: SpriteBase,
+}
+
+struct SpriteBase {
+    w: f64,
+    h: f64,
+    color: [f32; 4],
+    texture: String,
+    layer: f64,
+    hf: u32,
+    vf: u32,
+    frame: f64,
+    flip: [bool; 2],
+    parallax: [f64; 2],
+    repeat: [bool; 2],
+    fx: [f64; 4],
+    shader: String,
+    values: [f32; 4],
+    opacity: f64,
+    slice: f64,
+    part: String,
+}
+
+impl Look {
+    fn of(p: &crate::propmap::Props) -> Look {
+        use crate::Variant;
+        let (mut w, mut h, mut color) = (32.0f64, 32.0f64, [1.0f32; 4]);
+        let (mut texture, mut layer, mut hf, mut vf, mut frame) = ("", 0.0f64, 1.0f64, 1.0f64, 0.0f64);
+        let (mut flip, mut parallax, mut repeat) = ([false; 2], [1.0f64, 1.0f64], [false; 2]);
+        let (mut fx, mut shader, mut values, mut opacity, mut slice) = ([0.0f64, 0.0, 1.0, 0.0], "", [0.0f32; 4], 1.0f64, 0.0f64);
+        let mut part = "";
+        let num = |v: &Variant, d: f64| v.as_f64().unwrap_or(d);
+        for (k, v) in p {
+            match k.as_str() {
+                "width" => w = num(v, 32.0),
+                "height" => h = num(v, 32.0),
+                "color" => color = v.as_color(),
+                "texture" => texture = v.as_str().unwrap_or(""),
+                "layer" => layer = num(v, 0.0),
+                "hframes" => hf = num(v, 1.0),
+                "vframes" => vf = num(v, 1.0),
+                "frame" => frame = num(v, 0.0),
+                "flip_h" => flip[0] = v.as_bool(),
+                "flip_v" => flip[1] = v.as_bool(),
+                "parallax_x" => parallax[0] = num(v, 1.0),
+                "parallax_y" => parallax[1] = num(v, 1.0),
+                "repeat_x" => repeat[0] = v.as_bool(),
+                "repeat_y" => repeat[1] = v.as_bool(),
+                "brightness" => fx[0] = num(v, 0.0),
+                "hue" => fx[1] = num(v, 0.0),
+                "saturation" => fx[2] = num(v, 1.0),
+                "invert" => fx[3] = match v { Variant::Bool(b) => *b as u8 as f64, v => num(v, 0.0) },
+                "shader" => shader = v.as_str().unwrap_or(""),
+                "value_1" => values[0] = num(v, 0.0) as f32,
+                "value_2" => values[1] = num(v, 0.0) as f32,
+                "value_3" => values[2] = num(v, 0.0) as f32,
+                "value_4" => values[3] = num(v, 0.0) as f32,
+                "opacity" => opacity = num(v, 1.0),
+                "slice" => slice = num(v, 0.0),
+                "part" => part = v.as_str().unwrap_or(""),
+                _ => {}
+            }
+        }
+        let text = |k: &str| p.get(k).and_then(Variant::as_str).unwrap_or("");
+        Look {
+            modulate: p.get("modulate").map(Variant::as_color),
+            y_sort: matches!(p.get("y_sort"), Some(Variant::Bool(true))),
+            solid: p.get("solid").is_some_and(|v| v.as_bool()),
+            blend: Blend::from_name(text("blend")),
+            pixel: match text("filter") {
+                "pixel" => Some(true),
+                "smooth" => Some(false),
+                _ => None,
+            },
+            lit: p.get("lit").is_none_or(|v| v.as_bool()),
+            sprite: SpriteBase {
+                w,
+                h,
+                color,
+                texture: texture.to_string(),
+                layer,
+                hf: hf.max(1.0) as u32,
+                vf: vf.max(1.0) as u32,
+                frame,
+                flip,
+                parallax,
+                repeat,
+                fx,
+                shader: shader.to_string(),
+                values,
+                opacity,
+                slice,
+                part: part.to_string(),
+            },
         }
     }
-    let (hf, vf) = (hf.max(1.0) as u32, vf.max(1.0) as u32);
-    let o = opacity.clamp(0.0, 1.0) as f32;
+}
+
+fn sprite_2d(id: ObjectId, look: &Look, model: Mat4, z: f32, tint_down: [f32; 4]) -> Sprite {
+    let b = &look.sprite;
+    let (hf, vf) = (b.hf, b.vf);
+    let o = b.opacity.clamp(0.0, 1.0) as f32;
     let m = tint_down;
+    let (color, fx) = (b.color, b.fx);
     Sprite {
         object: id,
         model,
-        size: Vec2::new(w as f32, h as f32),
+        size: Vec2::new(b.w as f32, b.h as f32),
         // From its top-left corner (its origin is in `model`).
         pivot: Vec2::ZERO,
         color: [color[0] * m[0], color[1] * m[1], color[2] * m[2], color[3] * m[3] * o],
-        blend,
-        pixel,
-        lit,
-        texture: texture.to_string(),
-        layer: layer as f32 + z,
-        region: if hf * vf > 1 { Region::Frame { h: hf, v: vf, frame: frame.max(0.0) as u32 } } else { Region::Whole },
-        flip,
-        parallax: Vec2::new(parallax[0] as f32, parallax[1] as f32),
-        repeat,
+        blend: look.blend,
+        pixel: look.pixel,
+        lit: look.lit,
+        texture: b.texture.clone(),
+        layer: b.layer as f32 + z,
+        region: if hf * vf > 1 { Region::Frame { h: hf, v: vf, frame: b.frame.max(0.0) as u32 } } else { Region::Whole },
+        flip: b.flip,
+        parallax: Vec2::new(b.parallax[0] as f32, b.parallax[1] as f32),
+        repeat: b.repeat,
         effects: [fx[0] as f32, (fx[1] / 360.0) as f32, (1.0 - fx[2]).clamp(-4.0, 1.0) as f32, fx[3].clamp(0.0, 1.0) as f32],
-        shader: shader.to_string(),
-        values,
-        slice: slice.max(0.0) as f32,
-        part: part.to_string(),
+        shader: b.shader.clone(),
+        values: b.values,
+        slice: b.slice.max(0.0) as f32,
+        part: b.part.clone(),
     }
 }
 
@@ -1001,14 +1073,12 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
             z_order += y_sort_offset(world.w_axis.y);
         }
         let vis = pvis && n.visible;
-        let tint_down = match n.props.get("modulate") {
-            Some(v) => {
-                let m = v.as_color();
-                [pmod[0] * m[0], pmod[1] * m[1], pmod[2] * m[2], pmod[3] * m[3]]
-            }
+        let look = n.props.derived(Look::of);
+        let tint_down = match look.modulate {
+            Some(m) => [pmod[0] * m[0], pmod[1] * m[1], pmod[2] * m[2], pmod[3] * m[3]],
             None => pmod,
         };
-        let y_sorts = n.kind == ObjectKind::Object2D && matches!(n.props.get("y_sort"), Some(crate::Variant::Bool(true)));
+        let y_sorts = n.kind == ObjectKind::Object2D && look.y_sort;
         info.insert(id, (world, vis, tint_down, z_order, y_sorts));
         // What it draws sits with its origin point at its position.
         let mut model = if n.transform.origin == Vec3::ZERO && n.transform.origin_rotation == Vec3::ZERO { world } else { world * n.transform.origin_offset() };
@@ -1022,7 +1092,7 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
         };
         // Collision outlines, shown or hidden alike: being hidden doesn't stop anything colliding.
         match n.kind {
-            ObjectKind::Sprite2D | ObjectKind::Canvas2D if n.prop("solid").is_some_and(|v| v.as_bool()) => {
+            ObjectKind::Sprite2D | ObjectKind::Canvas2D if look.solid => {
                 let d = if n.kind == ObjectKind::Canvas2D { 256.0 } else { 32.0 };
                 let (w, h) = (n.num("width", d) as f32, n.num("height", d) as f32);
                 let mid = (Vec2::splat(0.5) - pivot_of(n)) * Vec2::new(w, h);
@@ -1042,11 +1112,9 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
         if !vis {
             continue;
         }
-        let blend = Blend::from_name(n.text("blend"));
-        let pixel = filter_of(n);
-        let lit = n.prop("lit").is_none_or(|v| v.as_bool());
+        let (blend, pixel, lit) = (look.blend, look.pixel, look.lit);
         match n.kind {
-            ObjectKind::Sprite2D => out.sprites.push(sprite_2d(id, n, model, z, tint_down, blend, pixel, lit)),
+            ObjectKind::Sprite2D => out.sprites.push(sprite_2d(id, &look, model, z, tint_down)),
             ObjectKind::TileMap2D => {
                 let grid = parsed_tiles(n.text("tiles"));
                 let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);

@@ -33,6 +33,9 @@ pub struct Props {
     entries: Vec<(String, Variant)>,
     pre: Vec<u64>,
     ver: u64,
+    /// Something worked out from these properties (what drawing needs, say), kept until they
+    /// change.
+    derived: std::sync::OnceLock<std::sync::Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 impl PartialEq for Props {
@@ -56,6 +59,31 @@ impl Props {
     #[inline]
     pub fn ver(&self) -> u64 {
         self.ver
+    }
+
+    /// Something changes: a new version, and nothing worked out from the old one.
+    #[inline]
+    fn touch(&mut self) {
+        self.ver = fresh();
+        self.derived = std::sync::OnceLock::new();
+    }
+
+    /// `make(self)`, kept with these properties until they change (one kind of thing at a time:
+    /// asking for another works it out without keeping it).
+    pub fn derived<T: std::any::Any + Send + Sync>(&self, make: impl Fn(&Props) -> T) -> std::sync::Arc<T> {
+        let mut made = None;
+        let kept = self.derived.get_or_init(|| {
+            let a = std::sync::Arc::new(make(self));
+            made = Some(a.clone());
+            a
+        });
+        if let Some(a) = made {
+            return a;
+        }
+        match kept.clone().downcast::<T>() {
+            Ok(a) => a,
+            Err(_) => std::sync::Arc::new(make(self)),
+        }
     }
 
     #[inline]
@@ -84,7 +112,7 @@ impl Props {
 
     pub fn get_mut(&mut self, k: &str) -> Option<&mut Variant> {
         let i = self.find(k).ok()?;
-        self.ver = fresh();
+        self.touch();
         Some(&mut self.entries[i].1)
     }
 
@@ -94,7 +122,7 @@ impl Props {
     }
 
     pub fn insert(&mut self, k: String, v: Variant) -> Option<Variant> {
-        self.ver = fresh();
+        self.touch();
         match self.find(&k) {
             Ok(i) => Some(std::mem::replace(&mut self.entries[i].1, v)),
             Err(i) => {
@@ -107,7 +135,7 @@ impl Props {
 
     pub fn remove(&mut self, k: &str) -> Option<Variant> {
         let i = self.find(k).ok()?;
-        self.ver = fresh();
+        self.touch();
         self.pre.remove(i);
         Some(self.entries.remove(i).1)
     }
@@ -125,7 +153,7 @@ impl Props {
     }
 
     pub fn iter_mut(&mut self) -> impl DoubleEndedIterator<Item = (&String, &mut Variant)> + ExactSizeIterator {
-        self.ver = fresh();
+        self.touch();
         self.entries.iter_mut().map(|(k, v)| (&*k, v))
     }
 
@@ -138,12 +166,12 @@ impl Props {
     }
 
     pub fn values_mut(&mut self) -> impl DoubleEndedIterator<Item = &mut Variant> + ExactSizeIterator {
-        self.ver = fresh();
+        self.touch();
         self.entries.iter_mut().map(|(_, v)| v)
     }
 
     pub fn retain(&mut self, mut keep: impl FnMut(&String, &mut Variant) -> bool) {
-        self.ver = fresh();
+        self.touch();
         let mut i = 0;
         let pre = &mut self.pre;
         self.entries.retain_mut(|(k, v)| {
@@ -158,7 +186,7 @@ impl Props {
     }
 
     pub fn clear(&mut self) {
-        self.ver = fresh();
+        self.touch();
         self.entries.clear();
         self.pre.clear();
     }
@@ -184,7 +212,7 @@ impl<'a> Entry<'a> {
     }
     pub fn or_insert_with(self, f: impl FnOnce() -> Variant) -> &'a mut Variant {
         let m = self.map;
-        m.ver = fresh();
+        m.touch();
         let i = match m.find(&self.key) {
             Ok(i) => i,
             Err(i) => {
@@ -247,7 +275,7 @@ impl From<std::collections::BTreeMap<String, Variant>> for Props {
     fn from(m: std::collections::BTreeMap<String, Variant>) -> Self {
         // Already in order.
         let pre = m.keys().map(|k| prefix(k)).collect();
-        Props { entries: m.into_iter().collect(), pre, ver: fresh() }
+        Props { entries: m.into_iter().collect(), pre, ver: fresh(), derived: Default::default() }
     }
 }
 

@@ -197,7 +197,7 @@ fn main() {
         return;
     }
     let frames: usize = std::env::var("FRAMES").ok().and_then(|s| s.parse().ok()).unwrap_or(100);
-    println!("{:<10} {:>9} {:>10} {:>10} {:>10} {:>9}  {}", "scene", "load ms", "frame avg", "frame med", "list avg", "objects", "fingerprint");
+    println!("{:<10} {:>9} {:>10} {:>10} {:>10} {:>9}  {:<16} {:<16} {:<16} {}", "scene", "load ms", "frame avg", "frame med", "list avg", "objects", "fingerprint", "look", "look (any order)", "");
     for s in all.iter().filter(|s| args.is_empty() || args.iter().any(|a| a == s.name)) {
         let dir = std::env::temp_dir().join(format!("gex-stress-{}-{}", s.name, std::process::id()));
         write(&dir, s);
@@ -227,9 +227,20 @@ fn main() {
             li.push(t.elapsed().as_secs_f64() * 1000.0);
             take(&mut g, &mut logs);
         }
-        // What the game did: its logs and where everything ended up (to 0.01).
+        // What the game did: its logs and where everything ended up (to 0.01), and what the
+        // last frame draws (all of the render list).
         let mut h = Fnv(0xcbf29ce484222325);
         h.add(logs.as_bytes());
+        // (Also in any order: particles' emitters come in no fixed order, before and after.)
+        let list = format!("{:#?}", g.render_list());
+        let mut look = Fnv(0xcbf29ce484222325);
+        look.add(list.as_bytes());
+        let mut lines: Vec<&str> = list.lines().collect();
+        lines.sort_unstable();
+        let mut look_set = Fnv(0xcbf29ce484222325);
+        for l in lines {
+            look_set.add(l.as_bytes());
+        }
         let objects;
         {
             let tree = g.tree();
@@ -252,7 +263,7 @@ fn main() {
         };
         let errors = logs.lines().filter(|l| l.starts_with("Error")).count();
         println!(
-            "{:<10} {:>9.1} {:>10.3} {:>10.3} {:>10.3} {:>9}  {:016x}{}",
+            "{:<10} {:>9.1} {:>10.3} {:>10.3} {:>10.3} {:>9}  {:016x} {:016x} {:016x}{}",
             s.name,
             load,
             avg(&fr),
@@ -260,6 +271,8 @@ fn main() {
             avg(&li),
             objects,
             h.0,
+            look.0,
+            look_set.0,
             if errors > 0 { format!("  {} errors, first: {}", errors, logs.lines().find(|l| l.starts_with("Error")).unwrap_or("")) } else { String::new() }
         );
         if std::env::var_os("STRESS_ABOUT").is_some() {

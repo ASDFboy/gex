@@ -2,7 +2,6 @@
 //! a transform, properties, scripts and children. A "blueprint" is just an object tree saved
 //! to a file, and any object can be an instance of another blueprint.
 
-use std::collections::BTreeMap;
 
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
