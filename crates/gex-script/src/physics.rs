@@ -144,8 +144,31 @@ fn shape_key(tree: &BlueprintTree, id: ObjectId, scale: Vec3, settings: &Physics
 /// body at every step.
 #[derive(Default)]
 pub(crate) struct KeyMemo {
-    shape: HashMap<ObjectId, (([u32; 3], [u32; 3], [u32; 3], bool), Vec<Option<Variant>>, Rc<str>)>,
-    params: HashMap<ObjectId, ((u32, u32, bool), Vec<Option<Variant>>, Rc<str>)>,
+    shape: HashMap<ObjectId, (([u32; 3], [u32; 3], [u32; 3], bool), Kept, Rc<str>)>,
+    params: HashMap<ObjectId, ((u32, u32, bool), Kept, Rc<str>)>,
+}
+
+/// The properties a key was made from, and where they sit among the object's properties
+/// (valid while its names are the same: then they're read by place, not looked up by name).
+struct Kept {
+    values: Vec<Option<Variant>>,
+    names_ver: u64,
+    places: Vec<Option<usize>>,
+}
+
+impl Kept {
+    fn of(n: &gex_core::Object, keys: &[&str]) -> Kept {
+        let places: Vec<Option<usize>> = keys.iter().map(|k| n.props.place(k)).collect();
+        Kept { values: places.iter().map(|i| i.map(|i| n.props.at(i).clone())).collect(), names_ver: n.props.names_ver(), places }
+    }
+
+    fn same(&self, n: &gex_core::Object, keys: &[&str]) -> bool {
+        if n.props.names_ver() == self.names_ver {
+            self.places.iter().zip(&self.values).all(|(i, v)| same_text(i.map(|i| n.props.at(i)), v.as_ref()))
+        } else {
+            same_props(n, keys, &self.values)
+        }
+    }
 }
 
 const SHAPE_PROPS: [&str; 12] = ["body", "shape", "width", "height", "depth", "radius", "density", "mass", "can_sleep", "layer", "mask", "one_way"];
@@ -175,12 +198,12 @@ impl KeyMemo {
         let nan = |v: f32| if v.is_nan() { f32::NAN.to_bits() } else { v.to_bits() };
         let src = ([r(scale.x), r(scale.y), r(scale.z)].map(|b| nan(f32::from_bits(b))), o.to_array().map(nan), ro.to_array().map(nan), settings.sleeping);
         if let Some((s, kept, k)) = self.shape.get(&id) {
-            if *s == src && same_props(n, &SHAPE_PROPS, kept) {
+            if *s == src && kept.same(n, &SHAPE_PROPS) {
                 return k.clone();
             }
         }
         let k: Rc<str> = shape_key(tree, id, scale, settings).into();
-        self.shape.insert(id, (src, SHAPE_PROPS.iter().map(|p| n.props.get(p).cloned()).collect(), k.clone()));
+        self.shape.insert(id, (src, Kept::of(n, &SHAPE_PROPS), k.clone()));
         k
     }
 
@@ -189,12 +212,12 @@ impl KeyMemo {
         let nan = |v: f32| if v.is_nan() { f32::NAN.to_bits() } else { v.to_bits() };
         let src = (nan(settings.linear_damping), nan(settings.angular_damping), settings.ccd);
         if let Some((s, kept, k)) = self.params.get(&id) {
-            if *s == src && same_props(n, &PARAM_PROPS, kept) {
+            if *s == src && kept.same(n, &PARAM_PROPS) {
                 return k.clone();
             }
         }
         let k: Rc<str> = params_key(tree, id, settings).into();
-        self.params.insert(id, (src, PARAM_PROPS.iter().map(|p| n.props.get(p).cloned()).collect(), k.clone()));
+        self.params.insert(id, (src, Kept::of(n, &PARAM_PROPS), k.clone()));
         k
     }
 

@@ -69,6 +69,8 @@ pub struct Props {
     /// isn't here, found out without a search (most "has it got X?" asks are a no).
     seen: u64,
     ver: u64,
+    /// Like `ver`, for the names alone: equal means the same names in the same places.
+    kver: u64,
     /// Something worked out from these properties (what drawing needs, say), kept until they
     /// change.
     derived: std::sync::OnceLock<std::sync::Arc<dyn std::any::Any + Send + Sync>>,
@@ -89,6 +91,24 @@ impl std::fmt::Debug for Props {
 impl Props {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Changes when a name is added or taken away: while it's the same, each name stays at
+    /// the place `place` gave (for reading the value with `at`).
+    #[inline]
+    pub fn names_ver(&self) -> u64 {
+        self.kver
+    }
+
+    /// Where `k` is (see `names_ver`).
+    pub fn place(&self, k: &str) -> Option<usize> {
+        self.find(k).ok()
+    }
+
+    /// The value at a place `place` gave, while `names_ver` is the same.
+    #[inline]
+    pub fn at(&self, i: usize) -> &Variant {
+        &self.entries[i].1
     }
 
     /// Changes with every change; equal versions mean equal contents.
@@ -175,6 +195,7 @@ impl Props {
             }
             Err(i) => {
                 self.touch();
+                self.kver = fresh();
                 self.pre.insert(i, prefix(&k));
                 self.seen |= bit(prefix(&k));
                 self.entries.insert(i, (k, v));
@@ -186,6 +207,7 @@ impl Props {
     pub fn remove(&mut self, k: &str) -> Option<Variant> {
         let i = self.find(k).ok()?;
         self.touch();
+        self.kver = fresh();
         self.pre.remove(i);
         Some(self.entries.remove(i).1)
     }
@@ -222,6 +244,7 @@ impl Props {
 
     pub fn retain(&mut self, mut keep: impl FnMut(&String, &mut Variant) -> bool) {
         self.touch();
+        self.kver = fresh();
         let mut i = 0;
         let pre = &mut self.pre;
         self.entries.retain_mut(|(k, v)| {
@@ -237,6 +260,7 @@ impl Props {
 
     pub fn clear(&mut self) {
         self.touch();
+        self.kver = fresh();
         self.entries.clear();
         self.pre.clear();
     }
@@ -277,6 +301,7 @@ impl<'a> Entry<'a> {
         let i = match m.find(&self.key) {
             Ok(i) => i,
             Err(i) => {
+                m.kver = fresh();
                 m.pre.insert(i, prefix(&self.key));
                 m.seen |= bit(prefix(&self.key));
                 m.entries.insert(i, (self.key, f()));
@@ -338,7 +363,7 @@ impl From<std::collections::BTreeMap<String, Variant>> for Props {
         // Already in order.
         let pre: Vec<u64> = m.keys().map(|k| prefix(k)).collect();
         let seen = pre.iter().fold(0, |s, p| s | bit(*p));
-        Props { entries: m.into_iter().collect(), pre, seen, ver: fresh(), derived: Default::default() }
+        Props { entries: m.into_iter().collect(), pre, seen, ver: fresh(), kver: fresh(), derived: Default::default() }
     }
 }
 
@@ -399,5 +424,23 @@ mod tests {
         assert_eq!(back, p);
         let c = p.clone();
         assert_eq!(c.ver(), p.ver());
+    }
+
+    #[test]
+    fn places_hold_while_the_names_stay() {
+        let mut p = Props::new();
+        p.insert("width".into(), Variant::Num(1.0));
+        p.insert("vx".into(), Variant::Num(0.0));
+        let (kv, w) = (p.names_ver(), p.place("width").unwrap());
+        p.insert("vx".into(), Variant::Num(5.0));
+        *p.get_mut("width").unwrap() = Variant::Num(2.0);
+        assert_eq!(p.names_ver(), kv, "values changed, not names");
+        assert_eq!(p.at(w), &Variant::Num(2.0));
+        p.insert("a".into(), Variant::Null);
+        assert_ne!(p.names_ver(), kv, "a name added");
+        let kv = p.names_ver();
+        p.remove("a");
+        assert_ne!(p.names_ver(), kv, "a name taken away");
+        assert_eq!(p.clone().names_ver(), p.names_ver());
     }
 }
