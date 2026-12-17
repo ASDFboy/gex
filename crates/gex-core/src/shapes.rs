@@ -38,7 +38,8 @@ pub fn collider_box(n: &Object) -> Vec2 {
     let r = n.num("radius", 16.0) as f32;
     match n.text("shape") {
         "circle" | "ball" => Vec2::splat(r * 2.0),
-        "capsule" => Vec2::new(r * 2.0, h),
+        // (Never shorter than it is round: then it's a circle.)
+        "capsule" => Vec2::new(r * 2.0, h.abs().max(r.abs() * 2.0)),
         _ => Vec2::new(w, h),
     }
 }
@@ -173,6 +174,16 @@ mod tests {
         assert_eq!(n.transform.origin, glam::Vec3::new(32.0, 32.0, 0.0));
         n.props.insert("radius".into(), crate::Variant::Num(32.0));
         assert_eq!(crate::render::shape_half(&n), Vec2::splat(32.0));
+    }
+
+    #[test]
+    fn a_short_capsule_is_measured_by_its_real_size() {
+        let mut n = Object::new("C", ObjectKind::Collider2D);
+        n.props.insert("shape".into(), crate::Variant::Text("capsule".into()));
+        n.props.insert("height".into(), crate::Variant::Num(10.0));
+        n.props.insert("radius".into(), crate::Variant::Num(16.0));
+        let (lo, hi) = shape2(&n).unwrap().bounds();
+        assert_eq!(collider_box(&n), hi - lo, "its box is the shape's box, not 10 tall");
     }
 
     #[test]

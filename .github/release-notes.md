@@ -1,5 +1,12 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.3:
+- Collider shapes: a Collider2D can be a box, circle, capsule or polygon (Collider3D adds capsule and cylinder). Touches, clicks, POINT_ON and OBJECTS_IN follow the real shape, and the collider outlines show circles, capsules, polygons, spheres and cylinders (Body2D and Body3D too). Box stays the default.
+- Polygon colliders' points can be typed in Properties or dragged in the view: drag a corner to move it, drag the dot in an edge's middle to add a corner, double-click a corner to remove it.
+- Scripts' own names may use capitals (Score, MAX_SPEED, addPoints, $Speed). ALL CAPS commands stay commands, and a built-in written in mixed case gets a "did you mean PRINT?" hint. GEX now writes `def` in small letters in new scripts and Add event.
+- Mouse events from children, if you ask for them: on_mouse_enter(part), on_mouse_leave(part) and on_clicked/on_click_held/on_click_released(button, part) also run for the object's script-less 2D children, once per child, with part set to the child's name. Handlers without part work as before.
+- Faster games: busy scenes run much faster, up to 13 times on still worlds with tens of thousands of sprites, about 3 times with many events or colliders, twice as fast spawning, and about 1.7 times with many sprites, physics bodies or 3D objects. Games behave exactly as before.
+
 New in 0.9.2:
 - Updates no longer get stuck when the internet connection drops mid-download: GEX notices a stalled download within half a minute, carries on from where it stopped, and if it still fails it tries again 10 minutes later (it used to wait 15 minutes, then 6 hours).
 - When GEX can't reach GitHub at all, it says so and why (for example "couldn't reach GitHub (Failed to connect...)") instead of "GitHub said 0". Calls to GitHub that stall are given up on too, instead of waiting for ever.

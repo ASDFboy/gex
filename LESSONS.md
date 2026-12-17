@@ -36,6 +36,7 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - look-speed-check: the first `record` after a fresh build can show a slow or broken editor-demo startup (cold disk cache, or the last window still closing); record again before calling it a regression.
 - winit is vendored (third_party/winit) only for Android gamepads: when updating eframe/winit, re-apply the GEX patch in platform_impl/android/mod.rs + platform/android.rs (grep "GEX patch").
 - Props (gex_core::propmap): anything kept from an object's properties must key on `props.ver()` (any change) or `names_ver()` (names/places only); `insert` of an identical value doesn't change `ver`, so never rely on a write to signal "something happened".
+- Recording an old tag (git worktree) for look-speed-check into the same target dir as main leaves cargo reusing the other checkout's objects (path crates go by file times, same version number): give the old one its own CARGO_TARGET_DIR.
 - Perf work: `perf` is at /usr/lib/linux-tools-*/perf; the stress example's fingerprint Debug-formatting and load show up in profiles: look under Game::step / render_list only.
 
 ## Network

@@ -2538,3 +2538,29 @@ fn collider_shapes_touch_by_their_outline() {
     logs.sort();
     assert_eq!(logs, ["Can CanCorner", "Ell EllArm", "Pill PillSide", "Ring RingSide", "Tall TallTop", "on TRUE FALSE TRUE 1"], "{:?}", logs);
 }
+
+#[test]
+fn polygon_colliders_touch_polygons_and_circles() {
+    // Triangles whose boxes overlap: A and B meet, C and D (slants facing away) don't, and the
+    // Ball sits in E's box but off its slant.
+    let poly = |name: &str, x: f32, pts: &str| format!(r#"(name: "{}", kind: Some(Collider2D), transform: Some((position: ({}, 100.0, 0.0), origin: (0.0, 0.0, 0.0))), props: {{"shape": Text("polygon"), "width": Num(40.0), "height": Num(40.0), "points": Text("{}")}}, scripts: ["res://rep.jlb"]),"#, name, x, pts);
+    let blueprint = format!(
+        r#"(format: 3, root: (name: "Root", kind: Some(Object2D), children: [{}{}{}{}{}
+        (name: "Ball", kind: Some(Collider2D), transform: Some((position: (528.0, 128.0, 0.0), origin: (10.0, 10.0, 0.0))), props: {{"shape": Text("circle"), "radius": Num(10.0)}}, scripts: ["res://rep.jlb"]),
+        ]))"#,
+        poly("A", 100.0, "0,0 40,0 0,40"),
+        poly("B", 130.0, "0,0 40,0 40,40"),
+        poly("C", 300.0, "0,0 40,40 0,40"),
+        poly("D", 335.0, "0,0 40,0 40,40"),
+        poly("E", 500.0, "0,0 40,0 0,40"),
+    );
+    let rep = "DEF on_collide_start(other) {\n\tPRINT(self.name + \" \" + NAME_OF(other))\n}\n";
+    let p = project("polys", &[("main.jblueprint", &blueprint), ("rep.jlb", rep)]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    for _ in 0..3 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let mut logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    logs.sort();
+    assert_eq!(logs, ["A B", "B A"], "{:?}", logs);
+}
