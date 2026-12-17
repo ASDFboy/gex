@@ -20,6 +20,7 @@ Traps already hit are in LESSONS.md: add one when something cost real time.
 
 - Tests: `cargo test --release -p gex-script --lib`, `-p gex-editor --bin gex`, `-p gex-core`, `-p gex-assets`, `-p gex-render`, `-p gex-player`, `-p gex-export --lib`; JLB's own: `cargo test --release` in `third_party/jlb`. Also `cargo check --release --target wasm32-unknown-unknown -p gex-web` and `cargo clippy --release --workspace`.
 - Look and speed: `tools/look-speed-check.sh record <dir>` on main before a change and after it, then `compare` (PASS/FAIL: same script output, same screenshots, nothing slower or bigger). Run before every release.
+- Game speed under load: `cargo run --release -p gex-script --example stress [scene...]` (9 scenes: thousands of scripted sprites, bodies, colliders, particles, 3D, spawning, a 50,000-sprite still world, timers/events). It prints ms per frame and fingerprints of logic and look: a speed change must leave every fingerprint the same (particles: compare "look (any order)"). Timings wobble ~10% in the cloud: compare before/after alternating, best of a few runs.
 - Release: the release skill (bump `Cargo.toml`, "New in X:" atop `.github/release-notes.md`, checks, push main, watch CI).
 
 ## Map

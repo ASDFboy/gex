@@ -509,7 +509,7 @@ fn diff(n: &Object, base: &Object) -> ObjectOverride {
         transform: None,
         placed: Placed::of(n, &base.transform),
         visible: (n.visible != base.visible || n.overridden.contains(VISIBLE)).then_some(n.visible),
-        props: n.props.iter().filter(|(k, v)| base.props.get(*k) != Some(*v) || n.overridden.contains(*k)).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        props: n.props.iter().filter(|(k, v)| base.props.get(k) != Some(*v) || n.overridden.contains(*k)).map(|(k, v)| (k.clone(), v.clone())).collect(),
         scripts: n.scripts.iter().filter(|s| !base.scripts.contains(s)).cloned().collect(),
         groups: n.groups.iter().filter(|g| !base.groups.contains(g)).cloned().collect(),
         children: Vec::new(),

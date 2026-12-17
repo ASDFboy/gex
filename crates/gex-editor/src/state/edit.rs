@@ -292,7 +292,7 @@ impl EditorState {
         let (t0, t1) = (before.transform, after.transform);
         let parts = |t: &gex_core::Transform| [t.position, t.rotation, t.scale, t.origin, t.origin_rotation];
         let (p0, p1) = (parts(&t0), parts(&t1));
-        let changed: Vec<(String, gex_core::Variant)> = after.props.iter().filter(|(k, v)| before.props.get(*k).is_some_and(|b| b != *v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let changed: Vec<(String, gex_core::Variant)> = after.props.iter().filter(|(k, v)| before.props.get(k).is_some_and(|b| b != *v)).map(|(k, v)| (k.clone(), v.clone())).collect();
         let visible = (before.visible != after.visible).then_some(after.visible);
         if p0 == p1 && changed.is_empty() && visible.is_none() {
             return;

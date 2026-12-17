@@ -165,7 +165,7 @@ impl Game {
                             Some(v) if v == *keep => continue,
                             v => v,
                         },
-                        None => to_variant(&now, n.props.get(&*s.0)),
+                        None => to_variant(&now, n.props.get(&s.0)),
                     };
                     drop(now);
                     // (A value an object can't hold isn't put on it; `self` is still made afresh.)
