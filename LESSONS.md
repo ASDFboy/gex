@@ -13,6 +13,7 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - PRINT goes through a buffered writer in the interpreter: anything that hands control to the editor mid-script (the debugger's pause) must flush `it.out` first.
 
 ## Editor
+- A test blueprint without `format: 3` loads as an old file: 2D shapes' origins get rewritten to their middles (blueprint.rs upgrade_origins). Write `(format: 3, root: ...)`.
 - Dialogs go through `theme::dialog`; settings pages take Ctrl+Z through `undo_steps::asked` (no Undo buttons of their own).
 - GEX writes editor.ron (and other settings) back when it closes: stop it and wait before editing them for a test run.
 - Headless tests: keys need `xdotool windowfocus` + `--window`; a viewport click starts (then drops) an undo step.

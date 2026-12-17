@@ -191,14 +191,8 @@ pub fn point_on(st: &mut WorldState, id: ObjectId, p: Vec2, precise: bool) -> bo
                 None => true,
             }
         }
-        ObjectKind::Collider2D => local.x.abs() <= w / 2.0 && local.y.abs() <= h / 2.0,
-        ObjectKind::Body2D => {
-            if matches!(n.text("shape"), "circle" | "ball") {
-                local.length() <= n.num("radius", 16.0) as f32
-            } else {
-                local.x.abs() <= w / 2.0 && local.y.abs() <= h / 2.0
-            }
-        }
+        // (From the shape's middle.)
+        ObjectKind::Collider2D | ObjectKind::Body2D => gex_core::shapes::shape2(n).is_some_and(|s| s.contains(local)),
         // (From the middle, as shape_matrix gives it.)
         ObjectKind::Canvas2D => {
             let (cw, ch) = (n.num("width", 256.0) as f32, n.num("height", 256.0) as f32);
@@ -233,7 +227,7 @@ fn local_box(st: &mut WorldState, id: ObjectId) -> Option<(Vec2, Vec2)> {
         ObjectKind::Sprite2D => {
             Some((Vec2::ZERO, Vec2::new(w, h)))
         }
-        ObjectKind::Collider2D => Some((Vec2::new(-w / 2.0, -h / 2.0), Vec2::new(w / 2.0, h / 2.0))),
+        ObjectKind::Collider2D | ObjectKind::Body2D => gex_core::shapes::shape2(n).map(|s| s.bounds()),
         ObjectKind::Canvas2D => {
             let (cw, ch) = (n.num("width", 256.0) as f32, n.num("height", 256.0) as f32);
             Some((Vec2::new(-cw / 2.0, -ch / 2.0), Vec2::new(cw / 2.0, ch / 2.0)))
@@ -243,14 +237,6 @@ fn local_box(st: &mut WorldState, id: ObjectId) -> Option<(Vec2, Vec2)> {
             let grid = gex_core::tiles::parse(n.text("tiles"));
             let (c0, r0, c1, r1) = grid.bounds();
             Some((Vec2::new(c0.min(0) as f32 * tw, r0.min(0) as f32 * th), Vec2::new(c1 as f32 * tw, r1 as f32 * th)))
-        }
-        ObjectKind::Body2D => {
-            if matches!(n.text("shape"), "circle" | "ball") {
-                let r = n.num("radius", 16.0) as f32;
-                Some((Vec2::splat(-r), Vec2::splat(r)))
-            } else {
-                Some((Vec2::new(-w / 2.0, -h / 2.0), Vec2::new(w / 2.0, h / 2.0)))
-            }
         }
         ObjectKind::Label2D => {
             let (text, size, font, wrap) = (n.text("text").to_string(), n.num("size", 16.0) as f32, n.text("font").to_string(), n.num("wrap_width", 0.0) as f32);

@@ -465,7 +465,7 @@ impl ObjectKind {
                 ("limit_bottom", Num(720.0)),
                 ("ambient", Color([1.0; 4])),
             ],
-            ObjectKind::Collider2D => vec![("width", Num(32.0)), ("height", Num(32.0)), ("layer", Text(String::new())), ("mask", Text(String::new())), ("clickable", Bool(true))],
+            ObjectKind::Collider2D => vec![("shape", Text("box".into())), ("width", Num(32.0)), ("height", Num(32.0)), ("radius", Num(16.0)), ("points", Text(String::new())), ("layer", Text(String::new())), ("mask", Text(String::new())), ("clickable", Bool(true))],
             ObjectKind::Collider3D => vec![
                 ("shape", Text("box".into())),
                 ("width", Num(1.0)),
@@ -862,6 +862,21 @@ impl Object {
     pub fn keep_origin_on_resize(&mut self, k: &str, new: f64) {
         // (Not to 0: the origin's place would be lost while a size is typed.)
         if !matches!(self.kind, ObjectKind::Sprite2D | ObjectKind::Collider2D | ObjectKind::Body2D | ObjectKind::Canvas2D) || new.abs() < 1e-6 {
+            return;
+        }
+        // A Collider2D by the box its shape is measured in (a circle's is its radius both ways).
+        if self.kind == ObjectKind::Collider2D {
+            let before = crate::shapes::collider_box(self);
+            let mut after = self.clone();
+            after.props.insert(k.to_string(), Variant::Num(new));
+            let after = crate::shapes::collider_box(&after);
+            let o = &mut self.transform.origin;
+            if before.x.abs() > 1e-6 {
+                o.x *= after.x / before.x;
+            }
+            if before.y.abs() > 1e-6 {
+                o.y *= after.y / before.y;
+            }
             return;
         }
         let d = if self.kind == ObjectKind::Canvas2D { 256.0 } else { 32.0 };

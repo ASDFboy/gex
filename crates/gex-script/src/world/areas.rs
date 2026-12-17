@@ -115,6 +115,81 @@ pub(super) enum AreaShape {
     Ball(glam::Vec3, f32),
     /// A ramp tile: middle, half size, angle, and its slant's corners around the middle (unturned).
     Ramp(glam::Vec2, glam::Vec2, f32, [glam::Vec2; 3]),
+    /// Any other 2D shape (circle, capsule, polygon), checked exactly, with its box on the ground.
+    Exact2(p2::math::Pose, p2::shape::SharedShape, [f32; 4]),
+    /// Any other 3D shape (capsule, cylinder), with its box on the ground.
+    Exact3(p3::math::Pose, p3::shape::SharedShape, [f32; 4]),
+}
+
+use rapier2d::parry as p2;
+use rapier3d::parry as p3;
+
+impl AreaShape {
+    fn exact2(pose: p2::math::Pose, shape: p2::shape::SharedShape) -> AreaShape {
+        let b = shape.compute_aabb(&pose);
+        AreaShape::Exact2(pose, shape, [b.mins.x, b.mins.y, b.maxs.x, b.maxs.y])
+    }
+
+    fn exact3(pose: p3::math::Pose, shape: p3::shape::SharedShape) -> AreaShape {
+        let b = shape.compute_aabb(&pose);
+        AreaShape::Exact3(pose, shape, [b.mins.x, b.mins.y, b.maxs.x, b.maxs.y])
+    }
+
+    /// A 2D shape as parry sees it (None: a 3D one).
+    fn as_parry2(&self) -> Option<(p2::math::Pose, p2::shape::SharedShape)> {
+        use p2::{math::{Pose, Vector}, shape::SharedShape};
+        Some(match self {
+            AreaShape::Rect(r) => (Pose::from_translation(Vector::new(r[0] + r[2], r[1] + r[3]) / 2.0), SharedShape::cuboid((r[2] - r[0]) / 2.0, (r[3] - r[1]) / 2.0)),
+            AreaShape::Turned(c, h, a) => (Pose::new(Vector::new(c.x, c.y), *a), SharedShape::cuboid(h.x, h.y)),
+            AreaShape::Ramp(c, _, a, p) => (Pose::new(Vector::new(c.x, c.y), *a), SharedShape::triangle(Vector::new(p[0].x, p[0].y), Vector::new(p[1].x, p[1].y), Vector::new(p[2].x, p[2].y))),
+            AreaShape::Exact2(pose, sh, _) => (*pose, sh.clone()),
+            _ => return None,
+        })
+    }
+
+    /// A 3D shape as parry sees it (None: a 2D one).
+    fn as_parry3(&self) -> Option<(p3::math::Pose, p3::shape::SharedShape)> {
+        use p3::{math::{Pose, Vector}, shape::SharedShape};
+        Some(match self {
+            AreaShape::Box(lo, hi) => {
+                let (c, h) = ((*lo + *hi) / 2.0, (*hi - *lo) / 2.0);
+                (Pose::from_translation(Vector::new(c.x, c.y, c.z)), SharedShape::cuboid(h.x, h.y, h.z))
+            }
+            AreaShape::Ball(c, r) => (Pose::from_translation(Vector::new(c.x, c.y, c.z)), SharedShape::ball(*r)),
+            AreaShape::Exact3(pose, sh, _) => (*pose, sh.clone()),
+            _ => return None,
+        })
+    }
+}
+
+/// A Collider2D's or Body2D's circle, capsule or polygon as it is in the world (turned, scaled
+/// and flipped with it); None for a box (that's `turned_area`).
+fn exact_area_2d(tree: &BlueprintTree, n: &gex_core::Object, id: ObjectId) -> Option<AreaShape> {
+    use gex_core::shapes::Shape2;
+    use p2::{math::{Pose, Vector}, shape::SharedShape};
+    let m = tree.shape_matrix(id);
+    let (sx, sy) = (m.x_axis.truncate().length(), m.y_axis.truncate().length());
+    let c = m.w_axis.truncate().truncate();
+    let angle = m.x_axis.y.atan2(m.x_axis.x);
+    let at = Pose::new(Vector::new(c.x, c.y), angle);
+    match gex_core::shapes::shape2(n)? {
+        Shape2::Box(_) => None,
+        // (Scaled by its bigger scale, as physics does.)
+        Shape2::Circle(r) => Some(AreaShape::exact2(at, SharedShape::ball(r * sx.max(sy)))),
+        Shape2::Capsule(half, r) => Some(AreaShape::exact2(at, SharedShape::capsule_y(half * sy, r * sx.max(sy)))),
+        Shape2::Polygon(p) => {
+            // Its triangles in the world (the matrix turns, scales and flips them).
+            let w = |q: glam::Vec2| {
+                let q = m.transform_point3(q.extend(0.0));
+                Vector::new(q.x, q.y)
+            };
+            let parts: Vec<_> = gex_core::shapes::triangles(&p).into_iter().map(|t| (Pose::IDENTITY, SharedShape::triangle(w(t[0]), w(t[1]), w(t[2])))).collect();
+            if parts.is_empty() {
+                return None;
+            }
+            Some(AreaShape::exact2(Pose::IDENTITY, SharedShape::compound(parts)))
+        }
+    }
 }
 
 impl AreaShape {
@@ -128,6 +203,7 @@ impl AreaShape {
             }
             AreaShape::Box(lo, hi) => [lo.x, lo.y, hi.x, hi.y],
             AreaShape::Ball(c, r) => [c.x - r, c.y - r, c.x + r, c.y + r],
+            AreaShape::Exact2(_, _, b) | AreaShape::Exact3(_, _, b) => b,
         }
     }
 
@@ -168,6 +244,14 @@ impl AreaShape {
             })
         };
         match (self, o) {
+            (Exact2(..), _) | (_, Exact2(..)) => match (self.as_parry2(), o.as_parry2()) {
+                (Some((pa, sa)), Some((pb, sb))) => p2::query::intersection_test(&pa, &*sa, &pb, &*sb).is_ok_and(|i| i.intersecting),
+                _ => false,
+            },
+            (Exact3(..), _) | (_, Exact3(..)) => match (self.as_parry3(), o.as_parry3()) {
+                (Some((pa, sa)), Some((pb, sb))) => p3::query::intersection_test(&pa, &*sa, &pb, &*sb).is_ok_and(|i| i.intersecting),
+                _ => false,
+            },
             (Ramp(..), Rect(_) | Turned(..) | Ramp(..)) | (Rect(_) | Turned(..), Ramp(..)) => match (corners(self), corners(o)) {
                 (Some(a), Some(b)) => polygons(&a, &b),
                 _ => false,
@@ -213,21 +297,19 @@ pub(super) fn area_of(tree: &BlueprintTree, layers: &crate::physics::Layers, has
     };
     let groups = layers.of(tree, id);
     let shape = match n.kind {
-        ObjectKind::Collider2D => turned_area(tree, id),
-        ObjectKind::Body2D => {
-            if matches!(n.text("shape"), "circle" | "ball") {
-                let c = tree.shape_matrix(id).w_axis;
-                let rad = n.num("radius", 16.0) as f32;
-                AreaShape::Rect([c.x - rad, c.y - rad, c.x + rad, c.y + rad])
-            } else {
-                turned_area(tree, id)
-            }
-        }
+        ObjectKind::Collider2D | ObjectKind::Body2D => exact_area_2d(tree, n, id).unwrap_or_else(|| turned_area(tree, id)),
         _ => {
             let m = tree.global_matrix(id);
-            let (scale, _, pos) = m.to_scale_rotation_translation();
+            let (scale, rot, pos) = m.to_scale_rotation_translation();
+            let r = n.num("radius", 0.5) as f32 * scale.abs().max_element();
+            let h = n.num("height", 1.0) as f32 * scale.y.abs();
+            let at = || p3::math::Pose::from_parts(p3::math::Vector::new(pos.x, pos.y, pos.z), rot);
             if matches!(n.text("shape"), "sphere" | "ball") {
-                AreaShape::Ball(pos, n.num("radius", 0.5) as f32 * scale.abs().max_element())
+                AreaShape::Ball(pos, r)
+            } else if n.kind == ObjectKind::Collider3D && n.text("shape") == "capsule" {
+                AreaShape::exact3(at(), p3::shape::SharedShape::capsule_y((h / 2.0 - r).max(0.0), r))
+            } else if n.kind == ObjectKind::Collider3D && n.text("shape") == "cylinder" {
+                AreaShape::exact3(at(), p3::shape::SharedShape::cylinder(h / 2.0, r))
             } else {
                 let half = glam::Vec3::new(n.num("width", 1.0) as f32, n.num("height", 1.0) as f32, n.num("depth", 1.0) as f32) / 2.0;
                 let (mut lo, mut hi) = (glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN));

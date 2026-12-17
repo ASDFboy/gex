@@ -57,7 +57,7 @@ pub fn pivot_of(n: &crate::Object) -> Vec2 {
 /// top-left corner. Zero for other objects.
 pub fn shape_half(n: &crate::Object) -> Vec2 {
     match n.kind {
-        ObjectKind::Collider2D => Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32) / 2.0,
+        ObjectKind::Collider2D => crate::shapes::collider_box(n) / 2.0,
         ObjectKind::Body2D if matches!(n.text("shape"), "circle" | "ball") => Vec2::splat(n.num("radius", 16.0) as f32),
         ObjectKind::Body2D => Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32) / 2.0,
         _ => Vec2::ZERO,
@@ -673,6 +673,8 @@ pub struct Rect2D {
     pub object: ObjectId,
     pub model: Mat4,
     pub size: Vec2,
+    /// Its outline as a closed loop around the middle, before `model` (empty: the box `size`).
+    pub outline: Vec<Vec2>,
 }
 
 /// What scripts asked of the game's window; None = as the player made it. Only a game in a
@@ -1024,22 +1026,16 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                 let d = if n.kind == ObjectKind::Canvas2D { 256.0 } else { 32.0 };
                 let (w, h) = (n.num("width", d) as f32, n.num("height", d) as f32);
                 let mid = (Vec2::splat(0.5) - pivot_of(n)) * Vec2::new(w, h);
-                let size = if n.text("solid_shape") == "circle" { Vec2::splat(w.max(h)) } else { Vec2::new(w, h) };
-                out.colliders.push(Rect2D { object: id, model: model * Mat4::from_translation(mid.extend(0.0)), size });
+                let circle = n.text("solid_shape") == "circle";
+                let size = if circle { Vec2::splat(w.max(h)) } else { Vec2::new(w, h) };
+                let outline = if circle { crate::shapes::Shape2::Circle(w.max(h) / 2.0).outline() } else { Vec::new() };
+                out.colliders.push(Rect2D { object: id, model: model * Mat4::from_translation(mid.extend(0.0)), size, outline });
             }
-            ObjectKind::Collider2D => out.colliders.push(Rect2D {
-                object: id,
-                model: model * Mat4::from_translation(shape_half(n).extend(0.0)),
-                size: Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32),
-            }),
-            ObjectKind::Body2D => {
-                let circle = matches!(n.text("shape"), "circle" | "ball");
-                let r = n.num("radius", 16.0) as f32 * 2.0;
-                out.colliders.push(Rect2D {
-                    object: id,
-                    model: model * Mat4::from_translation(shape_half(n).extend(0.0)),
-                    size: if circle { Vec2::splat(r) } else { Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32) },
-                });
+            ObjectKind::Collider2D | ObjectKind::Body2D => {
+                let shape = crate::shapes::shape2(n).expect("2D collision shape");
+                let (lo, hi) = shape.bounds();
+                let outline = if matches!(shape, crate::shapes::Shape2::Box(_)) { Vec::new() } else { shape.outline() };
+                out.colliders.push(Rect2D { object: id, model: model * Mat4::from_translation(shape_half(n).extend(0.0)), size: hi - lo, outline });
             }
             _ => {}
         }

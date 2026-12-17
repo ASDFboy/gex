@@ -119,6 +119,10 @@ impl EditorState {
                     n.props.insert(k.into(), gex_core::Variant::Num(v));
                 }
             }
+            // (A circle or capsule as wide as it, when switched to one.)
+            if let (Some(w), Some(h)) = (pn.prop("width").and_then(gex_core::Variant::as_f64), pn.prop("height").and_then(gex_core::Variant::as_f64)) {
+                n.props.insert("radius".into(), gex_core::Variant::Num(w.min(h).abs() / 2.0));
+            }
         }
         let id = self.tree.add(parent, n);
         self.select(Some(id));

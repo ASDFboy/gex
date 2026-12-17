@@ -2496,3 +2496,45 @@ fn mouse_part_names_the_child() {
     let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
     assert_eq!(logs, vec!["enter Yes", "left Yes", "leave Yes", "enter No", "own enter", "leave No"], "{:?}", logs);
 }
+
+#[test]
+fn collider_shapes_touch_by_their_outline() {
+    // Each checker sits inside the shape's box: only the ones on the shape itself touch it.
+    let c2 = |name: &str, x: f32, y: f32| format!(r#"(name: "{}", kind: Some(Collider2D), transform: Some((position: ({}, {}, 0.0), origin: (2.0, 2.0, 0.0))), props: {{"width": Num(4.0), "height": Num(4.0)}}, scripts: ["res://quiet.jlb"]),"#, name, x, y);
+    let s3 = |name: &str, x: f32, y: f32, z: f32| format!(r#"(name: "{}", kind: Some(Collider3D), transform: Some((position: ({}, {}, {}))), props: {{"shape": Text("sphere"), "radius": Num(0.1)}}, scripts: ["res://quiet.jlb"]),"#, name, x, y, z);
+    let blueprint = format!(
+        r#"(format: 3, root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "Ring", kind: Some(Collider2D), transform: Some((position: (100.0, 100.0, 0.0), origin: (20.0, 20.0, 0.0))), props: {{"shape": Text("circle"), "radius": Num(20.0)}}, scripts: ["res://ring.jlb"]),
+        {}{}
+        (name: "Ell", kind: Some(Collider2D), transform: Some((position: (300.0, 100.0, 0.0), origin: (0.0, 0.0, 0.0))), props: {{"shape": Text("polygon"), "width": Num(40.0), "height": Num(40.0), "points": Text("0,0 40,0 40,20 20,20 20,40 0,40")}}, scripts: ["res://ell.jlb"]),
+        {}{}
+        (name: "Pill", kind: Some(Collider2D), transform: Some((position: (500.0, 100.0, 0.0), origin: (10.0, 30.0, 0.0))), props: {{"shape": Text("capsule"), "height": Num(60.0), "radius": Num(10.0)}}, scripts: ["res://pill.jlb"]),
+        {}{}
+        (name: "Tall", kind: Some(Collider3D), props: {{"shape": Text("capsule"), "height": Num(4.0), "radius": Num(0.5)}}, scripts: ["res://tall.jlb"]),
+        {}{}
+        (name: "Can", kind: Some(Collider3D), transform: Some((position: (10.0, 0.0, 0.0))), props: {{"shape": Text("cylinder"), "height": Num(2.0), "radius": Num(0.5)}}, scripts: ["res://can.jlb"]),
+        {}{}
+    ]))"#,
+        c2("RingSide", 121.0, 100.0),
+        c2("RingCorner", 120.0, 120.0),
+        c2("EllArm", 330.0, 110.0),
+        c2("EllNotch", 330.0, 130.0),
+        c2("PillSide", 511.0, 100.0),
+        c2("PillEnd", 510.0, 71.0),
+        s3("TallTop", 0.0, 1.9, 0.0),
+        s3("TallCorner", 0.45, 1.95, 0.0),
+        s3("CanCorner", 10.45, 0.95, 0.0),
+        s3("CanOut", 10.45, 0.0, 0.45),
+    );
+    let rep = |who: &str| format!("DEF on_collide_start(other) {{\n\tPRINT(\"{} \" + NAME_OF(other))\n}}\n", who);
+    let ring = rep("Ring") + "DEF on_create() {\n\tPRINT(\"on \" + POINT_ON(\"Ring\", 110, 110) + \" \" + POINT_ON(\"Ring\", 117, 117) + \" \" + POINT_ON(\"Ring\", 100, 100) + \" \" + LEN(COLLIDING()))\n}\n";
+    let (ell, pill, tall, can) = (rep("Ell"), rep("Pill"), rep("Tall"), rep("Can"));
+    let p = project("shapes", &[("main.jblueprint", &blueprint), ("ring.jlb", &ring), ("ell.jlb", &ell), ("pill.jlb", &pill), ("tall.jlb", &tall), ("can.jlb", &can), ("quiet.jlb", "DEF on_create() {\n}\n")]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    for _ in 0..3 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    }
+    let mut logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    logs.sort();
+    assert_eq!(logs, ["Can CanCorner", "Ell EllArm", "Pill PillSide", "Ring RingSide", "Tall TallTop", "on TRUE FALSE TRUE 1"], "{:?}", logs);
+}

@@ -81,6 +81,41 @@ fn corners(m: Mat4, size: Vec2, pivot: Vec2) -> [[f32; 2]; 4] {
     })
 }
 
+/// A sphere, capsule or cylinder standing up (y), around the middle of `m`: rings at its ends
+/// joined by four lines, and (rounded) arcs over the ends. `half`: its straight part's half
+/// length (0 for a sphere).
+fn round_lines(o: &mut Overlay, m: Mat4, r: f32, half: f32, rounded: bool, c: [f32; 4]) {
+    const SEG: usize = 24;
+    let p = |v: Vec3| m.transform_point3(v);
+    let ring = |o: &mut Overlay, y: f32| {
+        for i in 0..SEG {
+            let (a, b) = (i as f32 / SEG as f32 * std::f32::consts::TAU, (i + 1) as f32 / SEG as f32 * std::f32::consts::TAU);
+            o.line3(p(Vec3::new(a.cos() * r, y, a.sin() * r)), p(Vec3::new(b.cos() * r, y, b.sin() * r)), c);
+        }
+    };
+    ring(o, half);
+    if half > 0.0 {
+        ring(o, -half);
+    }
+    for k in 0..4 {
+        let a = k as f32 * std::f32::consts::FRAC_PI_2;
+        let (x, z) = (a.cos() * r, a.sin() * r);
+        o.line3(p(Vec3::new(x, -half, z)), p(Vec3::new(x, half, z)), c);
+    }
+    if rounded {
+        // Half circles over each end, in the x and z planes.
+        for side in [1.0f32, -1.0] {
+            for plane in [Vec3::X, Vec3::Z] {
+                for i in 0..SEG / 2 {
+                    let (a, b) = (i as f32 / (SEG / 2) as f32 * std::f32::consts::PI, (i + 1) as f32 / (SEG / 2) as f32 * std::f32::consts::PI);
+                    let q = |t: f32| plane * t.cos() * r + Vec3::Y * (side * (half + t.sin() * r));
+                    o.line3(p(q(a)), p(q(b)), c);
+                }
+            }
+        }
+    }
+}
+
 fn box_lines(o: &mut Overlay, m: Mat4, c: [f32; 4]) {
     let p = |x: f32, y: f32, z: f32| m.transform_point3(Vec3::new(x, y, z) * 0.5);
     for (a, b) in [
@@ -106,12 +141,14 @@ fn box_lines(o: &mut Overlay, m: Mat4, c: [f32; 4]) {
 fn colliders_3d(o: &mut Overlay, tree: &gex_core::BlueprintTree, color: [f32; 4]) {
     for id in tree.of_kinds(&[ObjectKind::Body3D, ObjectKind::Collider3D]).iter().copied() {
         let n = &tree.objects[id];
-        let size = if matches!(n.text("shape"), "sphere" | "ball") {
-            Vec3::splat(n.num("radius", 0.5) as f32 * 2.0)
-        } else {
-            Vec3::new(n.num("width", 1.0) as f32, n.num("height", 1.0) as f32, n.num("depth", 1.0) as f32)
-        };
-        box_lines(o, tree.content_matrix(id) * Mat4::from_scale(size), color);
+        let m = tree.content_matrix(id);
+        let (r, h) = (n.num("radius", 0.5) as f32, n.num("height", 1.0) as f32);
+        match n.text("shape") {
+            "sphere" | "ball" => round_lines(o, m, r, 0.0, true, color),
+            "capsule" => round_lines(o, m, r, (h / 2.0 - r).max(0.0), true, color),
+            "cylinder" if n.kind == ObjectKind::Collider3D => round_lines(o, m, r, h / 2.0, false, color),
+            _ => box_lines(o, m * Mat4::from_scale(Vec3::new(n.num("width", 1.0) as f32, n.num("height", 1.0) as f32, n.num("depth", 1.0) as f32)), color),
+        }
     }
     // Solid things: Mesh3D's built-in shapes (as the game makes them: their unit box, a plane a
     // thin slab under its surface) and solid Sprite3Ds (a thin box their size). Models and
@@ -177,7 +214,14 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
             o.quad2([[0.0, 0.0], [w as f32, 0.0], [w as f32, h as f32], [0.0, h as f32]], [0.6, 0.6, 0.9, 0.5]);
         }
         for c in list.colliders.iter().filter(|_| st.show_colliders) {
-            o.quad2(corners(c.model, c.size, Vec2::splat(0.5)), st.collider_color);
+            if c.outline.is_empty() {
+                o.quad2(corners(c.model, c.size, Vec2::splat(0.5)), st.collider_color);
+            } else {
+                let w: Vec<[f32; 2]> = c.outline.iter().map(|p| c.model.transform_point3(p.extend(0.0)).truncate().into()).collect();
+                for k in 0..w.len() {
+                    o.line2(w[k], w[(k + 1) % w.len()], st.collider_color);
+                }
+            }
         }
 
         for sel in st.selection.iter().copied().chain(st.selected).filter(|s| tree.contains(*s)) {
@@ -189,7 +233,7 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
             }
             match n.kind {
                 ObjectKind::Sprite2D | ObjectKind::Collider2D => {
-                    let size = Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32);
+                    let size = if n.kind == ObjectKind::Collider2D { gex_core::shapes::collider_box(n) } else { Vec2::new(n.num("width", 32.0) as f32, n.num("height", 32.0) as f32) };
                     let pivot = gex_core::render::pivot_of(n);
                     o.quad2(corners(m * Mat4::from_translation(((Vec2::splat(0.5) - pivot) * size).extend(0.0)), size + Vec2::splat(2.0), Vec2::splat(0.5)), SEL);
                 }
@@ -926,7 +970,14 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         // Colliders stay visible while playing (unless switched off), as a debugging aid.
         let mut o = Overlay::default();
         for c in list.colliders.iter().filter(|_| st.show_colliders) {
-            o.quad2(corners(c.model, c.size, Vec2::splat(0.5)), st.collider_color);
+            if c.outline.is_empty() {
+                o.quad2(corners(c.model, c.size, Vec2::splat(0.5)), st.collider_color);
+            } else {
+                let w: Vec<[f32; 2]> = c.outline.iter().map(|p| c.model.transform_point3(p.extend(0.0)).truncate().into()).collect();
+                for k in 0..w.len() {
+                    o.line2(w[k], w[(k + 1) % w.len()], st.collider_color);
+                }
+            }
         }
         if st.show_colliders {
             colliders_3d(&mut o, st.view_tree(), st.collider_color);

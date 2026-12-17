@@ -177,7 +177,8 @@ pub(crate) fn origin_box(n: &gex_core::Object) -> Option<(gex_core::glam::Vec2, 
     use gex_core::glam::Vec2;
     let wh = |d: f64| Vec2::new(n.num("width", d) as f32, n.num("height", d) as f32);
     let size = match n.kind {
-        ObjectKind::Sprite2D | ObjectKind::Collider2D => Some(wh(32.0)),
+        ObjectKind::Sprite2D => Some(wh(32.0)),
+        ObjectKind::Collider2D => Some(gex_core::shapes::collider_box(n)),
         ObjectKind::Body2D if matches!(n.text("shape"), "circle" | "ball") => Some(Vec2::splat(n.num("radius", 16.0) as f32 * 2.0)),
         ObjectKind::Body2D => Some(wh(32.0)),
         ObjectKind::Canvas2D => Some(wh(256.0)),
