@@ -1,0 +1,312 @@
+//! An object's properties: a map from name to value, kept in name order (as the BTreeMap it
+//! replaces was: files, `self` and the inspector list them that way), made for being read many
+//! times a frame.
+//!
+//! - Looking a name up compares 8-byte number prefixes of the names (in the same order as the
+//!   names themselves), so most steps of the search don't touch text at all.
+//! - `ver` changes with every change (a number never used before, from one counter for all
+//!   maps), so something that worked out what it needed from an object's properties can tell
+//!   cheaply that they're still the same: two maps with the same `ver` hold the same things.
+
+use crate::variant::Variant;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_VER: AtomicU64 = AtomicU64::new(1);
+
+fn fresh() -> u64 {
+    NEXT_VER.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The first 8 bytes of a name as a number, highest byte first (zero after the end): ordered
+/// like the names, except names alike in their first 8 bytes compare equal.
+#[inline]
+fn prefix(k: &str) -> u64 {
+    let b = k.as_bytes();
+    let mut a = [0u8; 8];
+    let n = b.len().min(8);
+    a[..n].copy_from_slice(&b[..n]);
+    u64::from_be_bytes(a)
+}
+
+#[derive(Clone, Default)]
+pub struct Props {
+    entries: Vec<(String, Variant)>,
+    pre: Vec<u64>,
+    ver: u64,
+}
+
+impl PartialEq for Props {
+    fn eq(&self, o: &Self) -> bool {
+        self.entries == o.entries
+    }
+}
+
+impl std::fmt::Debug for Props {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_map().entries(self.entries.iter().map(|(k, v)| (k, v))).finish()
+    }
+}
+
+impl Props {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Changes with every change; equal versions mean equal contents.
+    #[inline]
+    pub fn ver(&self) -> u64 {
+        self.ver
+    }
+
+    #[inline]
+    fn find(&self, k: &str) -> Result<usize, usize> {
+        let p = prefix(k);
+        let (mut lo, mut hi) = (0, self.pre.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let o = match self.pre[mid].cmp(&p) {
+                std::cmp::Ordering::Equal => self.entries[mid].0.as_str().cmp(k),
+                o => o,
+            };
+            match o {
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
+                std::cmp::Ordering::Equal => return Ok(mid),
+            }
+        }
+        Err(lo)
+    }
+
+    #[inline]
+    pub fn get(&self, k: &str) -> Option<&Variant> {
+        self.find(k).ok().map(|i| &self.entries[i].1)
+    }
+
+    pub fn get_mut(&mut self, k: &str) -> Option<&mut Variant> {
+        let i = self.find(k).ok()?;
+        self.ver = fresh();
+        Some(&mut self.entries[i].1)
+    }
+
+    #[inline]
+    pub fn contains_key(&self, k: &str) -> bool {
+        self.find(k).is_ok()
+    }
+
+    pub fn insert(&mut self, k: String, v: Variant) -> Option<Variant> {
+        self.ver = fresh();
+        match self.find(&k) {
+            Ok(i) => Some(std::mem::replace(&mut self.entries[i].1, v)),
+            Err(i) => {
+                self.pre.insert(i, prefix(&k));
+                self.entries.insert(i, (k, v));
+                None
+            }
+        }
+    }
+
+    pub fn remove(&mut self, k: &str) -> Option<Variant> {
+        let i = self.find(k).ok()?;
+        self.ver = fresh();
+        self.pre.remove(i);
+        Some(self.entries.remove(i).1)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn iter(&self) -> Iter<'_> {
+        self.entries.iter().map(|(k, v)| (k, v))
+    }
+
+    pub fn iter_mut(&mut self) -> impl DoubleEndedIterator<Item = (&String, &mut Variant)> + ExactSizeIterator {
+        self.ver = fresh();
+        self.entries.iter_mut().map(|(k, v)| (&*k, v))
+    }
+
+    pub fn keys(&self) -> Keys<'_> {
+        self.entries.iter().map(|(k, _)| k)
+    }
+
+    pub fn values(&self) -> Values<'_> {
+        self.entries.iter().map(|(_, v)| v)
+    }
+
+    pub fn values_mut(&mut self) -> impl DoubleEndedIterator<Item = &mut Variant> + ExactSizeIterator {
+        self.ver = fresh();
+        self.entries.iter_mut().map(|(_, v)| v)
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(&String, &mut Variant) -> bool) {
+        self.ver = fresh();
+        let mut i = 0;
+        let pre = &mut self.pre;
+        self.entries.retain_mut(|(k, v)| {
+            let k2 = keep(k, v);
+            if !k2 {
+                pre.remove(i);
+            } else {
+                i += 1;
+            }
+            k2
+        });
+    }
+
+    pub fn clear(&mut self) {
+        self.ver = fresh();
+        self.entries.clear();
+        self.pre.clear();
+    }
+
+    pub fn entry(&mut self, k: String) -> Entry<'_> {
+        Entry { map: self, key: k }
+    }
+}
+
+pub type Iter<'a> = std::iter::Map<std::slice::Iter<'a, (String, Variant)>, fn(&'a (String, Variant)) -> (&'a String, &'a Variant)>;
+pub type Keys<'a> = std::iter::Map<std::slice::Iter<'a, (String, Variant)>, fn(&'a (String, Variant)) -> &'a String>;
+pub type Values<'a> = std::iter::Map<std::slice::Iter<'a, (String, Variant)>, fn(&'a (String, Variant)) -> &'a Variant>;
+
+/// `entry(k).or_insert(v)`, as on a BTreeMap.
+pub struct Entry<'a> {
+    map: &'a mut Props,
+    key: String,
+}
+
+impl<'a> Entry<'a> {
+    pub fn or_insert(self, v: Variant) -> &'a mut Variant {
+        self.or_insert_with(|| v)
+    }
+    pub fn or_insert_with(self, f: impl FnOnce() -> Variant) -> &'a mut Variant {
+        let m = self.map;
+        m.ver = fresh();
+        let i = match m.find(&self.key) {
+            Ok(i) => i,
+            Err(i) => {
+                m.pre.insert(i, prefix(&self.key));
+                m.entries.insert(i, (self.key, f()));
+                i
+            }
+        };
+        &mut m.entries[i].1
+    }
+}
+
+impl std::ops::Index<&str> for Props {
+    type Output = Variant;
+    fn index(&self, k: &str) -> &Variant {
+        self.get(k).expect("no such property")
+    }
+}
+
+impl std::ops::Index<&String> for Props {
+    type Output = Variant;
+    fn index(&self, k: &String) -> &Variant {
+        self.get(k).expect("no such property")
+    }
+}
+
+impl FromIterator<(String, Variant)> for Props {
+    fn from_iter<I: IntoIterator<Item = (String, Variant)>>(it: I) -> Self {
+        let mut p = Props::new();
+        p.extend(it);
+        p
+    }
+}
+
+impl Extend<(String, Variant)> for Props {
+    fn extend<I: IntoIterator<Item = (String, Variant)>>(&mut self, it: I) {
+        for (k, v) in it {
+            self.insert(k, v);
+        }
+    }
+}
+
+impl<'a> IntoIterator for &'a Props {
+    type Item = (&'a String, &'a Variant);
+    type IntoIter = Iter<'a>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl IntoIterator for Props {
+    type Item = (String, Variant);
+    type IntoIter = std::vec::IntoIter<(String, Variant)>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.entries.into_iter()
+    }
+}
+
+impl From<std::collections::BTreeMap<String, Variant>> for Props {
+    fn from(m: std::collections::BTreeMap<String, Variant>) -> Self {
+        // Already in order.
+        let pre = m.keys().map(|k| prefix(k)).collect();
+        Props { entries: m.into_iter().collect(), pre, ver: fresh() }
+    }
+}
+
+impl From<Props> for std::collections::BTreeMap<String, Variant> {
+    fn from(p: Props) -> Self {
+        p.entries.into_iter().collect()
+    }
+}
+
+impl serde::Serialize for Props {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_map(self.entries.iter().map(|(k, v)| (k, v)))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Props {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        std::collections::BTreeMap::<String, Variant>::deserialize(d).map(Props::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    /// Props behaves as the BTreeMap it replaced: same answers, same order, same files.
+    #[test]
+    fn props_match_a_btreemap() {
+        let names = ["", "a", "a\0", "a\0x", "ab", "abcdefgh", "abcdefghi", "abcdefgh\0", "abcdefgg", "width", "height", "x", "texture", "z", "ÿ", "abcdefghij", "color_end", "color"];
+        let mut p = Props::new();
+        let mut b = BTreeMap::new();
+        let mut seed = 7u64;
+        for step in 0..4000 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let k = names[(seed >> 33) as usize % names.len()].to_string();
+            let v = Variant::Num(step as f64);
+            match (seed >> 20) % 4 {
+                0 | 1 => assert_eq!(p.insert(k.clone(), v.clone()), b.insert(k, v)),
+                2 => assert_eq!(p.remove(&k), b.remove(&k)),
+                _ => assert_eq!(p.entry(k.clone()).or_insert(v.clone()).clone(), b.entry(k).or_insert(v).clone()),
+            }
+            for n in names {
+                assert_eq!(p.get(n), b.get(n), "{:?}", n);
+            }
+            assert!(p.iter().eq(b.iter()));
+        }
+        let before = p.ver();
+        p.retain(|k, _| k.len() % 2 == 0);
+        b.retain(|k, _| k.len() % 2 == 0);
+        assert!(p.iter().eq(b.iter()));
+        assert_ne!(p.ver(), before);
+        for n in names {
+            assert_eq!(p.get(n), b.get(n));
+        }
+        assert_eq!(ron::to_string(&p).unwrap(), ron::to_string(&b).unwrap());
+        let back: Props = ron::from_str(&ron::to_string(&b).unwrap()).unwrap();
+        assert_eq!(back, p);
+        let c = p.clone();
+        assert_eq!(c.ver(), p.ver());
+    }
+}

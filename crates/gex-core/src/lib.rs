@@ -26,6 +26,7 @@ pub mod loading;
 pub mod neo;
 pub mod object;
 pub mod project;
+pub mod propmap;
 pub mod props;
 pub mod render;
 pub mod blueprint;

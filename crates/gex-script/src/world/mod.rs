@@ -188,7 +188,7 @@ pub struct WorldState {
     /// Object whose script is running now (what NULL / no target means in commands).
     pub current: Option<ObjectId>,
     /// What's touching right now: (owner, part, other).
-    pub touching: HashSet<Touch>,
+    pub touching: areas::Touches,
     /// COLLIDING's areas, kept through one event's scripts (see AreaCache).
     pub(crate) area_cache: RefCell<AreaCache>,
     pub(crate) queue: VecDeque<Pending>,
@@ -324,6 +324,9 @@ pub(crate) struct ScriptInst {
     pub(crate) sync: SelfSnap,
     /// props_gen when `sync` was last checked name by name.
     pub(crate) sync_gen: u64,
+    /// The object's properties' version (`Props::ver`) when `sync` was last brought up to date
+    /// with them (u64::MAX: unknown, check them all).
+    pub(crate) props_ver: u64,
 }
 
 pub struct Game {

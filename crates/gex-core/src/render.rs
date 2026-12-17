@@ -327,7 +327,7 @@ pub struct UiItem {
     /// Its origin point (from its transform): where the anchor point of it sits.
     pub pos: Vec2,
     pub size: Vec2,
-    pub props: std::collections::BTreeMap<String, crate::Variant>,
+    pub props: crate::propmap::Props,
     /// Inside a ScrollBox: only this part of the window shows it (top-left, bottom-right).
     pub clip: Option<(Vec2, Vec2)>,
     /// It (or the UI object it's under) sticks to a window edge (`anchored`): that anchor's
@@ -1447,7 +1447,7 @@ mod anchor_tests {
 
     #[test]
     fn anchor_is_the_origin() {
-        let mut props = std::collections::BTreeMap::new();
+        let mut props = crate::propmap::Props::new();
         props.insert("anchor".to_string(), crate::Variant::Text("top".into()));
         let mut u = UiItem { object: Default::default(), kind: crate::object::ObjectKind::Button, pos: Vec2::ZERO, size: Vec2::new(140.0, 36.0), props, clip: None, pin: None };
         assert_eq!(u.top_left(Vec2::new(1280.0, 720.0)), Vec2::new(-70.0, 0.0), "top: the middle of its top edge at the position");

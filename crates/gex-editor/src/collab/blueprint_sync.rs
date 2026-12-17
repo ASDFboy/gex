@@ -322,7 +322,7 @@ pub(crate) fn entry_of(tree: &BlueprintTree, id: ObjectId, depth: u32) -> Entry 
         rot: t.rotation.into(),
         scale: t.scale.into(),
         visible: o.visible,
-        props: o.props.clone(),
+        props: o.props.clone().into(),
         scripts: o.scripts.clone(),
         groups: o.groups.clone(),
         inst: (o.instance_of.clone(), o.from_instance),

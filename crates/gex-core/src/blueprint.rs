@@ -189,6 +189,31 @@ impl std::fmt::Display for BlueprintError {
 }
 impl std::error::Error for BlueprintError {}
 
+/// `parse`, kept: placing the same blueprint again (SPAWN in a loop) reads its text from the
+/// file as before, but a text read before isn't worked through again. Only exactly the same
+/// text counts; the kept ones are dropped past a few megabytes.
+fn parse_cached(text: &str) -> Result<std::rc::Rc<BlueprintFile>, BlueprintError> {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+    thread_local! {
+        static KEPT: RefCell<(HashMap<String, Rc<BlueprintFile>>, usize)> = RefCell::new((HashMap::new(), 0));
+    }
+    if let Some(f) = KEPT.with(|k| k.borrow().0.get(text).cloned()) {
+        return Ok(f);
+    }
+    let f = Rc::new(parse(text)?);
+    KEPT.with(|k| {
+        let mut k = k.borrow_mut();
+        if k.1 + text.len() > 8 << 20 {
+            *k = (HashMap::new(), 0);
+        }
+        k.1 += text.len();
+        k.0.insert(text.to_string(), f.clone());
+    });
+    Ok(f)
+}
+
 pub fn parse(text: &str) -> Result<BlueprintFile, BlueprintError> {
     let mut file: BlueprintFile = ron::from_str(text).map_err(|e| BlueprintError(format!("blueprint file: {}", e)))?;
     // Made by a newer GEX: opening it here (and saving it) could lose what that version added.
@@ -333,7 +358,7 @@ fn build(tree: &mut BlueprintTree, parent: Option<ObjectId>, d: &ObjectDesc, rea
                 return Err(BlueprintError(format!("{} ends up containing itself ({})", path, stack.join(" -> "))));
             }
             let text = read(path).map_err(|e| BlueprintError(format!("couldn't read {}: {}", path, e)))?;
-            let file = parse(&text).map_err(|e| BlueprintError(format!("{}: {}", path, e)))?;
+            let file = parse_cached(&text).map_err(|e| BlueprintError(format!("{}: {}", path, e)))?;
             stack.push(path.clone());
             let id = build(tree, parent, &file.root, read, stack)?;
             stack.pop();

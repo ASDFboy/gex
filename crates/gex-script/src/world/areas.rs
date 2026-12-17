@@ -19,11 +19,19 @@ pub(crate) struct AreaCache {
     /// Which area each object that can move has (solid things' come from physics).
     pub(super) moving: HashMap<ObjectId, usize>,
     /// Areas by place, in squares of CELL; ones too big for that are in `big`.
-    pub(super) grid: HashMap<(i32, i32), Vec<usize>>,
+    pub(super) grid: HashMap<(i32, i32), Vec<usize>, jlb::value::FastHash>,
     pub(super) big: Vec<usize>,
+    /// The squares' size: about twice a typical area's (small things crowded together are
+    /// then looked through a few at a time, not hundreds).
+    pub(super) cell: f32,
 }
 
-pub(super) const CELL: f32 = 256.0;
+/// Squares' size limits.
+const CELL_MIN: f32 = 32.0;
+const CELL_MAX: f32 = 256.0;
+
+/// A set of touches (a quick hash: ids are already well spread).
+pub(crate) type Touches = HashSet<Touch, jlb::value::FastHash>;
 
 impl AreaCache {
     pub(super) fn build(&mut self, areas: Vec<Area>, rev: u64) {
@@ -33,13 +41,21 @@ impl AreaCache {
         self.moved.clear();
         self.grid.clear();
         self.big.clear();
+        let mut sizes: Vec<f32> = self.areas.iter().flatten().map(|a| a.shape.bounds()).map(|b| (b[2] - b[0]).abs().max((b[3] - b[1]).abs())).filter(|s| s.is_finite()).collect();
+        self.cell = if sizes.is_empty() {
+            CELL_MAX
+        } else {
+            let mid = sizes.len() / 2;
+            let typical = *sizes.select_nth_unstable_by(mid, f32::total_cmp).1;
+            (typical * 2.0).clamp(CELL_MIN, CELL_MAX).log2().ceil().exp2()
+        };
         for i in 0..self.areas.as_ref().map_or(0, |a| a.len()) {
             self.place(i);
         }
     }
 
-    pub(super) fn cells(b: [f32; 4]) -> Option<(std::ops::RangeInclusive<i32>, std::ops::RangeInclusive<i32>)> {
-        let c = |v: f32| (v / CELL).floor().clamp(-1e6, 1e6) as i32;
+    pub(super) fn cells(&self, b: [f32; 4]) -> Option<(std::ops::RangeInclusive<i32>, std::ops::RangeInclusive<i32>)> {
+        let c = |v: f32| (v / self.cell).floor().clamp(-1e6, 1e6) as i32;
         let (x, y) = (c(b[0])..=c(b[2]), c(b[1])..=c(b[3]));
         let n = (*x.end() - *x.start() + 1) as i64 * (*y.end() - *y.start() + 1) as i64;
         (n <= 64 && b.iter().all(|v| v.is_finite())).then_some((x, y))
@@ -49,7 +65,7 @@ impl AreaCache {
     /// squares; `near` only finds candidates, the shapes decide).
     pub(super) fn place(&mut self, i: usize) {
         let Some(b) = self.areas.as_ref().map(|a| a[i].shape.bounds()) else { return };
-        match Self::cells(b) {
+        match self.cells(b) {
             Some((xs, ys)) => {
                 for x in xs {
                     for y in ys.clone() {
@@ -68,7 +84,7 @@ impl AreaCache {
     /// The areas that may overlap `b`.
     pub(super) fn near(&self, b: [f32; 4]) -> Vec<usize> {
         let mut out = self.big.clone();
-        match Self::cells(b) {
+        match self.cells(b) {
             Some((xs, ys)) => {
                 for x in xs {
                     for y in ys.clone() {
@@ -218,6 +234,12 @@ impl AreaShape {
         };
         // Two turned boxes, by separating axes (their four edge directions).
         let turned = |(ca, ha, aa): (glam::Vec2, glam::Vec2, f32), (cb, hb, ab): (glam::Vec2, glam::Vec2, f32)| {
+            // Neither turned: the same sums the axes below make (cos 0 is 1, sin 0 is 0), without
+            // working out sines and cosines.
+            if aa == 0.0 && ab == 0.0 && ha.is_finite() && hb.is_finite() {
+                let d = cb - ca;
+                return d.x.abs() < ha.x + hb.x && d.y.abs() < ha.y + hb.y;
+            }
             let (xa, ya) = (glam::Vec2::from_angle(aa), glam::Vec2::from_angle(aa).perp());
             let (xb, yb) = (glam::Vec2::from_angle(ab), glam::Vec2::from_angle(ab).perp());
             let d = cb - ca;
@@ -368,9 +390,9 @@ pub(crate) type Touch = (ObjectId, ObjectId, ObjectId);
 /// bodies overlapping each other, and anything overlapping something solid (solid tiles and
 /// sprites). With `only`, just the touches of that object or of a part of something (for
 /// COLLIDING, as things are at this moment, not as they were at the last physics step).
-pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_scripts: impl Fn(ObjectId) -> bool) -> HashSet<Touch> {
+pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_scripts: impl Fn(ObjectId) -> bool) -> Touches {
     let tree = &st.tree;
-    let mut now = HashSet::new();
+    let mut now = Touches::default();
     let mut add = |a: ObjectId, pa: ObjectId, b: ObjectId, pb: ObjectId| {
         if a != b && only.is_none_or(|o| o == a || o == b || o == pa || o == pb) {
             now.insert((a, pa, b));
@@ -439,9 +461,50 @@ pub(crate) fn touching_pairs(st: &WorldState, only: Option<ObjectId>, has_script
         Some(o) => (0..areas.len()).filter(|i| areas[*i].owner == o || areas[*i].src == o).collect(),
         None => (0..areas.len()).collect(),
     };
+    if only.is_none() {
+        // Every pair, found by sweeping along x (pairs whose boxes can't meet are never
+        // looked at: 5,000 colliders were 12.5 million checks a physics step). Each pair is
+        // still checked with the lower index first, as before.
+        let bounds: Vec<[f32; 4]> = areas
+            .iter()
+            .map(|a| {
+                let b = a.shape.bounds();
+                [b[0].min(b[2]), b[1].min(b[3]), b[0].max(b[2]), b[1].max(b[3])]
+            })
+            .collect();
+        let (mut order, odd): (Vec<usize>, Vec<usize>) = (0..areas.len()).partition(|i| bounds[*i].iter().all(|v| v.is_finite()));
+        order.sort_unstable_by(|a, b| bounds[*a][0].total_cmp(&bounds[*b][0]));
+        let mut check = |i: usize, j: usize| {
+            let (i, j) = (i.min(j), i.max(j));
+            if meets(&areas[i], &areas[j]) {
+                add(areas[i].owner, areas[i].src, areas[j].owner, areas[j].src);
+            }
+        };
+        for (k, &i) in order.iter().enumerate() {
+            let b = bounds[i];
+            for &j in &order[k + 1..] {
+                let c = bounds[j];
+                if c[0] > b[2] {
+                    break;
+                }
+                if c[1] <= b[3] && b[1] <= c[3] {
+                    check(i, j);
+                }
+            }
+        }
+        // Areas with no usable box (not a number, endless) against everything.
+        for &i in &odd {
+            for j in 0..areas.len() {
+                if j != i && (!odd.contains(&j) || j > i) {
+                    check(i, j);
+                }
+            }
+        }
+        return now;
+    }
     for &i in &mine {
         for j in 0..areas.len() {
-            if (only.is_none() && j <= i) || i == j {
+            if i == j {
                 continue;
             }
             if meets(&areas[i], &areas[j]) {

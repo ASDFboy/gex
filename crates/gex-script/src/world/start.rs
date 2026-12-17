@@ -16,7 +16,7 @@ impl Game {
             quit: false,
             change_blueprint: None,
             current: None,
-            touching: HashSet::new(),
+            touching: Default::default(),
             area_cache: RefCell::new(AreaCache::default()),
             queue: VecDeque::new(),
             timers: Vec::new(),

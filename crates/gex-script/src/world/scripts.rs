@@ -51,7 +51,7 @@ impl Game {
     /// whose property changed since the last event (moved by physics, SET by another
     /// object...) are written; with nothing changed this makes nothing. (A new property, or
     /// a table that isn't this script's any more, makes `self` afresh.)
-    pub(super) fn self_in(&self, id: ObjectId, env: &Env, sync: &mut SelfSnap, sync_gen: &mut u64) {
+    pub(super) fn self_in(&self, id: ObjectId, env: &Env, sync: &mut SelfSnap, sync_gen: &mut u64, props_ver: &mut u64) {
         let st = self.st.borrow();
         let Some(n) = st.tree.get(id) else { return };
         let t = &n.transform;
@@ -94,6 +94,7 @@ impl Game {
             Interp::env_set(env, "self", me);
             *sync = snap;
             *sync_gen = gen;
+            *props_ver = self.st.borrow().tree.get(id).map_or(u64::MAX, |n| n.props.ver());
             return;
         }
         *sync_gen = gen;
@@ -118,6 +119,12 @@ impl Game {
                 put(e, sync, i, num(*f), None);
             }
         }
+        // The properties: unchanged since they were last brought over (the usual case), nothing
+        // to look at.
+        if n.props.ver() == *props_ver {
+            return;
+        }
+        *props_ver = n.props.ver();
         for (j, v) in n.props.values().enumerate() {
             let i = 2 + base.len() + j;
             let same = match (&sync[i].2, v) {
@@ -138,7 +145,9 @@ impl Game {
 
     /// After an event: what the script changed in `self` goes to the object, and the record
     /// of what `self` holds is brought up to date.
-    pub(super) fn self_out(&mut self, id: ObjectId, env: &Env, sync: &mut SelfSnap) {
+    pub(super) fn self_out(&mut self, id: ObjectId, env: &Env, sync: &mut SelfSnap, props_ver: &mut u64) {
+        // Entries from here on are properties: one the script wrote is taken afresh next time.
+        const PROPS_FROM: usize = 15;
         // The usual case, in one pass: `self` has the entries the record has, in the same
         // order (the names are the same shared pieces of text), so each entry is checked
         // against what went in, and only those the script changed go to the object.
@@ -166,10 +175,14 @@ impl Game {
                     // The next event takes it afresh from the object.
                     s.1 = Value::Builtin(STALE);
                     s.2 = None;
+                    if i >= PROPS_FROM {
+                        *props_ver = u64::MAX;
+                    }
                 }
                 return;
             }
         }
+        *props_ver = u64::MAX;
         self.read_self_back(id, env, sync);
         // Entries the script changed now hold what the object has: remember them as such.
         let Some(Value::Table(rc, _)) = Interp::env_get(env, "self") else { return };
@@ -222,8 +235,8 @@ impl Game {
         if !f.is_func() {
             return None;
         }
-        let (mut sync, mut sync_gen) = self.scripts.get_mut(&id).and_then(|v| v.get_mut(i)).map(|s| (std::mem::take(&mut s.sync), s.sync_gen)).unwrap_or_default();
-        self.self_in(id, &env, &mut sync, &mut sync_gen);
+        let (mut sync, mut sync_gen, mut props_ver) = self.scripts.get_mut(&id).and_then(|v| v.get_mut(i)).map(|s| (std::mem::take(&mut s.sync), s.sync_gen, s.props_ver)).unwrap_or((Vec::new(), 0, u64::MAX));
+        self.self_in(id, &env, &mut sync, &mut sync_gen, &mut props_ver);
         self.st.borrow_mut().current = Some(id);
         // Tasks this event STARTs belong to this object.
         self.it.event_tag = object_tag(id);
@@ -245,10 +258,11 @@ impl Game {
             self.stats.slowest.sort_by(|a, b| b.2.total_cmp(&a.2));
             self.stats.slowest.truncate(5);
         }
-        self.self_out(id, &env, &mut sync);
+        self.self_out(id, &env, &mut sync, &mut props_ver);
         if let Some(s) = self.scripts.get_mut(&id).and_then(|v| v.get_mut(i)) {
             s.sync = sync;
             s.sync_gen = sync_gen;
+            s.props_ver = props_ver;
         }
         match r {
             Ok(v) => Some(v),

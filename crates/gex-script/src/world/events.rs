@@ -120,14 +120,11 @@ impl Game {
     /// input, (other, part), gets one call per part that touches, part being that part's name
     /// (a child collider, body or solid sprite speaking for it, or its own name).
     pub(super) fn collisions(&mut self) {
-        let (now, before) = {
-            let st = self.st.borrow();
-            let now = touching_pairs(&st, None, |id| self.scripts.contains_key(&id));
-            (now, st.touching.clone())
-        };
-        let pairs = |s: &HashSet<Touch>| -> HashSet<(ObjectId, ObjectId)> { s.iter().map(|t| (t.0, t.2)).collect() };
+        let now = touching_pairs(&self.st.borrow(), None, |id| self.scripts.contains_key(&id));
+        let before = std::mem::take(&mut self.st.borrow_mut().touching);
+        let pairs = |s: &areas::Touches| -> HashSet<(ObjectId, ObjectId), jlb::value::FastHash> { s.iter().map(|t| (t.0, t.2)).collect() };
         let (now_p, before_p) = (pairs(&now), pairs(&before));
-        let diff = |a: &HashSet<(ObjectId, ObjectId)>, b: &HashSet<(ObjectId, ObjectId)>| {
+        let diff = |a: &HashSet<(ObjectId, ObjectId), jlb::value::FastHash>, b: &HashSet<(ObjectId, ObjectId), jlb::value::FastHash>| {
             let mut v: Vec<_> = a.difference(b).copied().collect();
             v.sort();
             v

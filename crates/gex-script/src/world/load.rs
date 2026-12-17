@@ -142,6 +142,7 @@ let info = match cached {
                 when_was: HashMap::new(),
                 dead: false,
                 sync: Vec::new(),
+                props_ver: u64::MAX,
                 sync_gen: 0,
             })
         }

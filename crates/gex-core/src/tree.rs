@@ -69,14 +69,20 @@ impl BlueprintTree {
         // siblings (trying each number in turn against every sibling slows right down when a
         // game spawns hundreds of the same thing).
         let stem = base.trim_end_matches(|c: char| c.is_ascii_digit()).to_string();
-        let used: std::collections::HashSet<u64> = siblings
-            .iter()
-            .filter(|c| **c != id)
-            .filter_map(|c| self.objects[*c].name.strip_prefix(stem.as_str()))
-            .filter(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) && !rest.starts_with('0'))
-            .filter_map(|rest| rest.parse().ok())
-            .collect();
-        let n = (2..).find(|i| !used.contains(i)).unwrap();
+        // Only numbers up to one more than the siblings can be the first free one, so a row of
+        // flags does (no hashing: spawning thousands of the same thing asks this every time).
+        let mut used = vec![false; siblings.len() + 3];
+        for c in siblings.iter().filter(|c| **c != id) {
+            let Some(rest) = self.objects[*c].name.strip_prefix(stem.as_str()) else { continue };
+            if rest.is_empty() || rest.starts_with('0') || !rest.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            // (A number past the flags can't be the first free one.)
+            if let Some(u) = rest.parse::<u64>().ok().and_then(|k| usize::try_from(k).ok()).and_then(|k| used.get_mut(k)) {
+                *u = true;
+            }
+        }
+        let n = (2..).find(|i| used.get(*i).is_none_or(|u| !u)).unwrap();
         format!("{}{}", stem, n)
     }
 

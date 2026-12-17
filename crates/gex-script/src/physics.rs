@@ -6,6 +6,7 @@
 
 use gex_core::settings::PhysicsSettings;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
@@ -132,17 +133,84 @@ fn shape_key(tree: &BlueprintTree, id: ObjectId, scale: Vec3, settings: &Physics
     let r = |v: f32| (v * 1000.0).round() / 1000.0;
     let (o, ro) = (n.transform.origin, n.transform.origin_rotation);
     let mut s = format!("{:?}|{}|{:?}|{:?}", [r(scale.x), r(scale.y), r(scale.z)], settings.sleeping, [o.x, o.y, o.z], [ro.x, ro.y, ro.z]);
-    for k in ["body", "shape", "width", "height", "depth", "radius", "density", "mass", "can_sleep", "layer", "mask", "one_way"] {
+    for k in SHAPE_PROPS {
         s.push_str(&format!("|{:?}", n.props.get(k)));
     }
     s
+}
+
+/// shape_key and params_key, kept per body: written out again only when something they're
+/// made from is different (compared where it is, as the text would compare), not for every
+/// body at every step.
+#[derive(Default)]
+pub(crate) struct KeyMemo {
+    shape: HashMap<ObjectId, (([u32; 3], [u32; 3], [u32; 3], bool), Vec<Option<Variant>>, Rc<str>)>,
+    params: HashMap<ObjectId, ((u32, u32, bool), Vec<Option<Variant>>, Rc<str>)>,
+}
+
+const SHAPE_PROPS: [&str; 12] = ["body", "shape", "width", "height", "depth", "radius", "density", "mass", "can_sleep", "layer", "mask", "one_way"];
+const PARAM_PROPS: [&str; 11] = ["gravity_scale", "friction", "bounce", "linear_damping", "angular_damping", "ccd", "enabled", "fixed_rotation", "lock_x", "lock_y", "lock_z"];
+
+/// Whether two values write out the same with {:?} (as the keys do).
+fn same_text(a: Option<&Variant>, b: Option<&Variant>) -> bool {
+    match (a, b) {
+        (Some(Variant::Num(x)), Some(Variant::Num(y))) => x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan()),
+        (Some(x @ (Variant::Text(_) | Variant::Res(_) | Variant::Bool(_) | Variant::Null)), Some(y)) => x == y,
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+        (x, y) => format!("{:?}", x) == format!("{:?}", y),
+    }
+}
+
+fn same_props(n: &gex_core::Object, keys: &[&str], kept: &[Option<Variant>]) -> bool {
+    keys.iter().zip(kept).all(|(k, v)| same_text(n.props.get(k), v.as_ref()))
+}
+
+impl KeyMemo {
+    fn shape(&mut self, tree: &BlueprintTree, id: ObjectId, scale: Vec3, settings: &PhysicsSettings) -> Rc<str> {
+        let n = &tree.objects[id];
+        let (o, ro) = (n.transform.origin, n.transform.origin_rotation);
+        // (Rounded as shape_key rounds; whole bits compare as the text does: -0 and 0 differ.)
+        let r = |v: f32| ((v * 1000.0).round() / 1000.0).to_bits();
+        let nan = |v: f32| if v.is_nan() { f32::NAN.to_bits() } else { v.to_bits() };
+        let src = ([r(scale.x), r(scale.y), r(scale.z)].map(|b| nan(f32::from_bits(b))), o.to_array().map(nan), ro.to_array().map(nan), settings.sleeping);
+        if let Some((s, kept, k)) = self.shape.get(&id) {
+            if *s == src && same_props(n, &SHAPE_PROPS, kept) {
+                return k.clone();
+            }
+        }
+        let k: Rc<str> = shape_key(tree, id, scale, settings).into();
+        self.shape.insert(id, (src, SHAPE_PROPS.iter().map(|p| n.props.get(p).cloned()).collect(), k.clone()));
+        k
+    }
+
+    fn params(&mut self, tree: &BlueprintTree, id: ObjectId, settings: &PhysicsSettings) -> Rc<str> {
+        let n = &tree.objects[id];
+        let nan = |v: f32| if v.is_nan() { f32::NAN.to_bits() } else { v.to_bits() };
+        let src = (nan(settings.linear_damping), nan(settings.angular_damping), settings.ccd);
+        if let Some((s, kept, k)) = self.params.get(&id) {
+            if *s == src && same_props(n, &PARAM_PROPS, kept) {
+                return k.clone();
+            }
+        }
+        let k: Rc<str> = params_key(tree, id, settings).into();
+        self.params.insert(id, (src, PARAM_PROPS.iter().map(|p| n.props.get(p).cloned()).collect(), k.clone()));
+        k
+    }
+
+    fn forget(&mut self, alive: &HashSet<ObjectId>) {
+        if self.shape.len() > alive.len() || self.params.len() > alive.len() {
+            self.shape.retain(|k, _| alive.contains(k));
+            self.params.retain(|k, _| alive.contains(k));
+        }
+    }
 }
 
 /// The body settings that change in place (no rebuild), as one comparable text.
 fn params_key(tree: &BlueprintTree, id: ObjectId, settings: &PhysicsSettings) -> String {
     let n = &tree.objects[id];
     let mut s = format!("{}|{}|{}", settings.linear_damping, settings.angular_damping, settings.ccd);
-    for k in ["gravity_scale", "friction", "bounce", "linear_damping", "angular_damping", "ccd", "enabled", "fixed_rotation", "lock_x", "lock_y", "lock_z"] {
+    for k in PARAM_PROPS {
         s.push_str(&format!("|{:?}", n.props.get(k)));
     }
     s
@@ -229,6 +297,7 @@ pub struct World2 {
     /// Bodies' joints (`joint`...): what they were made from, the joint, and the fixed point
     /// in the world one is held by (no `joint_to`).
     joints: HashMap<ObjectId, (String, d2::ImpulseJointHandle, Option<d2::RigidBodyHandle>)>,
+    memo: KeyMemo,
 }
 
 /// Lets contacts with a one-way platform through unless they push the other thing up out of
@@ -264,7 +333,7 @@ impl World2 {
     fn new(settings: &PhysicsSettings) -> World2 {
         let world = d2::PhysicsWorld::new();
         let controller = d2::KinematicCharacterController { up: d2::Vector::new(0.0, -1.0), offset: d2::CharacterLength::Absolute(0.01), ..Default::default() };
-        let mut w = World2 { world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller, one_way: HashSet::new(), joints: HashMap::new() };
+        let mut w = World2 { world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller, one_way: HashSet::new(), joints: HashMap::new(), memo: KeyMemo::default() };
         w.configure(settings);
         w
     }
@@ -402,20 +471,21 @@ impl World2 {
         for g in gone {
             self.remove(g);
         }
+        self.memo.forget(&alive);
         for &id in ids {
             let (pos, angle, scale) = pose2(tree, id);
-            let key = shape_key(tree, id, scale, settings);
-            if self.bodies.get(&id).is_some_and(|e| e.key != key) {
+            let key = self.memo.shape(tree, id, scale, settings);
+            if self.bodies.get(&id).is_some_and(|e| *e.key != *key) {
                 self.remove(id);
             }
             if !self.bodies.contains_key(&id) {
-                self.build(tree, id, key, layers, settings);
+                self.build(tree, id, key.to_string(), layers, settings);
                 continue;
             }
-            let params = params_key(tree, id, settings);
-            if self.bodies[&id].params != params {
+            let params = self.memo.params(tree, id, settings);
+            if *self.bodies[&id].params != *params {
                 self.apply_params(id, &BodyParams::of(tree, id, settings));
-                self.bodies.get_mut(&id).unwrap().params = params;
+                self.bodies.get_mut(&id).unwrap().params = params.to_string();
             }
             let Some(e) = self.bodies.get(&id) else { continue };
             if pos.distance(e.pos) > 0.01 + pos.length() * 1e-5 || (angle - e.angle).abs() > 1e-4 {
@@ -764,6 +834,7 @@ pub struct World3 {
     controller: d3::KinematicCharacterController,
     /// Bodies' joints, as in 2D.
     joints: HashMap<ObjectId, (String, d3::ImpulseJointHandle, Option<d3::RigidBodyHandle>)>,
+    memo: KeyMemo,
 }
 
 fn pose3(tree: &BlueprintTree, id: ObjectId) -> (Vec3, Quat, Vec3) {
@@ -783,7 +854,7 @@ impl World3 {
     fn new(settings: &PhysicsSettings) -> World3 {
         let world = d3::PhysicsWorld::new();
         let controller = d3::KinematicCharacterController { offset: d3::CharacterLength::Absolute(0.01), ..Default::default() };
-        let mut w = World3 { ragdolls: HashMap::new(), static_meshes: HashMap::new(), world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller, joints: HashMap::new() };
+        let mut w = World3 { ragdolls: HashMap::new(), static_meshes: HashMap::new(), world, bodies: HashMap::new(), owners: HashMap::new(), statics: Vec::new(), statics_key: Vec::new(), controller, joints: HashMap::new(), memo: KeyMemo::default() };
         w.configure(settings);
         w
     }
@@ -917,23 +988,22 @@ impl World3 {
         for g in gone {
             self.remove(g);
         }
+        self.memo.forget(&alive);
         for &id in ids {
             let (pos, rot, scale) = pose3(tree, id);
-            let mut key = shape_key(tree, id, scale, settings);
-            if let Some(h) = hulls.get(&id) {
-                key.push_str(&h.0);
-            }
-            if self.bodies.get(&id).is_some_and(|e| e.key != key) {
+            let base = self.memo.shape(tree, id, scale, settings);
+            let hull = hulls.get(&id).map_or("", |h| h.0.as_str());
+            if self.bodies.get(&id).is_some_and(|e| e.key.len() != base.len() + hull.len() || !e.key.starts_with(&*base) || !e.key.ends_with(hull)) {
                 self.remove(id);
             }
             if !self.bodies.contains_key(&id) {
-                self.build(tree, id, key, layers, hulls, settings);
+                self.build(tree, id, format!("{}{}", base, hull), layers, hulls, settings);
                 continue;
             }
-            let params = params_key(tree, id, settings);
-            if self.bodies[&id].params != params {
+            let params = self.memo.params(tree, id, settings);
+            if *self.bodies[&id].params != *params {
                 self.apply_params(id, &BodyParams::of(tree, id, settings));
-                self.bodies.get_mut(&id).unwrap().params = params;
+                self.bodies.get_mut(&id).unwrap().params = params.to_string();
             }
             let Some(e) = self.bodies.get(&id) else { continue };
             if pos.distance(e.pos) > 2e-4 + pos.length() * 1e-5 || rot.angle_between(e.rot) > 2e-3 {

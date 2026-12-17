@@ -807,7 +807,7 @@ pub struct Object {
     pub transform: Transform,
     pub visible: bool,
     /// Built-in properties of the kind, plus any custom ones you add.
-    pub props: BTreeMap<String, Variant>,
+    pub props: crate::propmap::Props,
     /// `res://` paths of the .jlb scripts attached to this object, run in this order.
     pub scripts: Vec<String>,
     /// Groups let scripts find sets of objects ("enemies") and colliders filter hits.
