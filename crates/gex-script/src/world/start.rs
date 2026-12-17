@@ -90,7 +90,7 @@ impl Game {
                 crate::commands::online(&mut w);
             }
         }
-        Game { stats: FrameStats::default(), profile: None, it, st, scripts: HashMap::new(), physics_acc: 0.0,
+        Game { stats: FrameStats::default(), profile: None, it, st, scripts: HashMap::default(), physics_acc: 0.0,
             started: false, carried: HashSet::new(), hovered: HashSet::new(), part_names: HashMap::new(), hovered_parts: HashMap::new(), handler_index: HashMap::new(), index_key: (u64::MAX, 0), scripts_rev: 0 }
     }
 
@@ -442,7 +442,7 @@ impl Game {
                     }
                     // (The script's own code may have destroyed its object meanwhile.)
                     if let Some(s) = self.scripts.get_mut(&id).and_then(|l| l.get_mut(i)) {
-                        s.handlers = with_imported_handlers(&env, handlers.clone());
+                        s.handlers = with_imported_handlers(&env, handlers.clone()).into_iter().collect();
                         s.env = env;
                         self.scripts_rev += 1;
                         s.dead = false;

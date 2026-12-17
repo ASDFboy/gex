@@ -316,7 +316,7 @@ pub(crate) struct ScriptInst {
     pub(crate) res: String,
     pub(crate) env: Env,
     /// The on_/when_ functions this script defines.
-    pub(crate) handlers: HashSet<String>,
+    pub(crate) handlers: HashSet<String, jlb::value::FastHash>,
     pub(crate) when_was: HashMap<String, bool>,
     pub(crate) dead: bool,
     /// What this script's `self` holds, entry by entry, as of the last event: kept so the
@@ -336,7 +336,7 @@ pub struct Game {
     profile: Option<HashMap<(String, String), (f32, u32)>>,
     pub(crate) it: Interp,
     pub st: Rc<RefCell<WorldState>>,
-    scripts: HashMap<ObjectId, Vec<ScriptInst>>,
+    scripts: HashMap<ObjectId, Vec<ScriptInst>, jlb::value::FastHash>,
     physics_acc: f64,
     started: bool,
     /// Persistent objects brought over from the last blueprint: already running (their

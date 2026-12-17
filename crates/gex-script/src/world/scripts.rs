@@ -155,7 +155,7 @@ impl Game {
             let e = rc.named.iter().as_slice();
             if e.len() == sync.len() + 2 && e[2..].iter().zip(sync.iter()).all(|(a, b)| Rc::ptr_eq(&a.0, &b.0)) {
                 let mut st = self.st.borrow_mut();
-                st.area_cache.get_mut().moved(id);
+                let st = &mut *st;
                 let Some(n) = st.tree.get_mut(id) else { return };
                 for (i, s) in sync.iter_mut().enumerate() {
                     let now = e[i + 2].1.borrow();
@@ -170,6 +170,8 @@ impl Game {
                     drop(now);
                     // (A value an object can't hold isn't put on it; `self` is still made afresh.)
                     if let Some(v) = v {
+                        // (COLLIDING then works out this object's areas again.)
+                        st.area_cache.get_mut().moved(id);
                         apply_prop(n, &s.0, v);
                     }
                     // The next event takes it afresh from the object.

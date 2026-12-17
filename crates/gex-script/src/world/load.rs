@@ -138,7 +138,7 @@ let info = match cached {
             Some(ScriptInst {
                 res: res.to_string(),
                 env,
-                handlers,
+                handlers: handlers.into_iter().collect(),
                 when_was: HashMap::new(),
                 dead: false,
                 sync: Vec::new(),

@@ -588,3 +588,24 @@ fn many_children_load_with_unique_names() {
     let mut set = std::collections::HashSet::new();
     assert!(names.iter().all(|n| set.insert(*n)), "no two siblings share a name");
 }
+
+/// A name a sibling has gets the first free number (one freed by a removal is used again).
+#[test]
+fn added_objects_take_the_first_free_number() {
+    use crate::{BlueprintTree, Object, ObjectKind};
+    let mut t = BlueprintTree::new();
+    let root = t.add(None, Object::new("R", ObjectKind::Object2D));
+    let add = |t: &mut BlueprintTree, n: &str| {
+        let id = t.add(Some(root), Object::new(n, ObjectKind::Sprite2D));
+        (id, t.objects[id].name.clone())
+    };
+    assert_eq!(add(&mut t, "a").1, "a");
+    let (two, n) = add(&mut t, "a");
+    assert_eq!(n, "a2");
+    assert_eq!(add(&mut t, "a").1, "a3");
+    assert_eq!(add(&mut t, "a7").1, "a7");
+    t.remove(two);
+    assert_eq!(add(&mut t, "a").1, "a2");
+    assert_eq!(add(&mut t, "a3").1, "a4");
+    assert_eq!(add(&mut t, "b").1, "b");
+}

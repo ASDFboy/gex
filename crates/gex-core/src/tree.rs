@@ -73,20 +73,22 @@ impl BlueprintTree {
     }
 
     fn unique_name(&self, parent: ObjectId, id: ObjectId) -> String {
-        let base = self.objects[id].name.clone();
+        let base = &self.objects[id].name;
         let siblings = &self.objects[parent].children;
-        if !siblings.iter().any(|c| *c != id && self.objects[*c].name == base) {
-            return base;
-        }
-        // Taken: the first free "<stem>N". The numbers in use are gathered in one look at the
-        // siblings (trying each number in turn against every sibling slows right down when a
-        // game spawns hundreds of the same thing).
-        let stem = base.trim_end_matches(|c: char| c.is_ascii_digit()).to_string();
+        // Taken: the first free "<stem>N". Whether it's taken and which numbers are in use are
+        // gathered in the same look at the siblings (a game spawning thousands of the same
+        // thing asks this every time, and going through the siblings is the cost).
+        let stem = base.trim_end_matches(|c: char| c.is_ascii_digit());
+        let mut taken = false;
         // Only numbers up to one more than the siblings can be the first free one, so a row of
-        // flags does (no hashing: spawning thousands of the same thing asks this every time).
+        // flags does (no hashing).
         let mut used = vec![false; siblings.len() + 3];
         for c in siblings.iter().filter(|c| **c != id) {
-            let Some(rest) = self.objects[*c].name.strip_prefix(stem.as_str()) else { continue };
+            let name = &self.objects[*c].name;
+            if name == base {
+                taken = true;
+            }
+            let Some(rest) = name.strip_prefix(stem) else { continue };
             if rest.is_empty() || rest.starts_with('0') || !rest.bytes().all(|b| b.is_ascii_digit()) {
                 continue;
             }
@@ -94,6 +96,9 @@ impl BlueprintTree {
             if let Some(u) = rest.parse::<u64>().ok().and_then(|k| usize::try_from(k).ok()).and_then(|k| used.get_mut(k)) {
                 *u = true;
             }
+        }
+        if !taken {
+            return base.clone();
         }
         let n = (2..).find(|i| used.get(*i).is_none_or(|u| !u)).unwrap();
         format!("{}{}", stem, n)
