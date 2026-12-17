@@ -28,6 +28,18 @@ fn prefix(k: &str) -> u64 {
     u64::from_be_bytes(a)
 }
 
+/// The very same value, down to the bits (0 and -0 differ): putting it again changes nothing.
+fn identical(a: &Variant, b: &Variant) -> bool {
+    match (a, b) {
+        (Variant::Num(x), Variant::Num(y)) => x.to_bits() == y.to_bits(),
+        (Variant::Bool(x), Variant::Bool(y)) => x == y,
+        (Variant::Text(x), Variant::Text(y)) | (Variant::Res(x), Variant::Res(y)) => x == y,
+        (Variant::Null, Variant::Null) => true,
+        (Variant::Color(x), Variant::Color(y)) => x.iter().zip(y).all(|(x, y)| x.to_bits() == y.to_bits()),
+        _ => false,
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Props {
     entries: Vec<(String, Variant)>,
@@ -93,7 +105,17 @@ impl Props {
         while lo < hi {
             let mid = (lo + hi) / 2;
             let o = match self.pre[mid].cmp(&p) {
-                std::cmp::Ordering::Equal => self.entries[mid].0.as_str().cmp(k),
+                // The same first 8 bytes: names that short are told apart by their length
+                // alone (no call to compare text); longer ones by the rest of the text.
+                std::cmp::Ordering::Equal => {
+                    let e = self.entries[mid].0.as_bytes();
+                    let kb = k.as_bytes();
+                    if e.len() <= 8 || kb.len() <= 8 {
+                        e.len().cmp(&kb.len())
+                    } else {
+                        e[8..].cmp(&kb[8..])
+                    }
+                }
                 o => o,
             };
             match o {
@@ -122,10 +144,15 @@ impl Props {
     }
 
     pub fn insert(&mut self, k: String, v: Variant) -> Option<Variant> {
-        self.touch();
         match self.find(&k) {
-            Ok(i) => Some(std::mem::replace(&mut self.entries[i].1, v)),
+            // The same value again (the engine puts some every frame): nothing changes.
+            Ok(i) if identical(&self.entries[i].1, &v) => Some(v),
+            Ok(i) => {
+                self.touch();
+                Some(std::mem::replace(&mut self.entries[i].1, v))
+            }
             Err(i) => {
+                self.touch();
                 self.pre.insert(i, prefix(&k));
                 self.entries.insert(i, (k, v));
                 None
@@ -189,6 +216,17 @@ impl Props {
         self.touch();
         self.entries.clear();
         self.pre.clear();
+    }
+
+    /// As `Object::prop`, `num`, `text`, `color`.
+    pub fn num(&self, k: &str, default: f64) -> f64 {
+        self.get(k).and_then(Variant::as_f64).unwrap_or(default)
+    }
+    pub fn text(&self, k: &str) -> &str {
+        self.get(k).and_then(Variant::as_str).unwrap_or("")
+    }
+    pub fn color(&self, k: &str) -> [f32; 4] {
+        self.get(k).map(Variant::as_color).unwrap_or([1.0; 4])
     }
 
     pub fn entry(&mut self, k: String) -> Entry<'_> {

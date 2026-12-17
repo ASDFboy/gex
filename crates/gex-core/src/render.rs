@@ -115,7 +115,75 @@ pub(crate) struct Look {
     blend: Blend,
     pixel: Option<bool>,
     lit: bool,
-    sprite: SpriteBase,
+    sprite: std::sync::OnceLock<SpriteBase>,
+    mesh: std::sync::OnceLock<MeshBase>,
+}
+
+/// A Mesh3D's drawing from its properties alone: all but where it is and the color passed down
+/// to it; and, for a cube with faces of its own, each face's texture (None: hidden).
+struct MeshBase {
+    whole: MeshDraw,
+    faces: Option<[Option<String>; 6]>,
+}
+
+/// The cube's faces: name, normal, and its two edge directions.
+const FACES: [(&str, [f32; 3], [f32; 3], [f32; 3]); 6] = [
+    ("right", [1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
+    ("left", [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+    ("top", [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+    ("bottom", [0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+    ("front", [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+    ("back", [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+];
+
+impl MeshBase {
+    fn of(n: &crate::propmap::Props) -> MeshBase {
+        let whole = MeshDraw {
+            color: n.color("color"),
+            texture: n.text("texture").to_string(),
+            uv_scale: [n.num("uv_scale_x", 1.0) as f32, n.num("uv_scale_y", 1.0) as f32],
+            rim: n.num("rim", 0.0) as f32,
+            rim_color: rgb(n.color("rim_color")),
+            emissive_color: rgb(n.color("emissive_color")),
+            two_sided: match n.text("sides") {
+                "both" => Some(true),
+                "front" => Some(false),
+                _ => None,
+            },
+            cast_shadows: n.get("cast_shadows").is_none_or(|v| v.as_bool()),
+            animation: n.text("animation").to_string(),
+            anim_time: n.num("anim_time", 0.0) as f32,
+            normal_map: n.text("normal_map").to_string(),
+            specular: n.num("specular", 0.15) as f32,
+            emissive: n.num("emissive", 0.0) as f32,
+            unlit: n.get("unlit").is_some_and(|v| v.as_bool()),
+            shader: n.text("shader").to_string(),
+            pbr: Pbr::of_props(n),
+            heightmap: n.text("heightmap").to_string(),
+            terrain_detail: n.num("terrain_detail", 128.0).clamp(1.0, 1024.0) as u32,
+            ..mesh_look_of(n, MeshDraw::new(ObjectId::default(), Mat4::IDENTITY, n.text("mesh")))
+        };
+        // (The property names spelled out: no new strings for every face.)
+        let face_key = |f: &str| match f {
+            "right" => "face_right",
+            "left" => "face_left",
+            "top" => "face_top",
+            "bottom" => "face_bottom",
+            "front" => "face_front",
+            _ => "face_back",
+        };
+        let hide_key = |f: &str| match f {
+            "right" => "hide_right",
+            "left" => "hide_left",
+            "top" => "hide_top",
+            "bottom" => "hide_bottom",
+            "front" => "hide_front",
+            _ => "hide_back",
+        };
+        let hidden = |f: &str| n.get(hide_key(f)).is_some_and(|v| v.as_bool());
+        let faces = (whole.mesh == "cube" && FACES.iter().any(|f| !n.text(face_key(f.0)).is_empty() || hidden(f.0))).then(|| FACES.map(|f| (!hidden(f.0)).then(|| n.text(face_key(f.0)).to_string())));
+        MeshBase { whole, faces }
+    }
 }
 
 struct SpriteBase {
@@ -140,6 +208,35 @@ struct SpriteBase {
 
 impl Look {
     fn of(p: &crate::propmap::Props) -> Look {
+        use crate::Variant;
+        let text = |k: &str| p.get(k).and_then(Variant::as_str).unwrap_or("");
+        Look {
+            modulate: p.get("modulate").map(Variant::as_color),
+            y_sort: matches!(p.get("y_sort"), Some(Variant::Bool(true))),
+            solid: p.get("solid").is_some_and(|v| v.as_bool()),
+            blend: Blend::from_name(text("blend")),
+            pixel: match text("filter") {
+                "pixel" => Some(true),
+                "smooth" => Some(false),
+                _ => None,
+            },
+            lit: p.get("lit").is_none_or(|v| v.as_bool()),
+            sprite: std::sync::OnceLock::new(),
+            mesh: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn sprite(&self, p: &crate::propmap::Props) -> &SpriteBase {
+        self.sprite.get_or_init(|| SpriteBase::of(p))
+    }
+
+    fn mesh(&self, p: &crate::propmap::Props) -> &MeshBase {
+        self.mesh.get_or_init(|| MeshBase::of(p))
+    }
+}
+
+impl SpriteBase {
+    fn of(p: &crate::propmap::Props) -> SpriteBase {
         use crate::Variant;
         let (mut w, mut h, mut color) = (32.0f64, 32.0f64, [1.0f32; 4]);
         let (mut texture, mut layer, mut hf, mut vf, mut frame) = ("", 0.0f64, 1.0f64, 1.0f64, 0.0f64);
@@ -178,43 +275,30 @@ impl Look {
                 _ => {}
             }
         }
-        let text = |k: &str| p.get(k).and_then(Variant::as_str).unwrap_or("");
-        Look {
-            modulate: p.get("modulate").map(Variant::as_color),
-            y_sort: matches!(p.get("y_sort"), Some(Variant::Bool(true))),
-            solid: p.get("solid").is_some_and(|v| v.as_bool()),
-            blend: Blend::from_name(text("blend")),
-            pixel: match text("filter") {
-                "pixel" => Some(true),
-                "smooth" => Some(false),
-                _ => None,
-            },
-            lit: p.get("lit").is_none_or(|v| v.as_bool()),
-            sprite: SpriteBase {
-                w,
-                h,
-                color,
-                texture: texture.to_string(),
-                layer,
-                hf: hf.max(1.0) as u32,
-                vf: vf.max(1.0) as u32,
-                frame,
-                flip,
-                parallax,
-                repeat,
-                fx,
-                shader: shader.to_string(),
-                values,
-                opacity,
-                slice,
-                part: part.to_string(),
-            },
+        SpriteBase {
+            w,
+            h,
+            color,
+            texture: texture.to_string(),
+            layer,
+            hf: hf.max(1.0) as u32,
+            vf: vf.max(1.0) as u32,
+            frame,
+            flip,
+            parallax,
+            repeat,
+            fx,
+            shader: shader.to_string(),
+            values,
+            opacity,
+            slice,
+            part: part.to_string(),
         }
     }
 }
 
-fn sprite_2d(id: ObjectId, look: &Look, model: Mat4, z: f32, tint_down: [f32; 4]) -> Sprite {
-    let b = &look.sprite;
+fn sprite_2d(id: ObjectId, look: &Look, p: &crate::propmap::Props, model: Mat4, z: f32, tint_down: [f32; 4]) -> Sprite {
+    let b = look.sprite(p);
     let (hf, vf) = (b.hf, b.vf);
     let o = b.opacity.clamp(0.0, 1.0) as f32;
     let m = tint_down;
@@ -535,6 +619,11 @@ impl Default for Pbr {
 
 impl Pbr {
     pub fn of(n: &crate::Object) -> Pbr {
+        Pbr::of_props(&n.props)
+    }
+
+    fn of_props(n: &crate::propmap::Props) -> Pbr {
+        let prop = |k: &str| n.get(k);
         let d = Pbr::default();
         Pbr {
             roughness_map: n.text("roughness_map").to_string(),
@@ -545,10 +634,10 @@ impl Pbr {
             reflect_blur: n.num("reflect_blur", 0.0).clamp(0.0, 1.0) as f32,
             height_map: n.text("height_map").to_string(),
             height_scale: n.num("height_scale", d.height_scale as f64).clamp(0.0, 1.0) as f32,
-            height_invert: n.prop("height_invert").is_some_and(|v| v.as_bool()),
+            height_invert: prop("height_invert").is_some_and(|v| v.as_bool()),
             ao_map: n.text("ao_map").to_string(),
             ao_strength: n.num("ao_strength", 1.0).clamp(0.0, 1.0) as f32,
-            model_maps: n.prop("model_maps").is_none_or(|v| v.as_bool()),
+            model_maps: prop("model_maps").is_none_or(|v| v.as_bool()),
         }
     }
 }
@@ -829,10 +918,18 @@ fn rgb(c: [f32; 4]) -> [f32; 3] {
 
 /// The look settings every 3D drawable shares.
 fn mesh_look(n: &crate::Object, base: MeshDraw) -> MeshDraw {
-    let b = |k: &str, d: bool| n.prop(k).map_or(d, |v| v.as_bool());
+    mesh_look_of(&n.props, base)
+}
+
+fn mesh_look_of(n: &crate::propmap::Props, base: MeshDraw) -> MeshDraw {
+    let b = |k: &str, d: bool| n.get(k).map_or(d, |v| v.as_bool());
     MeshDraw {
         blend_mode: Blend::from_name(n.text("blend")),
-        pixel: filter_of(n),
+        pixel: match n.text("filter") {
+            "pixel" => Some(true),
+            "smooth" => Some(false),
+            _ => None,
+        },
         receive_shadows: b("receive_shadows", true),
         fog: b("fog", true),
         on_top: b("on_top", false),
@@ -1114,7 +1211,7 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
         }
         let (blend, pixel, lit) = (look.blend, look.pixel, look.lit);
         match n.kind {
-            ObjectKind::Sprite2D => out.sprites.push(sprite_2d(id, &look, model, z, tint_down)),
+            ObjectKind::Sprite2D => out.sprites.push(sprite_2d(id, &look, &n.props, model, z, tint_down)),
             ObjectKind::TileMap2D => {
                 let grid = parsed_tiles(n.text("tiles"));
                 let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
@@ -1221,73 +1318,21 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
                 }
             }
             ObjectKind::Mesh3D => {
-                let whole = MeshDraw {
-                color: tint(n, tint_down, n.color("color")),
-                texture: n.text("texture").to_string(),
-                uv_scale: [n.num("uv_scale_x", 1.0) as f32, n.num("uv_scale_y", 1.0) as f32],
-                rim: n.num("rim", 0.0) as f32,
-                rim_color: rgb(n.color("rim_color")),
-                emissive_color: rgb(n.color("emissive_color")),
-                two_sided: match n.text("sides") {
-                    "both" => Some(true),
-                    "front" => Some(false),
-                    _ => None,
-                },
-                cast_shadows: n.prop("cast_shadows").is_none_or(|v| v.as_bool()),
-                animation: n.text("animation").to_string(),
-                anim_time: n.num("anim_time", 0.0) as f32,
-                normal_map: n.text("normal_map").to_string(),
-                specular: n.num("specular", 0.15) as f32,
-                emissive: n.num("emissive", 0.0) as f32,
-                unlit: n.prop("unlit").is_some_and(|v| v.as_bool()),
-                shader: n.text("shader").to_string(),
-                pbr: Pbr::of(n),
-                heightmap: n.text("heightmap").to_string(),
-                terrain_detail: n.num("terrain_detail", 128.0).clamp(1.0, 1024.0) as u32,
-                ..mesh_look(n, MeshDraw::new(id, model, n.text("mesh")))
-            };
+                let base = look.mesh(&n.props);
+                let whole = MeshDraw { object: id, model, color: tint(n, tint_down, base.whole.color), ..base.whole.clone() };
                 // A cube with faces of their own (a texture, or hidden) is drawn face by face.
-                const FACES: [(&str, [f32; 3], [f32; 3], [f32; 3]); 6] = [
-                    ("right", [1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
-                    ("left", [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
-                    ("top", [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
-                    ("bottom", [0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
-                    ("front", [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
-                    ("back", [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
-                ];
-                // (The property names spelled out: no new strings for every cube every frame.)
-                let face_key = |f: &str| match f {
-                    "right" => "face_right",
-                    "left" => "face_left",
-                    "top" => "face_top",
-                    "bottom" => "face_bottom",
-                    "front" => "face_front",
-                    _ => "face_back",
-                };
-                let hide_key = |f: &str| match f {
-                    "right" => "hide_right",
-                    "left" => "hide_left",
-                    "top" => "hide_top",
-                    "bottom" => "hide_bottom",
-                    "front" => "hide_front",
-                    _ => "hide_back",
-                };
-                let face_tex = |f: &str| n.text(face_key(f)).to_string();
-                let hidden = |f: &str| n.prop(hide_key(f)).is_some_and(|v| v.as_bool());
-                if whole.mesh == "cube" && FACES.iter().any(|f| !n.text(face_key(f.0)).is_empty() || hidden(f.0)) {
-                    for (f, nrm, u, w) in FACES {
-                        if hidden(f) {
-                            continue;
-                        }
-                        let (nrm, u, w) = (Vec3::from(nrm), Vec3::from(u), Vec3::from(w));
+                if let Some(faces) = &base.faces {
+                    // With a face missing you can see inside, unless told otherwise.
+                    let two_sided = whole.two_sided.or(Some(faces.iter().any(|f| f.is_none())));
+                    for ((_, nrm, u, w), t) in FACES.iter().zip(faces) {
+                        let Some(t) = t else { continue };
+                        let (nrm, u, w) = (Vec3::from(*nrm), Vec3::from(*u), Vec3::from(*w));
                         let m = Mat4::from_cols(u.extend(0.0), w.extend(0.0), nrm.extend(0.0), (nrm * 0.5).extend(1.0));
-                        let t = face_tex(f);
                         out.meshes.push(MeshDraw {
                             model: model * m,
                             mesh: "quad".into(),
-                            texture: if t.is_empty() { whole.texture.clone() } else { t },
-                            // With a face missing you can see inside, unless told otherwise.
-                            two_sided: whole.two_sided.or(Some(FACES.iter().any(|f| hidden(f.0)))),
+                            texture: if t.is_empty() { whole.texture.clone() } else { t.clone() },
+                            two_sided,
                             ..whole.clone()
                         });
                     }
