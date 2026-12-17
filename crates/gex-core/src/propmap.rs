@@ -20,6 +20,11 @@ fn fresh() -> u64 {
 /// The first 8 bytes of a name as a number, highest byte first (zero after the end): ordered
 /// like the names, except names alike in their first 8 bytes compare equal.
 #[inline]
+fn bit(p: u64) -> u64 {
+    1 << (p.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58)
+}
+
+#[inline]
 fn prefix(k: &str) -> u64 {
     let b = k.as_bytes();
     let mut a = [0u8; 8];
@@ -40,10 +45,29 @@ fn identical(a: &Variant, b: &Variant) -> bool {
     }
 }
 
+/// What `Props::derived` gives: the kept one, or one just made.
+pub enum Derived<'a, T> {
+    Kept(&'a T),
+    Made(T),
+}
+
+impl<T> std::ops::Deref for Derived<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        match self {
+            Derived::Kept(t) => t,
+            Derived::Made(t) => t,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Props {
     entries: Vec<(String, Variant)>,
     pre: Vec<u64>,
+    /// One bit per prefix ever put in (a removed one's may stay): a name whose bit is clear
+    /// isn't here, found out without a search (most "has it got X?" asks are a no).
+    seen: u64,
     ver: u64,
     /// Something worked out from these properties (what drawing needs, say), kept until they
     /// change.
@@ -82,25 +106,20 @@ impl Props {
 
     /// `make(self)`, kept with these properties until they change (one kind of thing at a time:
     /// asking for another works it out without keeping it).
-    pub fn derived<T: std::any::Any + Send + Sync>(&self, make: impl Fn(&Props) -> T) -> std::sync::Arc<T> {
-        let mut made = None;
-        let kept = self.derived.get_or_init(|| {
-            let a = std::sync::Arc::new(make(self));
-            made = Some(a.clone());
-            a
-        });
-        if let Some(a) = made {
-            return a;
-        }
-        match kept.clone().downcast::<T>() {
-            Ok(a) => a,
-            Err(_) => std::sync::Arc::new(make(self)),
+    pub fn derived<T: std::any::Any + Send + Sync>(&self, make: impl Fn(&Props) -> T) -> Derived<'_, T> {
+        let kept = self.derived.get_or_init(|| std::sync::Arc::new(make(self)));
+        match (**kept).downcast_ref::<T>() {
+            Some(t) => Derived::Kept(t),
+            None => Derived::Made(make(self)),
         }
     }
 
     #[inline]
     fn find(&self, k: &str) -> Result<usize, usize> {
         let p = prefix(k);
+        if self.seen & bit(p) == 0 {
+            return Err(self.pre.partition_point(|q| *q < p));
+        }
         let (mut lo, mut hi) = (0, self.pre.len());
         while lo < hi {
             let mid = (lo + hi) / 2;
@@ -129,6 +148,9 @@ impl Props {
 
     #[inline]
     pub fn get(&self, k: &str) -> Option<&Variant> {
+        if self.seen & bit(prefix(k)) == 0 {
+            return None;
+        }
         self.find(k).ok().map(|i| &self.entries[i].1)
     }
 
@@ -140,7 +162,7 @@ impl Props {
 
     #[inline]
     pub fn contains_key(&self, k: &str) -> bool {
-        self.find(k).is_ok()
+        self.seen & bit(prefix(k)) != 0 && self.find(k).is_ok()
     }
 
     pub fn insert(&mut self, k: String, v: Variant) -> Option<Variant> {
@@ -154,6 +176,7 @@ impl Props {
             Err(i) => {
                 self.touch();
                 self.pre.insert(i, prefix(&k));
+                self.seen |= bit(prefix(&k));
                 self.entries.insert(i, (k, v));
                 None
             }
@@ -255,6 +278,7 @@ impl<'a> Entry<'a> {
             Ok(i) => i,
             Err(i) => {
                 m.pre.insert(i, prefix(&self.key));
+                m.seen |= bit(prefix(&self.key));
                 m.entries.insert(i, (self.key, f()));
                 i
             }
@@ -312,8 +336,9 @@ impl IntoIterator for Props {
 impl From<std::collections::BTreeMap<String, Variant>> for Props {
     fn from(m: std::collections::BTreeMap<String, Variant>) -> Self {
         // Already in order.
-        let pre = m.keys().map(|k| prefix(k)).collect();
-        Props { entries: m.into_iter().collect(), pre, ver: fresh(), derived: Default::default() }
+        let pre: Vec<u64> = m.keys().map(|k| prefix(k)).collect();
+        let seen = pre.iter().fold(0, |s, p| s | bit(*p));
+        Props { entries: m.into_iter().collect(), pre, seen, ver: fresh(), derived: Default::default() }
     }
 }
 

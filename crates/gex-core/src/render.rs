@@ -112,6 +112,7 @@ pub(crate) struct Look {
     modulate: Option<[f32; 4]>,
     y_sort: bool,
     solid: bool,
+    animated: bool,
     blend: Blend,
     pixel: Option<bool>,
     lit: bool,
@@ -214,6 +215,7 @@ impl Look {
             modulate: p.get("modulate").map(Variant::as_color),
             y_sort: matches!(p.get("y_sort"), Some(Variant::Bool(true))),
             solid: p.get("solid").is_some_and(|v| v.as_bool()),
+            animated: !text("animation").is_empty(),
             blend: Blend::from_name(text("blend")),
             pixel: match text("filter") {
                 "pixel" => Some(true),
@@ -233,6 +235,16 @@ impl Look {
     fn mesh(&self, p: &crate::propmap::Props) -> &MeshBase {
         self.mesh.get_or_init(|| MeshBase::of(p))
     }
+}
+
+/// Whether the properties switch `solid` on (kept with them: the engine asks every frame).
+pub fn is_solid(p: &crate::propmap::Props) -> bool {
+    p.derived(Look::of).solid
+}
+
+/// Whether the properties name an `animation` to play (kept with them, as `is_solid`).
+pub fn has_animation(p: &crate::propmap::Props) -> bool {
+    p.derived(Look::of).animated
 }
 
 impl SpriteBase {

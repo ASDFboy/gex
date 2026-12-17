@@ -17,7 +17,7 @@ impl Game {
                 }
                 let n = &st.tree.objects[id];
                 // Most sprites have no animation: skip them without making anything.
-                if n.text("animation").is_empty() {
+                if !gex_core::render::has_animation(&n.props) {
                     if !st.anims.is_empty() {
                         st.anims.remove(&id);
                     }
@@ -190,7 +190,7 @@ impl Game {
         // Sprites and canvases switched to solid are walls their own size.
         for &id in st.tree.of_kinds(&[ObjectKind::Sprite2D, ObjectKind::Canvas2D]).iter() {
             let n = &st.tree.objects[id];
-            if !matches!(n.kind, ObjectKind::Sprite2D | ObjectKind::Canvas2D) || !n.prop("solid").is_some_and(|v| v.as_bool()) {
+            if !matches!(n.kind, ObjectKind::Sprite2D | ObjectKind::Canvas2D) || !gex_core::render::is_solid(&n.props) {
                 continue;
             }
             // Its own box (or circle), turned and scaled the way it is.
