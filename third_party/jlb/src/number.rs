@@ -648,6 +648,68 @@ fn round_ratio(r: &Ratio, p: usize, mode: Rounding) -> R<Number> {
     make(r.neg, q, Nat::pow10(p), Some(true))
 }
 
+/// `round_ratio` of a float's exact value to `p` (up to 18) decimals, in 128-bit numbers:
+/// the same result without big-number work (SIN and COS round every answer to 12 decimals).
+/// None when it doesn't fit (more decimals, a whole or huge float).
+fn round_f64_small(x: f64, p: usize, mode: Rounding) -> Option<R<Number>> {
+    if p > 18 || !x.is_finite() {
+        return None;
+    }
+    let bits = x.to_bits();
+    let neg = bits >> 63 == 1;
+    let ex = ((bits >> 52) & 0x7ff) as i64;
+    let mut mant = bits & ((1u64 << 52) - 1);
+    let mut e = if ex == 0 {
+        -1074
+    } else {
+        mant |= 1 << 52;
+        ex - 1075
+    };
+    if mant == 0 {
+        return Some(Ok(Int(0)));
+    }
+    let tz = (mant.trailing_zeros() as i64).min(-e).max(0);
+    mant >>= tz;
+    e += tz;
+    if e >= 0 {
+        return None;
+    }
+    // x = mant / 2^k: q, rem = mant * 10^p divided by 2^k.
+    let k = (-e) as u32;
+    let scaled = mant as u128 * 10u128.pow(p as u32);
+    let (q, rem_nonzero, half_or_more) = if k >= 128 {
+        // Under 2^113 / 2^128: no whole part, and less than a half.
+        (0u128, true, false)
+    } else {
+        let q = scaled >> k;
+        let rem = scaled & ((1u128 << k) - 1);
+        (q, rem != 0, k >= 1 && rem >= 1u128 << (k - 1))
+    };
+    let up = rem_nonzero
+        && match mode {
+            Rounding::Half => half_or_more,
+            Rounding::Floor => neg,
+            Rounding::Ceil => !neg,
+            Rounding::Trunc => false,
+        };
+    let mut num = q + up as u128;
+    if num == 0 {
+        return Some(Ok(Int(0)));
+    }
+    // In lowest terms: the bottom (10^p) only has 2s and 5s to share.
+    let (mut twos, mut fives) = (p as u32, p as u32);
+    while twos > 0 && num % 2 == 0 {
+        num /= 2;
+        twos -= 1;
+    }
+    while fives > 0 && num % 5 == 0 {
+        num /= 5;
+        fives -= 1;
+    }
+    let den = 2u128.pow(twos) * 5u128.pow(fives);
+    Some(finish_small(neg, num, den, Some(true)))
+}
+
 /// The exact value of a 64-bit float, as (negative, top, bottom).
 fn exact_of_f64(x: f64) -> (bool, Nat, Nat) {
     let bits = x.to_bits();
@@ -1046,6 +1108,9 @@ impl Number {
             Big(r) if r.den.is_one() => Ok(self.clone()),
             Big(r) => round_ratio(r, d, mode),
             Float(x) => {
+                if let Some(r) = round_f64_small(*x, d, mode) {
+                    return r;
+                }
                 let (neg, num, den) = exact_of_f64(*x);
                 round_ratio(&Ratio { neg, num, den, plain: true }, d, mode)
             }
@@ -1271,6 +1336,44 @@ mod tests {
 
     fn n(s: &str) -> Number {
         Number::parse_literal(s).ok().unwrap()
+    }
+
+    /// Rounding a float with 128-bit numbers gives exactly what the big-number way gives.
+    #[test]
+    fn quick_float_rounding_matches_the_exact_way() {
+        let mut seed = 0x1234_5678_9abc_def0u64;
+        let mut xs = vec![0.5, -0.5, 1.5, 2.5, -2.5, 0.1, 1e-12, 5e-13, -5e-13, 4.9999999999999e-13, 1e-300, -1e-310, 123456.7890125, 0.30000000000000004, 1e15 + 0.5, 4503599627370495.5, f64::MIN_POSITIVE];
+        for d in 0..360 {
+            xs.push((d as f64).to_radians().sin());
+            xs.push((d as f64 + 0.5).to_radians().cos());
+        }
+        for _ in 0..20000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let x = f64::from_bits(seed);
+            if x.is_finite() {
+                xs.push(x);
+                xs.push(x.fract());
+                xs.push((seed % 2_000_001) as f64 / 1000.0 - 1000.0);
+            }
+        }
+        for &x in &xs {
+            let Ok(f) = Number::from_f64(x) else { continue };
+            let Float(_) = f else { continue };
+            for p in [0, 1, 2, 3, 6, 12, 15, 18] {
+                for mode in [Rounding::Half, Rounding::Floor, Rounding::Ceil, Rounding::Trunc] {
+                    let (neg, num, den) = exact_of_f64(x);
+                    let slow = round_ratio(&Ratio { neg, num, den, plain: true }, p, mode);
+                    if let Some(quick) = round_f64_small(x, p, mode) {
+                        match (quick, slow) {
+                            (Ok(a), Ok(b)) => assert!(a == b && format!("{:?}", a) == format!("{:?}", b), "{} to {}: {:?} vs {:?}", x, p, a, b),
+                            (a, b) => assert_eq!(a.is_ok(), b.is_ok(), "{}", x),
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
