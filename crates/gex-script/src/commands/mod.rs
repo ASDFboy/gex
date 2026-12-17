@@ -210,6 +210,8 @@ pub const OLD_NAMES: &[(&str, &str)] = &[("NODE", "OBJECT"), ("NODES", "OBJECTS"
 pub fn register() {
     let names: Vec<&str> = COMMANDS.iter().map(|c| c.0).chain(OLD_NAMES.iter().map(|o| o.0)).collect();
     jlb::host::register(&names);
+    // GEX lets a script's own names have capitals (Score, MAX_SPEED, spawnEnemy).
+    jlb::host::any_case_names(true);
     // Scripts are read through GEX's files (in a browser, the game's pack); a neoScript is
     // read as the JLB it runs as.
     jlb::files::set(jlb::files::Files {

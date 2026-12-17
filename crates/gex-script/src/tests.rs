@@ -141,6 +141,34 @@ fn handlers_are_found() {
     let mut v: Vec<_> = h.into_iter().collect();
     v.sort();
     assert_eq!(v, ["on_step", "on_y", "when_x"]);
+    // `def` in small letters (what GEX writes) counts too: a reloaded script keeps its events.
+    let h = crate::world::scan_handlers_text("def on_step(dt) {}\n\tfunc when_x() {}\nglobal def on_y() {}\nDefine = 1\n");
+    let mut v: Vec<_> = h.into_iter().collect();
+    v.sort();
+    assert_eq!(v, ["on_step", "on_y", "when_x"]);
+}
+
+/// In GEX a script's own names may have capitals (JLB alone wants them lowercase); keywords
+/// and built-ins in capitals stay keywords, and small-letter built-ins still work.
+#[test]
+fn names_can_have_capitals() {
+    let script = "$Speed\nScore = 0\nMAX_SPEED = 300\nplayerName = \"Ann\"\nMove = 2\ndef addPoints(Amount) {\n\tGLOBAL Score += Amount\n\tRETURN Score\n}\ndef on_create() {\n\tTotal = addPoints(5) + addPoints(Move)\n\tself.Best = Total\n\tT = [Hp: 3]\n\tIF Total == 12 AND T.Hp == 3 { print(\"total \" + Total + \" \" + MAX_SPEED + \" \" + playerName + \" \" + Speed) }\n\tFOR Item IN [1, 2] { PRINT(Item) }\n\tx = Print(1)\n}\n";
+    let p = project(
+        "caps",
+        &[("main.jblueprint", r#"(root: (name: "R", kind: Some(Object2D), scripts: ["res://s.jlb"], props: {"Speed": Num(7.0)}))"#), ("s.jlb", script)],
+    );
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    g.frame(0.016, HashSet::new(), [0.0; 2], HashSet::new());
+    let logs = g.take_logs();
+    let printed: Vec<_> = logs.iter().filter(|l| l.kind != LogKind::Error).map(|l| l.text.as_str()).collect();
+    assert!(printed.contains(&"total 12 300 Ann 7"), "{:#?}", logs);
+    assert!(printed.contains(&"1") && printed.contains(&"2"), "{:#?}", logs);
+    let root = g.tree().root.unwrap();
+    assert_eq!(g.tree().objects[root].props.get("Best"), Some(&Variant::Num(12.0)));
+    // A built-in in mixed case is a name of its own, with a hint.
+    let errs: Vec<_> = logs.iter().filter(|l| l.kind == LogKind::Error).map(|l| l.text.as_str()).collect();
+    assert!(errs.len() == 1 && errs[0].contains("did you mean PRINT?"), "{:#?}", errs);
+    assert_eq!(gex_core::object::script_vars(script), ["Speed"]);
 }
 
 #[test]

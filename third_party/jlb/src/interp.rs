@@ -1402,7 +1402,7 @@ impl Interp {
 
     fn lvalue_slot(&mut self, e: &Expr) -> R<Slot> {
         match e {
-            Expr::Var(n) => self.lookup(n).map_or_else(|| err(format!("{} isn't defined", n)), Ok),
+            Expr::Var(n) => self.lookup(n).map_or_else(|| err(undefined(n)), Ok),
             Expr::Field(b, k) => {
                 let bs = self.lvalue_slot(b)?;
                 self.entry_slot(&bs, &Key::Name(k.clone()))
@@ -1478,7 +1478,7 @@ impl Interp {
                             n, n, op, n, n, op
                         ))
                     }
-                    None => return err(format!("{} isn't defined", n)),
+                    None => return err(undefined(n)),
                 };
                 const_name(&slot, n)?;
                 let r = self.eval(rhs)?;
@@ -1617,7 +1617,7 @@ impl Interp {
                     let v = s.borrow().clone();
                     Ok(v)
                 }
-                None => err(format!("{} isn't defined", n)),
+                None => err(undefined(n)),
             },
             Expr::Builtin(b) => Ok(Value::Builtin(b)),
             Expr::Table(items) => {
@@ -1961,3 +1961,13 @@ pub fn slice(bv: &Value, a: i64, z: i64, step: i64) -> R<Value> {
     }
 }
 
+
+/// "x isn't defined", with a hint when names may have capitals (see host::any_case_names)
+/// and it's a built-in written in mixed case (`Print` for PRINT).
+fn undefined(n: &str) -> String {
+    let up = n.to_ascii_uppercase();
+    if crate::host::any_case() && up != n && (lexer::find_word(&up).is_some() || lexer::word_op(&up).is_some()) {
+        return format!("{} isn't defined (did you mean {}?)", n, up);
+    }
+    format!("{} isn't defined", n)
+}

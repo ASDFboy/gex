@@ -81,3 +81,18 @@ fn modules_hosts_and_calls() {
     let f = Interp::env_get(&l, "on_step").unwrap();
     assert!(fault_report(&it.call_value(&f, vec![]).unwrap_err()).is_none());
 }
+
+#[test]
+fn a_host_can_let_names_have_capitals() {
+    // The language's own rule stays: names are lowercase.
+    assert!(jlb::lexer::lex("Score = 1").is_err());
+    assert!(jlb::lexer::lex("MAX_SPEED = 1").is_err());
+    host::any_case_names(true);
+    let toks = jlb::lexer::lex("Score = MAX_SPEED + $Hp\nPRINT(Score)").unwrap_or_else(|e| panic!("{}", e.msg));
+    let names: Vec<_> = toks.iter().map(|t| format!("{:?}", t.tok)).collect();
+    let text = names.join(" ");
+    assert!(text.contains("Name(\"Score\")") && text.contains("Name(\"MAX_SPEED\")") && text.contains("Name(\"Hp\")"), "{}", text);
+    assert!(text.contains("Kw(\"PRINT\")"), "keywords in capitals stay keywords: {}", text);
+    host::any_case_names(false);
+    assert!(jlb::lexer::lex("Score = 1").is_err());
+}

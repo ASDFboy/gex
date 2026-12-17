@@ -21,10 +21,8 @@ pub fn scan_handlers(path: &Path) -> HashSet<String> {
 pub fn scan_handlers_text(text: &str) -> HashSet<String> {
     let mut out = HashSet::new();
     for line in text.lines() {
-        let l = line.trim_start();
-        let rest = l.strip_prefix("DEF ").or_else(|| l.strip_prefix("FUNC ")).or_else(|| l.strip_prefix("GLOBAL DEF "));
-        let Some(rest) = rest else { continue };
-        let name: String = rest.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let Some(rest) = crate::casing::def_rest(line) else { continue };
+        let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
         if name.starts_with("on_") || name.starts_with("when_") {
             out.insert(name);
         }

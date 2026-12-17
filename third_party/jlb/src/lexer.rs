@@ -106,6 +106,9 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
     let mut stack: Vec<char> = Vec::new();
     let sp = std::cell::Cell::new(0usize);
     let fail = |msg: String, line: usize| -> Result<Vec<Token>, LexError> { Err(LexError { msg, line, pos: sp.get() }) };
+    // A host may let names have capitals (host::any_case_names).
+    let any_case = crate::host::any_case();
+    let small = |c: char| c.is_ascii_lowercase() || (any_case && c.is_ascii_uppercase());
 
     while i < n {
         let ch = c[i];
@@ -260,10 +263,10 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
         }
         // $name: a variable set from outside for each thing the script is on. It reads and
         // writes self.name. On a line of its own outside any block it's just the declaration.
-        if ch == '$' && (at(i + 1).is_ascii_lowercase() || at(i + 1) == '_') {
+        if ch == '$' && (small(at(i + 1)) || at(i + 1) == '_') {
             let st = i + 1;
             i += 1;
-            while at(i).is_ascii_lowercase() || at(i).is_ascii_digit() || at(i) == '_' {
+            while small(at(i)) || at(i).is_ascii_digit() || at(i) == '_' {
                 i += 1;
             }
             let word: String = c[st..i].iter().collect();
@@ -292,6 +295,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
             let tok = if upper && !lower {
                 match word_op(&word).map(Tok::Op).or_else(|| find_word(&word).map(Tok::Kw)) {
                     Some(t) => t,
+                    // (A host can let names have capitals: see host::any_case_names.)
+                    None if any_case => Tok::Name(Rc::from(word.as_str())),
                     None => {
                         return fail(
                             format!("{} isn't a command .jlb knows (your own names must be lowercase)", word),
@@ -299,6 +304,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
                         )
                     }
                 }
+            } else if upper && any_case {
+                Tok::Name(Rc::from(word.as_str()))
             } else if upper {
                 let up = word.to_ascii_uppercase();
                 if find_word(&up).is_some() || word_op(&up).is_some() {

@@ -306,7 +306,7 @@ pub fn outside_names_set(text: &str) -> Vec<(usize, String)> {
     for l in &lines {
         if depth == 0 {
             let w = word(l);
-            if !w.is_empty() && w.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && l[w.len()..].trim_start().starts_with('=') && !l[w.len()..].trim_start().starts_with("==") {
+            if own_name(&w) && l[w.len()..].trim_start().starts_with('=') && !l[w.len()..].trim_start().starts_with("==") {
                 outside.insert(w);
             }
         }
@@ -317,7 +317,7 @@ pub fn outside_names_set(text: &str) -> Vec<(usize, String)> {
     let mut own: std::collections::HashSet<String> = Default::default();
     for (n, l) in lines.iter().enumerate() {
         let t = l.trim_start();
-        if depth == 0 && (t.starts_with("DEF ") || t.starts_with("def ")) {
+        if depth == 0 && gex_script::casing::def_rest(t).is_some() {
             own.clear();
             if let (Some(a), Some(b)) = (t.find('('), t.find(')')) {
                 for p in t[a + 1..b.max(a + 1)].split(',') {
@@ -328,7 +328,7 @@ pub fn outside_names_set(text: &str) -> Vec<(usize, String)> {
         // The function's own lines (and the rest of a one-line DEF after its `{`).
         let body = if depth > 0 {
             Some(t)
-        } else if t.starts_with("DEF ") || t.starts_with("def ") {
+        } else if gex_script::casing::def_rest(t).is_some() {
             t.find('{').map(|i| &t[i + 1..])
         } else {
             None
@@ -365,6 +365,13 @@ pub fn outside_names_set(text: &str) -> Vec<(usize, String)> {
     out
 }
 
+/// Could `w` be one of the script's own names? In GEX they may have capitals (`Score`,
+/// `MAX_SPEED`); a word in ALL CAPS that JLB or GEX knows is that command instead.
+fn own_name(w: &str) -> bool {
+    w.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && !(w.chars().any(|c| c.is_ascii_uppercase()) && !w.chars().any(|c| c.is_ascii_lowercase()) && gex_script::casing::is_builtin(w))
+}
+
 /// Words worth completing: engine commands, built-ins, keywords, events, and the file's own names.
 fn completions(text: &str, prefix: &str) -> Vec<(String, &'static str)> {
     let mut out: Vec<(String, &'static str)> = Vec::new();
@@ -390,16 +397,17 @@ fn completions(text: &str, prefix: &str) -> Vec<(String, &'static str)> {
             push(sig.split('(').next().unwrap_or(""), "event");
         }
         push("self", "keyword");
-        let mut w = String::new();
-        for ch in text.chars().chain(std::iter::once(' ')) {
-            if is_word(ch) {
-                w.push(ch);
-            } else {
-                if !w.is_empty() && w.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
-                    push(&w, "name");
-                }
-                w.clear();
+    }
+    // The script's own names (any case: they may have capitals).
+    let mut w = String::new();
+    for ch in text.chars().chain(std::iter::once(' ')) {
+        if is_word(ch) {
+            w.push(ch);
+        } else {
+            if own_name(&w) {
+                push(&w, "name");
             }
+            w.clear();
         }
     }
     out.sort_by_key(|(w, _)| w.len());
@@ -424,9 +432,7 @@ fn word_at(c: &[char], at: usize) -> (usize, usize) {
 fn find_definition(st: &EditorState, res: &str, name: &str) -> Option<(String, usize)> {
     let find = |text: &str| {
         text.lines().position(|l| {
-            let l = l.trim_start();
-            let l = l.strip_prefix("GLOBAL ").unwrap_or(l);
-            l.strip_prefix("DEF ").or_else(|| l.strip_prefix("FUNC ")).is_some_and(|r| r.trim_start().starts_with(&format!("{}(", name)))
+            gex_script::casing::def_rest(l).is_some_and(|r| r.starts_with(&format!("{}(", name)))
         })
     };
     if let Some(l) = find(&st.script_text(res)) {
@@ -1120,7 +1126,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                     "ui:script_vars".to_string()
                 } else if w.starts_with("on_") || w.starts_with("when_") {
                     format!("event:{}", w)
-                } else if w.len() > 1 && w.chars().all(|c| !c.is_ascii_lowercase()) && w.chars().any(|c| c.is_ascii_uppercase()) {
+                } else if w.len() > 1 && w.chars().all(|c| !c.is_ascii_lowercase()) && gex_script::casing::is_builtin(&w) {
                     format!("cmd:{}", w)
                 } else {
                     "ui:script_editor".to_string()
@@ -1136,7 +1142,9 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
                 let over_word = out.galley.rows.iter().any(|r| r.rect().translate(out.galley_pos.to_vec2()).contains(p));
                 if b > a && over_word && before != Some('.') {
                     let w: String = chars[a..b].iter().collect();
-                    if let Some((sig, what)) = builtin_doc(&w) {
+                    // (A name in mixed case, like Move, is the script's own.)
+                    let mixed = w != w.to_ascii_uppercase() && w != w.to_ascii_lowercase();
+                    if let Some((sig, what)) = builtin_doc(&w).filter(|_| !mixed) {
                         egui::Response::clone(&out.response).on_hover_ui_at_pointer(|ui| {
                             ui.set_max_width(420.0);
                             ui.label(RichText::new(sig).monospace().color(theme::accent()));
@@ -1394,7 +1402,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
 }
 
 fn find_definition_text(text: &str, name: &str) -> Option<usize> {
-    text.lines().position(|l| l.trim_start().starts_with(&format!("DEF {}(", name))).map(|l| l + 1)
+    text.lines().position(|l| gex_script::casing::def_rest(l).is_some_and(|r| r.starts_with(&format!("{}(", name)))).map(|l| l + 1)
 }
 
 fn st_open_command(ui: &egui::Ui) {
@@ -1473,7 +1481,7 @@ mod tests {
         }
     }
 
-    use super::indent_after_enter;
+    use super::{check, completions, indent_after_enter, outside_names_set};
 
     #[test]
     fn indent_steps_can_be_spaces() {
@@ -1558,5 +1566,17 @@ mod tests {
         // Otherwise the line's own indent.
         let (t, _) = enter("\tx = 1|");
         assert_eq!(t, "\tx = 1\n\t");
+    }
+
+    #[test]
+    fn names_with_capitals_are_own_names() {
+        gex_script::commands::register();
+        // No syntax error, suggested while typing, and the missing-GLOBAL hint still works.
+        assert!(check(&gex_script::casing::source("res://a.jlb", "Score = 0\ndef addPoints(N) {\n\tScore = Score + N\n}\n".into())).is_empty());
+        assert!(completions("playerName = 1\nMAX_SPEED = 2\n", "pla").iter().any(|(w, _)| w == "playerName"));
+        assert!(completions("MAX_SPEED = 2\n", "MAX").iter().any(|(w, _)| w == "MAX_SPEED"));
+        let found = outside_names_set("Score = 0\ndef addPoints(N) {\n\tScore = Score + N\n}\n");
+        assert_eq!(found.len(), 1, "{:?}", found);
+        assert_eq!(found[0].0, 3);
     }
 }

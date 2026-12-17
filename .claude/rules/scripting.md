@@ -12,6 +12,8 @@ paths:
 # Scripting (JLB in GEX)
 
 - Built-in commands may be typed in lowercase in GEX (the JLB language itself is unchanged). The user's own names win over a lowercase command name.
+- A script's own names may have capitals in GEX (`Score`, `MAX_SPEED`, `addPoints`, `$Speed`): `jlb::host::any_case_names(true)`, turned on in `commands::register` (JLB alone still wants lowercase; its standalone repos are unchanged). A word in ALL CAPS that JLB/GEX knows stays that keyword or command; a mixed-case one (`Print`, `Move`) is the script's own name (an undefined one says "did you mean PRINT?").
+- Scripts GEX writes (new script, Add event, prefabs) use `def` in small letters. Code that looks for a function line uses `casing::def_rest` (DEF/def, FUNC, GLOBAL DEF), never `strip_prefix("DEF ")`.
 - Hovering a built-in shows its documentation. Script editor suggests command names while typing: nothing is inserted unless Tab is pressed, and inputs are shown only as a hint (never typed in).
 - Dragging a script into an open script adds `IMPORT "res://..."` (skipped if already there).
 - Docs windows (GEX and JLB): search looks inside every category, not just category names.

@@ -333,7 +333,9 @@ mod tests {
         let names: Vec<&str> = st.tree.objects[id].scripts.iter().map(|s| s.rsplit('/').next().unwrap()).collect();
         assert_eq!(names, ["bullet_step.jlb", "bullet_create.jlb"]);
         assert!(dir.join("blueprints/bullet_step.jlb").fs_is_file());
-        assert_eq!(st.scripts["res://blueprints/bullet_step.jlb"].text.matches("DEF on_step").count(), 1);
+        assert_eq!(st.scripts["res://blueprints/bullet_step.jlb"].text.matches("def on_step").count(), 1);
+        // GEX writes def in small letters (in a new script and for an added event).
+        assert!(!st.scripts["res://blueprints/bullet_step.jlb"].text.contains("DEF") && !st.scripts["res://blueprints/bullet_create.jlb"].text.contains("DEF"));
         // An instance is named after its blueprint.
         st.selected = None;
         let a = st.instance_blueprint("res://blueprints/coin.jblueprint").unwrap();

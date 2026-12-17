@@ -147,7 +147,7 @@ cut = FALSE
 hp = 3
 hurt_time = 0
 
-DEF on_create() {
+def on_create() {
 	GLOBAL.player = self.id
 	GLOBAL.checkpoint_x = self.x
 	GLOBAL.checkpoint_y = self.y
@@ -155,12 +155,12 @@ DEF on_create() {
 	EMIT("health_changed", hp, max_hp)
 }
 
-DEF approach(v, to, step) {
+def approach(v, to, step) {
 	IF v < to { RETURN MIN(v + step, to) }
 	RETURN MAX(v - step, to)
 }
 
-DEF on_physics(dt) {
+def on_physics(dt) {
 	dir = AXIS("left_x")
 	IF ABS(dir) < 0.2 { dir = 0 }
 	IF KEY_DOWN("move_left") { dir = -1 }
@@ -200,7 +200,7 @@ DEF on_physics(dt) {
 	GLOBAL hurt_time = MAX(0, hurt_time - dt)
 }
 
-DEF respawn() {
+def respawn() {
 	self.x = GLOBAL.checkpoint_x
 	self.y = GLOBAL.checkpoint_y
 	GLOBAL vx = 0
@@ -210,7 +210,7 @@ DEF respawn() {
 	EMIT("player_respawned")
 }
 
-DEF on_player_hurt(amount) {
+def on_player_hurt(amount) {
 	IF hurt_time > 0 { RETURN }
 	GLOBAL hp -= amount
 	GLOBAL hurt_time = 1
@@ -223,18 +223,18 @@ DEF on_player_hurt(amount) {
 	GLOBAL vy = 0 - jump * 0.5
 }
 
-DEF on_heal(amount) {
+def on_heal(amount) {
 	GLOBAL hp = MIN(max_hp, hp + amount)
 	EMIT("health_changed", hp, max_hp)
 }
 
-DEF on_bounce(strength) {
+def on_bounce(strength) {
 	GLOBAL vy = 0 - strength
 	GLOBAL since_floor = coyote + 1
 	GLOBAL cut = TRUE
 }
 
-DEF on_checkpoint(x, y) {
+def on_checkpoint(x, y) {
 	GLOBAL.checkpoint_x = x
 	GLOBAL.checkpoint_y = y
 }
@@ -268,7 +268,7 @@ vy = 0
 hp = 3
 hurt_time = 0
 
-DEF on_create() {
+def on_create() {
 	GLOBAL.player = self.id
 	GLOBAL.checkpoint_x = self.x
 	GLOBAL.checkpoint_y = self.y
@@ -276,12 +276,12 @@ DEF on_create() {
 	EMIT("health_changed", hp, max_hp)
 }
 
-DEF approach(v, to, step) {
+def approach(v, to, step) {
 	IF v < to { RETURN MIN(v + step, to) }
 	RETURN MAX(v - step, to)
 }
 
-DEF on_physics(dt) {
+def on_physics(dt) {
 	mx = AXIS("left_x")
 	my = AXIS("left_y")
 	IF ABS(mx) < 0.2 { mx = 0 }
@@ -301,7 +301,7 @@ DEF on_physics(dt) {
 	GLOBAL hurt_time = MAX(0, hurt_time - dt)
 }
 
-DEF on_player_hurt(amount) {
+def on_player_hurt(amount) {
 	IF hurt_time > 0 { RETURN }
 	GLOBAL hp -= amount
 	GLOBAL hurt_time = 1
@@ -315,12 +315,12 @@ DEF on_player_hurt(amount) {
 	EMIT("health_changed", hp, max_hp)
 }
 
-DEF on_heal(amount) {
+def on_heal(amount) {
 	GLOBAL hp = MIN(max_hp, hp + amount)
 	EMIT("health_changed", hp, max_hp)
 }
 
-DEF on_checkpoint(x, y) {
+def on_checkpoint(x, y) {
 	GLOBAL.checkpoint_x = x
 	GLOBAL.checkpoint_y = y
 }
@@ -358,7 +358,7 @@ yaw = 0
 pitch = 0
 hp = 3
 
-DEF on_create() {
+def on_create() {
 	GLOBAL.player = self.id
 	GLOBAL.checkpoint_x = self.x
 	GLOBAL.checkpoint_y = self.y
@@ -369,11 +369,11 @@ DEF on_create() {
 	EMIT("health_changed", hp, max_hp)
 }
 
-DEF on_destroy() {
+def on_destroy() {
 	MOUSE_LOCK(FALSE)
 }
 
-DEF on_step(dt) {
+def on_step(dt) {
 	IF KEY_PRESSED("escape") { MOUSE_LOCK(FALSE) }
 	GLOBAL yaw -= MOUSE_DX() * sensitivity + AXIS("right_x") * 150 * dt
 	GLOBAL pitch -= MOUSE_DY() * sensitivity + AXIS("right_y") * 150 * dt
@@ -382,11 +382,11 @@ DEF on_step(dt) {
 	SET("Head", "rotation_x", pitch)
 }
 
-DEF on_mouse_pressed(button, x, y) {
+def on_mouse_pressed(button, x, y) {
 	MOUSE_LOCK(TRUE)
 }
 
-DEF on_physics(dt) {
+def on_physics(dt) {
 	fx = AXIS("left_x")
 	fz = AXIS("left_y")
 	IF ABS(fx) < 0.2 { fx = 0 }
@@ -410,7 +410,7 @@ DEF on_physics(dt) {
 	IF self.y < -50 { respawn() }
 }
 
-DEF respawn() {
+def respawn() {
 	self.x = GLOBAL.checkpoint_x
 	self.y = GLOBAL.checkpoint_y
 	self.z = GLOBAL_OR("checkpoint_z", 0)
@@ -419,13 +419,13 @@ DEF respawn() {
 	EMIT("health_changed", hp, max_hp)
 }
 
-DEF on_player_hurt(amount) {
+def on_player_hurt(amount) {
 	GLOBAL hp -= amount
 	IF hp <= 0 { respawn() }
 	EMIT("health_changed", hp, max_hp)
 }
 
-DEF on_bounce(strength) {
+def on_bounce(strength) {
 	GLOBAL vy = strength / 60
 }
 "##;
@@ -448,20 +448,20 @@ score = 0
 hp = -1
 max_hp = 0
 
-DEF show() {
+def show() {
 	t = "Score " + STR(score)
 	IF hp >= 0 { t = t + "    Health " + STR(hp) + " / " + STR(max_hp) }
 	SET(self.id, "text", t)
 }
 
-DEF on_create() { show() }
+def on_create() { show() }
 
-DEF on_score_changed(value) {
+def on_score_changed(value) {
 	GLOBAL score = value
 	show()
 }
 
-DEF on_health_changed(value, most) {
+def on_health_changed(value, most) {
 	GLOBAL hp = value
 	GLOBAL max_hp = most
 	show()
@@ -490,12 +490,12 @@ value = 1
 start_y = self.y
 t = RANDOM(0, 100) / 10
 
-DEF on_step(dt) {
+def on_step(dt) {
 	GLOBAL t += dt
 	self.y = start_y + SIN(t * 180) * 5
 }
 
-DEF on_collide_start(other) {
+def on_collide_start(other) {
 	IF other !== GLOBAL_OR("player", NULL) { RETURN }
 	GLOBAL.score = GLOBAL_OR("score", 0) + value
 	EMIT("score_changed", GLOBAL.score)
@@ -519,7 +519,7 @@ const HEART: &str = r##">> A heart (a GEX prefab): the player touching it gets `
 
 amount = 1
 
-DEF on_collide_start(other) {
+def on_collide_start(other) {
 	IF other !== GLOBAL_OR("player", NULL) { RETURN }
 	EMIT("heal", amount)
 	DESTROY(self.id)
@@ -543,7 +543,7 @@ const KEY: &str = r##">> A key (a GEX prefab): the player taking it EMITs key_ta
 
 lock = ""
 
-DEF on_collide_start(other) {
+def on_collide_start(other) {
 	IF other !== GLOBAL_OR("player", NULL) { RETURN }
 	EMIT("key_taken", lock)
 	DESTROY(self.id)
@@ -569,15 +569,15 @@ coins = 5
 player_here = FALSE
 opened = FALSE
 
-DEF on_collide_start(other) {
+def on_collide_start(other) {
 	IF other == GLOBAL_OR("player", NULL) { GLOBAL player_here = TRUE }
 }
 
-DEF on_collide_end(other) {
+def on_collide_end(other) {
 	IF other == GLOBAL_OR("player", NULL) { GLOBAL player_here = FALSE }
 }
 
-DEF on_step(dt) {
+def on_step(dt) {
 	IF opened OR player_here == FALSE { RETURN }
 	IF KEY_PRESSED("interact") {
 		GLOBAL opened = TRUE
@@ -624,7 +624,7 @@ start_x = self.x
 start_y = self.y
 t = 0
 
-DEF on_physics(dt) {
+def on_physics(dt) {
 	GLOBAL t += dt
 	>> 0 to 1 and back, easing at the ends.
 	k = 0.5 - COS(t / seconds * 180) / 2
@@ -650,7 +650,7 @@ const DOOR: &str = r##">> A door (a GEX prefab): opens (goes away) when a Key wi
 
 lock = ""
 
-DEF on_key_taken(which) {
+def on_key_taken(which) {
 	IF lock == "" OR which == "" OR which == lock { DESTROY(self.id) }
 }
 "##;
@@ -671,7 +671,7 @@ const PAD: &str = r##">> A jump pad (a GEX prefab): throws the player up (EMITs 
 
 strength = 900
 
-DEF on_collide_start(other) {
+def on_collide_start(other) {
 	IF other == GLOBAL_OR("player", NULL) { EMIT("bounce", strength) }
 }
 "##;
@@ -691,7 +691,7 @@ const CHECK_BP: &str = r##"(
 const CHECK: &str = r##">> A checkpoint (a GEX prefab): touching it makes it where the player comes back to
 >> (EMITs checkpoint with its place).
 
-DEF on_collide_start(other) {
+def on_collide_start(other) {
 	IF other !== GLOBAL_OR("player", NULL) { RETURN }
 	EMIT("checkpoint", self.x, self.y)
 	SET("Look", "color", "#60e080")
@@ -716,7 +716,7 @@ const GOAL: &str = r##">> A goal (a GEX prefab): the player touching it EMITs le
 next = ""
 done = FALSE
 
-DEF on_collide_start(other) {
+def on_collide_start(other) {
 	IF done OR other !== GLOBAL_OR("player", NULL) { RETURN }
 	GLOBAL done = TRUE
 	EMIT("level_done")
@@ -743,7 +743,7 @@ const HAZARD: &str = r##">> Something that hurts (a GEX prefab): the player touc
 
 damage = 1
 
-DEF on_collide_start(other) {
+def on_collide_start(other) {
 	IF other == GLOBAL_OR("player", NULL) { EMIT("player_hurt", damage) }
 }
 "##;
@@ -774,7 +774,7 @@ careful = TRUE      >> turns around at ledges instead of walking off
 dir = -1
 vy = 0
 
-DEF on_physics(dt) {
+def on_physics(dt) {
 	GLOBAL vy = MIN(vy + gravity * dt, 900)
 	half_w = GET(self.id, "width") / 2
 	half_h = GET(self.id, "height") / 2
@@ -786,7 +786,7 @@ DEF on_physics(dt) {
 	IF on_floor { GLOBAL vy = 0 }
 }
 
-DEF on_collide_start(other) {
+def on_collide_start(other) {
 	IF other == GLOBAL_OR("player", NULL) { EMIT("player_hurt", damage) }
 }
 "##;
@@ -810,11 +810,11 @@ every = 3
 limit = 0
 made = 0
 
-DEF on_create() {
+def on_create() {
 	TIMER("spawn", every, TRUE)
 }
 
-DEF on_timer_spawn() {
+def on_timer_spawn() {
 	IF what == "" OR (limit > 0 AND made >= limit) { RETURN }
 	SPAWN(what, self.x, self.y, 0, NULL)
 	GLOBAL made += 1
@@ -842,11 +842,11 @@ const COIN3D: &str = r##">> A 3D coin (a GEX prefab): spins; the player touching
 value = 1
 spin = 120
 
-DEF on_step(dt) {
+def on_step(dt) {
 	self.rotation_y += spin * dt
 }
 
-DEF on_collide_start(other) {
+def on_collide_start(other) {
 	IF other !== GLOBAL_OR("player", NULL) { RETURN }
 	GLOBAL.score = GLOBAL_OR("score", 0) + value
 	EMIT("score_changed", GLOBAL.score)

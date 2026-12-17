@@ -176,7 +176,7 @@ impl EditorState {
         let scripts = self.tree.objects[id].scripts.clone();
         let has = |s: &&String| {
             let text = self.scripts.get(*s).map(|o| o.text.clone()).or_else(|| self.project.read_text(s).ok()).unwrap_or_default();
-            text.lines().any(|l| l.trim_start().strip_prefix("DEF ").is_some_and(|r| r.trim_start().starts_with(&def)))
+            text.lines().any(|l| gex_script::casing::def_rest(l).is_some_and(|r| r.starts_with(&def)))
         };
         let have = scripts.iter().find(has).or_else(|| scripts.iter().find(|s| s.rsplit('/').next() == Some(wanted.as_str()))).cloned();
         if let Some(res) = have.or_else(|| self.new_script_named(id, &event, false)) {
@@ -266,7 +266,7 @@ impl EditorState {
         let Some(s) = self.scripts.get_mut(res) else { return };
         let line = s.text.lines().position(|l| {
             let l = l.trim_start();
-            l.strip_prefix("DEF ").is_some_and(|r| r.trim_start().starts_with(&format!("{}(", name)))
+            gex_script::casing::def_rest(l).is_some_and(|r| r.starts_with(&format!("{}(", name)))
         });
         let line = match line {
             Some(l) => l + 1,
@@ -275,7 +275,7 @@ impl EditorState {
                     s.text.push('\n');
                 }
                 let at = s.text.lines().count() + 2;
-                s.text.push_str(&format!("\nDEF {} {{\n\t\n}}\n", signature));
+                s.text.push_str(&format!("\ndef {} {{\n\t\n}}\n", signature));
                 at
             }
         };

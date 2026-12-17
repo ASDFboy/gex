@@ -143,6 +143,22 @@ fn own_in(c: &[char], ws: &[(usize, usize)]) -> HashSet<String> {
     own
 }
 
+/// What follows the keyword on a line that defines a function: `DEF name(...)`, also
+/// `FUNC` and `GLOBAL DEF`, in capitals or small letters (`def on_step(dt)`). `None` if the
+/// line doesn't start a function.
+pub fn def_rest(line: &str) -> Option<&str> {
+    let l = line.trim_start();
+    let l = strip_word(l, "GLOBAL").map(str::trim_start).unwrap_or(l);
+    strip_word(l, "DEF").or_else(|| strip_word(l, "FUNC")).map(str::trim_start)
+}
+
+/// `l` after the keyword `kw` (written in capitals or small letters) and a space.
+fn strip_word<'a>(l: &'a str, kw: &str) -> Option<&'a str> {
+    let head = l.get(..kw.len())?;
+    let rest = &l[kw.len()..];
+    ((head == kw || head == kw.to_ascii_lowercase()) && rest.starts_with([' ', '\t'])).then_some(rest)
+}
+
 /// Where the next character that isn't a space or tab is.
 fn next_index(c: &[char], mut i: usize) -> usize {
     while i < c.len() && (c[i] == ' ' || c[i] == '\t') {

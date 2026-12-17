@@ -332,7 +332,7 @@ impl EditorState {
         let _ = gex_core::disk::create_dir_all(self.project.res_to_path(dir)?);
         let res = crate::files::free_name(&self.project, dir, if neo { "new_script.neo" } else { "new_script.jlb" })?;
         let path = self.project.res_to_path(&res)?;
-        let text = if neo { gex_core::neo::to_text(&gex_core::neo::new_sheet()) } else { ">> Attach this to an object in the Events panel.\n\nDEF on_create() {\n\t\n}\n".to_string() };
+        let text = if neo { gex_core::neo::to_text(&gex_core::neo::new_sheet()) } else { ">> Attach this to an object in the Events panel.\n\ndef on_create() {\n\t\n}\n".to_string() };
         if let Err(e) = gex_core::disk::write(&path, text) {
             self.log(LogKind::Error, e.to_string());
             return None;

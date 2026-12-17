@@ -240,7 +240,7 @@ pub fn events(ui: &mut egui::Ui, st: &mut EditorState) {
         let text = st.script_jlb(res);
         // In the order they're written.
         let found = gex_script::world::scan_handlers_text(&text);
-        let mut handlers: Vec<(usize, String)> = found.into_iter().filter_map(|h| text.lines().position(|l| l.trim_start().strip_prefix("DEF ").is_some_and(|r| r.trim_start().starts_with(&format!("{}(", h)))).map(|l| (l + 1, h))).collect();
+        let mut handlers: Vec<(usize, String)> = found.into_iter().filter_map(|h| text.lines().position(|l| gex_script::casing::def_rest(l).is_some_and(|r| r.starts_with(&format!("{}(", h)))).map(|l| (l + 1, h))).collect();
         handlers.sort();
         for (line, h) in handlers {
             any = true;

@@ -13,6 +13,20 @@ use crate::value::*;
 
 thread_local! {
     static NAMES: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    static ANY_CASE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Lets a host's own names use capital letters on this thread (`Score`, `MAX_SPEED`,
+/// `spawnEnemy`), where the language itself wants them lowercase. Keywords and built-ins
+/// stay what they are: a word in ALL CAPS that the language or the host knows is still that
+/// command, and anything else is a name.
+pub fn any_case_names(on: bool) {
+    ANY_CASE.with(|a| a.set(on));
+}
+
+/// Whether `any_case_names` is on for this thread.
+pub fn any_case() -> bool {
+    ANY_CASE.with(|a| a.get())
 }
 
 /// Adds command names the lexer and parser accept on this thread. Each name must be
