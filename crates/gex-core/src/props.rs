@@ -252,7 +252,7 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (Body2D | Body3D, "vx") | (Body2D | Body3D, "vy") | (Body3D, "vz") => p(&[], None, "Its velocity (live: set it to push the body)."),
         (Body2D | Body3D, "on_floor") => p(&[], None, "TRUE while it rests on something (read it from scripts)."),
         (Collider2D, "shape") => p(&["box", "circle", "capsule", "polygon"], None, "The area's shape: box (width x height), circle (radius), capsule (height tall, radius round; turn it to lie down) or polygon (its points)."),
-        (Collider2D, "points") => p(&[], None, "A polygon's corners in order, in pixels from the top-left of its width x height box: \"16,0 32,32 0,32\". It can be any outline (dents too). Fewer than 3: a triangle filling the box. Only used when shape is polygon."),
+        (Collider2D, "points") => p(&[], None, "A polygon's corners in order, in pixels from the top-left of its width x height box: \"16,0 32,32 0,32\". It can be any outline (dents too). Fewer than 3: a triangle filling the box. Only used when shape is polygon. In the view, drag a selected polygon's corners, drag the dot in an edge's middle to add a corner, double-click a corner to take it away."),
         (Collider3D, "shape") => p(&["box", "sphere", "capsule", "cylinder"], None, "The area's shape: box (width x height x depth), sphere (radius), capsule or cylinder (height tall, radius round, standing up)."),
         // ---- size and text, shared ----
         (Panel, "radius") => p(&[], Some((0.0, 64.0)), "How round its corners are, in pixels (0: square)."),

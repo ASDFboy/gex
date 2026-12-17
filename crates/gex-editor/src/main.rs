@@ -40,6 +40,7 @@ mod launcher;
 mod docs;
 mod icons;
 mod viewport;
+mod poly_edit;
 mod workspace;
 mod sprites;
 mod update;

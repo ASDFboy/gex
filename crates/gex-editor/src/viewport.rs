@@ -747,6 +747,8 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     if !playing && !painting {
         let drag_id = egui::Id::new("viewport drag");
         let ctrl = ui.input(|i| i.modifiers.command);
+        // A polygon collider's corner handles come first.
+        let poly_took = crate::poly_edit::input(ui, st, &resp, &cams, &to_px, ppp);
         // The handles on the selected object.
         // (None for UI that a Row, Column, Grid or ScrollBox places: its position isn't used.)
         let placed = |s: ObjectId| st.tree.objects[s].parent.is_some_and(|p| st.tree.objects[p].kind.is_layout());
@@ -761,7 +763,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
             (None, Some(g), _) => Some((g, None)),
             _ => None,
         };
-        if resp.drag_started_by(egui::PointerButton::Primary) {
+        if resp.drag_started_by(egui::PointerButton::Primary) && !poly_took {
             // Where the button went down (the pointer may already have moved on).
             if let Some(pp) = ui.input(|i| i.pointer.press_origin()).or(pointer) {
                 let grabbed = giz.and_then(|g| g.hit(&cams, to_px(pp), ppp).map(|h| (g, h)));
@@ -950,7 +952,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
                 st.end_change(same);
             }
         }
-        if resp.clicked() {
+        if resp.clicked() && !poly_took {
             if let Some(pp) = pointer.filter(|pp| giz.is_none_or(|g| g.hit(&cams, to_px(*pp), ppp).is_none())) {
                 let hit = pick(st, &list, &cams, to_px(pp));
                 match (hit, ctrl) {
@@ -1091,6 +1093,9 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     }
     if let Some((g, lit)) = gizmo_draw {
         g.paint(&ui.painter_at(rect), &cams, rect.min, ppp, lit);
+    }
+    if !playing {
+        crate::poly_edit::paint(&ui.painter_at(rect), st, &cams, rect.min, ppp, pointer.map(to_px));
     }
     if let Some(corners) = tile_box {
         let pts: Vec<Pos2> = corners.iter().map(|p| {
