@@ -102,6 +102,8 @@ pub struct FrameInput {
     pub buttons: HashSet<String>,
     /// Mouse wheel movement this frame (positive is up).
     pub wheel: f32,
+    /// Sideways wheel movement this frame (tilting the wheel, a touchpad; positive is right).
+    pub wheel_x: f32,
     /// Raw mouse movement since the last frame (works while the mouse is locked).
     pub mouse_delta: [f32; 2],
     /// Gamepad sticks and triggers: "left_x", "left_y", "right_x", "right_y", "lt", "rt".
@@ -200,6 +202,7 @@ pub struct WorldState {
     pub vfs: gex_assets::Vfs,
     pub axes: HashMap<String, f32>,
     pub wheel: f32,
+    pub wheel_x: f32,
     pub mouse_delta: [f32; 2],
     /// Fingers on the screen this frame (TOUCHES()).
     pub touches: Vec<(u64, [f32; 2])>,

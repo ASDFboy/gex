@@ -94,6 +94,11 @@ pub struct Playing {
     /// Keys pressed since the last frame request (so a quick tap isn't missed).
     pub taps: HashSet<String>,
     pub wheel: f32,
+    pub wheel_x: f32,
+    /// Keys held, by where they are on the keyboard (what `keys` is made from).
+    pub key_reader: gex_player::keys::Keys,
+    /// Fingers on a touch screen over the game (already placed in the world).
+    pub fingers: gex_player::touch::Fingers,
     pub ui_events: Vec<gex_script::UiEvent>,
     pub axes: std::collections::HashMap<String, f32>,
     pub mouse: [f32; 2],

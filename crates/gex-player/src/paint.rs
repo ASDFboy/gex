@@ -1,71 +1,13 @@
 //! Drawing a game into an egui window: the render list through gex-render, then the picture,
 //! 3D labels and the fade; and the keys and buttons the game sees.
 
-use std::collections::HashSet;
-
 use eframe::egui::{self, Color32, Pos2, Rect};
 use egui_wgpu::wgpu;
 use gex_core::glam::Vec2;
 use gex_core::render::RenderList;
 use gex_render::{Cameras, Overlay, Renderer};
 
-/// egui key → the key names .jlb uses.
-pub fn key_name(k: egui::Key) -> Option<String> {
-    use egui::Key::*;
-    Some(match k {
-        ArrowLeft => "left".into(),
-        ArrowRight => "right".into(),
-        ArrowUp => "up".into(),
-        ArrowDown => "down".into(),
-        Space => "space".into(),
-        Enter => "enter".into(),
-        Escape => "escape".into(),
-        Tab => "tab".into(),
-        Backspace => "backspace".into(),
-        Delete => "delete".into(),
-        Insert => "insert".into(),
-        Home => "home".into(),
-        End => "end".into(),
-        PageUp => "pageup".into(),
-        PageDown => "pagedown".into(),
-        _ => {
-            let n = k.name();
-            if (n.len() == 1 && n.chars().all(|c| c.is_ascii_alphanumeric())) || (n.starts_with('F') && n[1..].parse::<u32>().is_ok()) {
-                n.to_ascii_lowercase()
-            } else {
-                return None;
-            }
-        }
-    })
-}
-
-pub fn input_keys(i: &egui::InputState) -> HashSet<String> {
-    let mut keys: HashSet<String> = i.keys_down.iter().filter_map(|k| key_name(*k)).collect();
-    if i.modifiers.shift {
-        keys.insert("shift".into());
-    }
-    if i.modifiers.ctrl {
-        keys.insert("ctrl".into());
-    }
-    if i.modifiers.alt {
-        keys.insert("alt".into());
-    }
-    keys
-}
-
-pub fn mouse_buttons(i: &egui::InputState) -> HashSet<String> {
-    let mut b = HashSet::new();
-    if i.pointer.primary_down() {
-        b.insert("left".to_string());
-    }
-    if i.pointer.secondary_down() {
-        b.insert("right".to_string());
-    }
-    if i.pointer.middle_down() {
-        b.insert("middle".to_string());
-    }
-    b
-}
+pub use crate::keys::mouse_buttons;
 
 /// Renders a list into the viewport texture and paints it (plus labels) into `rect`.
 /// The color of the bars around a scaled game picture.

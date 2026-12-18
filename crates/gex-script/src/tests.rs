@@ -2191,6 +2191,25 @@ fn touches_give_every_finger() {
     assert_eq!(prop_of(&g, "Root", "n"), Some(Variant::Num(0.0)));
 }
 
+/// Every key reaches scripts: punctuation by character or name (and its on_press_ event), "any",
+/// KEYS_PRESSED, the side mouse buttons and the sideways wheel.
+#[test]
+fn every_key_and_input_reaches_scripts() {
+    let blueprint = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://p.jlb"]))"#;
+    let p = "self.waits = 0\ndef on_press_period() {\n\tself.waits += 1\n}\ndef on_step(dt) {\n\tself.dot = KEY_PRESSED(\".\")\n\tself.help = KEY_DOWN(\"?\") AND KEY_DOWN(\"question\")\n\tself.any = KEY_DOWN(\"any\")\n\tself.list = LEN(KEYS_PRESSED())\n\tself.back = KEY_DOWN(\"mouse_back\")\n\tself.side = MOUSE_WHEEL_X()\n}\n";
+    let pr = project("every_key", &[("main.jblueprint", blueprint), ("p.jlb", p)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    let keys: HashSet<String> = ["period".to_string(), "question".to_string()].into();
+    g.step(crate::FrameInput { dt: 1.0 / 60.0, keys, buttons: ["back".to_string()].into(), wheel_x: 1.5, ..Default::default() });
+    for (k, v) in [("dot", Variant::Bool(true)), ("help", Variant::Bool(true)), ("any", Variant::Bool(true)), ("list", Variant::Num(3.0)), ("back", Variant::Bool(true)), ("side", Variant::Num(1.5)), ("waits", Variant::Num(1.0))] {
+        assert_eq!(prop_of(&g, "Root", k), Some(v), "{k}");
+    }
+    g.step(crate::FrameInput { dt: 1.0 / 60.0, ..Default::default() });
+    for (k, v) in [("dot", Variant::Bool(false)), ("any", Variant::Bool(false)), ("list", Variant::Num(0.0)), ("side", Variant::Num(0.0)), ("waits", Variant::Num(1.0))] {
+        assert_eq!(prop_of(&g, "Root", k), Some(v), "{k}");
+    }
+}
+
 /// Keys move the UI focus between buttons and press the focused one; FOCUSED() tells which.
 #[test]
 fn keys_move_the_ui_focus_and_press() {

@@ -12,6 +12,10 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             Ok(Value::Bool(crate::hit::point_on(st, id, p, truthy(a.get(3), false))))
         }
         "MOUSE_WHEEL" => Ok(num(st.wheel as f64)),
+        "MOUSE_WHEEL_X" => Ok(num(st.wheel_x as f64)),
+        // Every key, pad button and mouse button held / pressed this frame, by name.
+        "KEYS_DOWN" => Ok(jlb::embed::list_table(st.input.held().iter().map(|k| Value::text(k)).collect())),
+        "KEYS_PRESSED" => Ok(jlb::embed::list_table(st.input.just_pressed().iter().map(|k| Value::text(k)).collect())),
         "FOCUS" => {
             st.ui_focus = match a.first() {
                 None | Some(Value::Null) => None,

@@ -18,7 +18,7 @@ use crate::theme;
 
 const SEL: [f32; 4] = [0.4, 0.75, 0.96, 1.0];
 
-pub use gex_player::paint::{bar_color, input_keys, key_name, mouse_buttons, paint_fade, paint_list, ui_mapping, ui_visible};
+pub use gex_player::paint::{bar_color, mouse_buttons, paint_fade, paint_list, ui_mapping, ui_visible};
 
 fn grid_2d(o: &mut Overlay, cams: &Cameras) {
     let g = crate::view_tools::prefs().grid;
@@ -641,7 +641,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
 
     // ---- input ----
     let (scroll, pointer, delta, secondary, middle, shift, keys) = ui.input(|i| {
-        (i.smooth_scroll_delta.y, i.pointer.hover_pos(), i.pointer.delta(), i.pointer.secondary_down(), i.pointer.middle_down(), i.modifiers.shift, input_keys(i))
+        (i.smooth_scroll_delta.y, i.pointer.hover_pos(), i.pointer.delta(), i.pointer.secondary_down(), i.pointer.middle_down(), i.modifiers.shift, i.keys_down.iter().map(|k| gex_player::keys::name(*k)).collect::<HashSet<&str>>())
     });
     if resp.clicked() || resp.drag_started() {
         resp.request_focus();
@@ -649,6 +649,11 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     // The app's shortcuts still work while the view has focus (it isn't a text field).
     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("gex viewport id"), resp.id));
     if let Some(p) = &mut st.playing {
+        // Every key the game can see (the tracker is fed every frame so no key lets go unseen).
+        let (keys, taps) = ui.input(|i| {
+            p.key_reader.read(i);
+            (p.key_reader.down(i.modifiers), p.key_reader.take_taps())
+        });
         // Feed the game while the view has focus (or holds the mouse).
         if (p.locked || std::mem::take(&mut p.focus_view)) && !resp.has_focus() {
             resp.request_focus();
@@ -664,9 +669,6 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
             }
             if resp.has_focus() {
                 // Keys tapped between two frames still count as pressed once.
-                let taps: Vec<String> = ui.input(|i| {
-                    i.events.iter().filter_map(|e| match e { egui::Event::Key { key, pressed: true, .. } => key_name(*key), _ => None }).collect()
-                });
                 p.keys.retain(|k| keys.contains(k) || p.taps.contains(k));
                 p.taps.extend(taps);
                 p.keys.extend(keys.iter().cloned());
@@ -675,7 +677,14 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
             }
             p.buttons = if resp.hovered() || p.locked { ui.input(mouse_buttons) } else { HashSet::new() };
             if resp.hovered() && game_cam {
-                p.wheel += scroll / 50.0;
+                let w = ui.input(gex_player::keys::wheel);
+                p.wheel += w[1];
+                p.wheel_x += w[0];
+                // Fingers on a touch screen (the browser editor on a tablet), placed in the world.
+                ui.input(|i| p.fingers.read_with(&i.events, |pp| {
+                    let m = cams.screen_to_2d(gv.to_render(to_px(pp)));
+                    egui::pos2(m.x, m.y)
+                }));
             }
             if let Some(pp) = pointer {
                 let m = cams.screen_to_2d(gv.to_render(to_px(pp)));

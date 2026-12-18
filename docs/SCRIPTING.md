@@ -168,11 +168,29 @@ Collisions: a `Collider2D` reports for its parent (or for itself, if it has scri
 Sprite2D with a Collider2D child gets the events. Bodies (`Body2D`, `Body3D`) report for
 themselves.
 
-Key names: `"a"`–`"z"`, `"0"`–`"9"`, `"f1"`…, `"space"`, `"enter"`, `"escape"`, `"tab"`,
-`"backspace"`, `"left"`, `"right"`, `"up"`, `"down"`, `"shift"`, `"ctrl"`, `"alt"`. Mouse buttons
-work with `KEY_DOWN` too: `"mouse_left"`, `"mouse_right"`, `"mouse_middle"`. Gamepad buttons are
-keys named `"pad_a"`, `"pad_b"`, `"pad_x"`, `"pad_y"`, `"pad_lb"`, `"pad_rb"`, `"pad_lt"`,
-`"pad_rt"`, `"pad_start"`, `"pad_select"`, `"pad_up"`/`"pad_down"`/`"pad_left"`/`"pad_right"`;
+Key names: every key has one. `"a"`–`"z"`, `"0"`–`"9"`, `"f1"`–`"f24"`, `"space"`, `"enter"`,
+`"escape"`, `"tab"`, `"backspace"`, `"delete"`, `"insert"`, `"home"`, `"end"`, `"pageup"`,
+`"pagedown"`, `"left"`, `"right"`, `"up"`, `"down"`. Punctuation by the character it types or its
+name: `"."`/`"period"`, `","`/`"comma"`, `"/"`/`"slash"`, `"?"`/`"question"`, `";"`/`"semicolon"`,
+`":"`/`"colon"`, `"'"`/`"quote"`, `"-"`/`"minus"`, `"="`/`"equals"`, `"+"`/`"plus"`,
+`"["`/`"open_bracket"`, `"]"`/`"close_bracket"`, `"\\"`/`"backslash"`, `` "`" ``/`"backtick"`,
+`"!"`/`"exclaim"`, `"@"`/`"at"`, `"#"`/`"hash"`...; any other character a keyboard types works as
+itself (`"é"`). Shifted characters are their own keys (`"?"` is Shift+/ on most keyboards); digits
+still count with Shift. Events use the names: `on_press_period()`, `on_press_question()`.
+Modifiers: `"shift"`, `"ctrl"`, `"alt"`, `"super"` (Windows/Cmd key) for either side, or
+`"left_shift"`, `"right_shift"`, `"left_ctrl"`, `"right_ctrl"`, `"left_alt"`, `"right_alt"`,
+`"left_super"`, `"right_super"`. Number pad: `"numpad0"`–`"numpad9"`, `"numpad_plus"`,
+`"numpad_minus"`, `"numpad_multiply"`, `"numpad_divide"`, `"numpad_decimal"`, `"numpad_enter"`
+(its digits also count as `"0"`–`"9"` with Num Lock on). Others: `"capslock"`, `"numlock"`,
+`"scrolllock"`, `"printscreen"`, `"pause"`, `"menu"`, `"media_play_pause"`, `"media_next"`,
+`"media_previous"`, `"media_stop"`, `"volume_up"`, `"volume_down"`, `"volume_mute"`,
+`"browser_back"`, `"browser_forward"`, `"intl_backslash"`... `"any"` is any key, pad button or
+mouse button; `KEYS_DOWN()` / `KEYS_PRESSED()` list them by name. Common other names work too
+(`"esc"`, `"return"`, `"cmd"`, `"lshift"`, `"altgr"`, `"kp5"`). Mouse buttons work with
+`KEY_DOWN` too: `"mouse_left"`, `"mouse_right"`, `"mouse_middle"`, `"mouse_back"`,
+`"mouse_forward"`. Gamepad buttons are keys named `"pad_a"`, `"pad_b"`, `"pad_x"`, `"pad_y"`,
+`"pad_lb"`, `"pad_rb"`, `"pad_lt"`, `"pad_rt"`, `"pad_ls"`, `"pad_rs"`, `"pad_start"`,
+`"pad_select"`, `"pad_home"`, `"pad_up"`/`"pad_down"`/`"pad_left"`/`"pad_right"`;
 sticks are `AXIS("left_x")` and friends. Those are any pad's; for local multiplayer each pad also
 has its own, numbered in the order they were plugged in: `"pad1_a"`, `"pad2_start"`,
 `AXIS("pad2_left_x")`. Pads work on Windows, Linux, macOS, the web (after the player presses a
@@ -331,14 +349,16 @@ blueprint's sprites and labels by layer, in the order they were drawn.
 
 | Command | |
 |---|---|
-| `KEY_DOWN(key)` | TRUE while a key is held (mouse buttons: "mouse_left", "mouse_right", "mouse_middle") |
+| `KEY_DOWN(key)` | TRUE while a key is held: any key (see key names above), mouse button, pad button, input action, or `"any"` |
 | `KEY_PRESSED(key)` | TRUE on the frame a key went down |
 | `KEY_RELEASED(key)` | TRUE on the frame a key went up |
+| `KEYS_DOWN()` / `KEYS_PRESSED()` | every key, pad button and mouse button held now / that went down this frame, as a list of names (for "press a key" screens and rebinding) |
 | `MOUSE_X()` | mouse x in game coordinates |
 | `MOUSE_SCREEN_X()` / `MOUSE_SCREEN_Y()` | the mouse in screen space (the window's pixels, whatever the camera does) |
 | `SET_CURSOR(file, x, y)` | a picture as the mouse pointer (x, y its hot spot); `"hidden"` hides it; NULL brings the normal one back |
 | `MOUSE_Y()` | mouse y in game coordinates |
 | `MOUSE_WHEEL()` | how far the wheel turned this frame |
+| `MOUSE_WHEEL_X()` | how far the wheel went sideways this frame (tilting wheel, touchpad): positive is right |
 | `FOCUS(object)` | puts the keyboard and gamepad focus on a Button, Checkbox or Slider (`NULL`: none): arrows / d-pad / left stick move it, Enter / Space / A presses; Project settings → Display → `ui_navigation` does it without FOCUS |
 | `FOCUSED()` | the UI object with the focus, or `NULL` |
 | `TOUCHES()` | every finger on a touch screen: a list of `{id, x, y}` (in the world, like `MOUSE_X`); `id` stays while that finger stays down |

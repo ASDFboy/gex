@@ -26,11 +26,11 @@ impl Pads {
 }
 
 /// Names for raw pads: (id, button bits a b x y lb rb lt rt select start ls rs up down left
-/// right, axes [left x, left y, right x, right y, lt, rt, hat x, hat y]); a hat works as the
+/// right home, axes [left x, left y, right x, right y, lt, rt, hat x, hat y]); a hat works as the
 /// d-pad. (Android's sticks already have y growing downward, like GEX.)
 #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 fn raw_pads(slots: &mut Vec<Option<i32>>, pads: &[(i32, u32, [f32; 8])]) -> (HashSet<String>, HashMap<String, f32>) {
-    const NAMES: [&str; 16] = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "select", "start", "ls", "rs", "up", "down", "left", "right"];
+    const NAMES: [&str; 17] = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "select", "start", "ls", "rs", "up", "down", "left", "right", "home"];
     let mut keys = HashSet::new();
     let mut axes: HashMap<String, f32> = HashMap::new();
     number_pads(slots, &pads.iter().map(|p| p.0).collect::<Vec<_>>());
@@ -40,7 +40,7 @@ fn raw_pads(slots: &mut Vec<Option<i32>>, pads: &[(i32, u32, [f32; 8])]) -> (Has
         let own = format!("pad{}_", i + 1);
         let hat = [a[7] < -0.5, a[7] > 0.5, a[6] < -0.5, a[6] > 0.5];
         for (b, name) in NAMES.iter().enumerate() {
-            let down = bits & (1 << b) != 0 || (b >= 12 && hat[b - 12]) || (b == 6 && a[4] > 0.5) || (b == 7 && a[5] > 0.5);
+            let down = bits & (1 << b) != 0 || ((12..16).contains(&b) && hat[b - 12]) || (b == 6 && a[4] > 0.5) || (b == 7 && a[5] > 0.5);
             if down {
                 keys.insert(format!("pad_{name}"));
                 keys.insert(format!("{own}{name}"));
@@ -86,7 +86,7 @@ impl Pads {
                 let Some(g) = slot.and_then(|id| pads.iter().find(|p| p.0 == id)).map(|p| &p.1) else { continue };
                 let own = format!("pad{}_", i + 1);
                 let dpad: objc2::rc::Retained<GCControllerDirectionPad> = g.dpad();
-                let buttons: [(Option<objc2::rc::Retained<GCControllerButtonInput>>, &str); 16] = [
+                let buttons: [(Option<objc2::rc::Retained<GCControllerButtonInput>>, &str); 17] = [
                     (Some(g.buttonA()), "a"),
                     (Some(g.buttonB()), "b"),
                     (Some(g.buttonX()), "x"),
@@ -103,6 +103,7 @@ impl Pads {
                     (Some(dpad.down()), "down"),
                     (Some(dpad.left()), "left"),
                     (Some(dpad.right()), "right"),
+                    (g.buttonHome(), "home"),
                 ];
                 for (b, name) in &buttons {
                     if b.as_ref().is_some_and(|b| b.isPressed()) {
@@ -156,6 +157,11 @@ const BUTTONS: &[(Button, &str)] = &[
     (Button::DPadDown, "pad_down"),
     (Button::DPadLeft, "pad_left"),
     (Button::DPadRight, "pad_right"),
+    // The pad's own logo button (Xbox, PS, Home); some systems keep it for themselves.
+    (Button::Mode, "pad_home"),
+    // Extra buttons a few pads have.
+    (Button::C, "pad_c"),
+    (Button::Z, "pad_z"),
 ];
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -231,9 +237,9 @@ mod tests {
     fn raw_pads_get_their_own_names() {
         let mut slots = Vec::new();
         // Pad 7 presses A and holds its hat up; pad 3 pushes its left stick right.
-        let pads = [(7, 1, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0]), (3, 0, [0.8, 0.05, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0])];
+        let pads = [(7, 1 | 1 << 16, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0]), (3, 0, [0.8, 0.05, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0])];
         let (keys, axes) = super::raw_pads(&mut slots, &pads);
-        for k in ["pad_a", "pad1_a", "pad_up", "pad1_up", "pad2_rt"] {
+        for k in ["pad_a", "pad1_a", "pad1_home", "pad_up", "pad1_up", "pad2_rt"] {
             assert!(keys.contains(k), "{k} in {keys:?}");
         }
         assert!(!keys.contains("pad2_a"));

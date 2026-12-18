@@ -53,6 +53,9 @@ pub struct PlayerApp {
     fingers: crate::touch::Fingers,
     /// Keys and buttons that went down since the last game frame, so a quick tap (down and
     /// up between two frames) still counts as pressed once.
+    keys: crate::keys::Keys,
+    /// Wheel turned since the game's last frame: [sideways, up].
+    wheel: [f32; 2],
     taps: std::collections::HashSet<String>,
     tap_buttons: std::collections::HashSet<String>,
     mouse_delta: [f32; 2],
@@ -100,7 +103,7 @@ impl PlayerApp {
         if list.display.transparent {
             list.clear = [0.0; 4];
         }
-        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), fingers: Default::default(), taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices })
+        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), fingers: Default::default(), keys: Default::default(), wheel: [0.0; 2], taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices })
     }
 }
 
@@ -324,24 +327,18 @@ impl eframe::App for PlayerApp {
             return;
         }
         let now = gex_core::time::Instant::now();
-        let (mut keys, mut buttons) = ctx.input(|i| (viewport::input_keys(i), viewport::mouse_buttons(i)));
-        ctx.input(|i| {
+        let (mut keys, mut buttons) = ctx.input(|i| {
+            self.keys.read(i);
             for e in &i.events {
-                match e {
-                    egui::Event::Key { key, pressed: true, .. } => self.taps.extend(viewport::key_name(*key)),
-                    egui::Event::PointerButton { button, pressed: true, .. } => {
-                        let b = match button {
-                            egui::PointerButton::Primary => "left",
-                            egui::PointerButton::Secondary => "right",
-                            egui::PointerButton::Middle => "middle",
-                            _ => continue,
-                        };
-                        self.tap_buttons.insert(b.to_string());
-                    }
-                    _ => {}
+                if let egui::Event::PointerButton { button, pressed: true, .. } = e {
+                    self.tap_buttons.insert(crate::keys::button_name(*button).to_string());
                 }
             }
+            let w = crate::keys::wheel(i);
+            self.wheel = [self.wheel[0] + w[0], self.wheel[1] + w[1]];
+            (self.keys.down(i.modifiers), crate::keys::mouse_buttons(i))
         });
+        self.taps.extend(self.keys.take_taps());
         let d = ctx.input(mouse_motion);
         self.mouse_delta[0] += d[0];
         self.mouse_delta[1] += d[1];
@@ -399,16 +396,19 @@ impl eframe::App for PlayerApp {
                 self.held = held;
             }
             if held {
+                self.wheel = [0.0; 2];
                 self.last = now;
             } else if !self.handle.waiting {
                 keys.extend(self.taps.drain());
                 buttons.extend(self.tap_buttons.drain());
+                let wheel = std::mem::take(&mut self.wheel);
                 self.handle.request_frame(gex_script::FrameInput {
                     dt: now.duration_since(self.last).as_secs_f64(),
                     keys,
                     mouse: [m.x, m.y],
                     buttons,
-                    wheel: ctx.input(|i| i.smooth_scroll_delta.y) / 50.0,
+                    wheel: wheel[1],
+                    wheel_x: wheel[0],
                     mouse_delta: std::mem::take(&mut self.mouse_delta),
                     axes,
                     ui: std::mem::take(&mut self.ui_events),

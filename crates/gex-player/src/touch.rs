@@ -14,11 +14,16 @@ pub struct Fingers {
 impl Fingers {
     /// Takes in this egui frame's touch events.
     pub fn read(&mut self, events: &[egui::Event]) {
+        self.read_with(events, |p| p);
+    }
+
+    /// The same, keeping each finger's place as `place` makes it (window points → world).
+    pub fn read_with(&mut self, events: &[egui::Event], place: impl Fn(egui::Pos2) -> egui::Pos2) {
         for e in events {
             if let egui::Event::Touch { id, phase, pos, .. } = e {
                 match phase {
                     egui::TouchPhase::Start | egui::TouchPhase::Move => {
-                        self.down.insert(id.0, (*pos, false));
+                        self.down.insert(id.0, (place(*pos), false));
                     }
                     egui::TouchPhase::End | egui::TouchPhase::Cancel => {
                         if let Some(f) = self.down.get_mut(&id.0) {

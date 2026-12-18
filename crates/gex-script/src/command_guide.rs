@@ -122,8 +122,14 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
 
     // ---------------------------------------------------------------- input
     ("KEY_DOWN", "Input",
-     "TRUE while a key is held. Key names: \"a\"–\"z\", \"0\"–\"9\", \"space\", \"enter\", \"escape\", \"left\", \"right\", \"up\", \"down\", \"shift\", \"ctrl\", \"alt\", \"tab\", \"f1\"...; mouse buttons \"mouse_left\", \"mouse_right\", \"mouse_middle\"; gamepad buttons \"pad_a\", \"pad_b\", \"pad_start\"...\n\n\
-      Input actions from Project settings work too: KEY_DOWN(\"jump\") is TRUE while any of jump's keys is held.",
+     "TRUE while a key is held. Every key has a name:\n\n\
+      Letters and digits \"a\"–\"z\", \"0\"–\"9\"; \"space\", \"enter\", \"escape\", \"tab\", \"backspace\", \"delete\", \"insert\", \"home\", \"end\", \"pageup\", \"pagedown\", arrows \"left\", \"right\", \"up\", \"down\", \"f1\"–\"f24\".\n\n\
+      Punctuation by the character it types or its name: \".\" (\"period\"), \",\" (\"comma\"), \"/\" (\"slash\"), \"?\" (\"question\"), \";\" \":\" \"'\" \"-\" \"=\" \"+\" \"[\" \"]\" \"\\\\\" \"`\" \"!\" \"@\" \"#\"... (\"semicolon\", \"colon\", \"quote\", \"minus\", \"equals\", \"plus\", \"open_bracket\", \"close_bracket\", \"backslash\", \"backtick\", \"exclaim\", \"at\", \"hash\"). Any other character a keyboard types works as itself (\"é\"). Shifted characters are their own keys: \"?\" is Shift+/ on most keyboards, and the digits still count with Shift (Shift+1 is \"!\" and \"1\").\n\n\
+      Modifiers: \"shift\", \"ctrl\", \"alt\", \"super\" (Windows / Cmd key) for either side, or one side: \"left_shift\", \"right_shift\", \"left_ctrl\", \"right_ctrl\", \"left_alt\", \"right_alt\" (AltGr), \"left_super\", \"right_super\".\n\n\
+      Number pad: \"numpad0\"–\"numpad9\", \"numpad_plus\", \"numpad_minus\", \"numpad_multiply\", \"numpad_divide\", \"numpad_decimal\", \"numpad_enter\" (its digits also count as \"0\"–\"9\" while Num Lock is on, its Enter as \"enter\").\n\n\
+      Others: \"capslock\", \"numlock\", \"scrolllock\", \"printscreen\", \"pause\", \"menu\", media and browser keys (\"media_play_pause\", \"media_next\", \"media_previous\", \"media_stop\", \"volume_up\", \"volume_down\", \"volume_mute\", \"browser_back\", \"browser_forward\"...), \"intl_backslash\" and other keys of non-English keyboards. (Some keys, like Print Screen or the volume keys, may be kept by the system or browser.)\n\n\
+      Mouse buttons: \"mouse_left\", \"mouse_right\", \"mouse_middle\", \"mouse_back\", \"mouse_forward\" (the side buttons). Gamepad buttons: \"pad_a\", \"pad_b\", \"pad_x\", \"pad_y\", \"pad_lb\", \"pad_rb\", \"pad_lt\", \"pad_rt\", \"pad_ls\", \"pad_rs\", \"pad_start\", \"pad_select\", \"pad_home\", \"pad_up\"/\"pad_down\"/\"pad_left\"/\"pad_right\".\n\n\
+      \"any\": any key, pad button or mouse button. Input actions from Project settings work too: KEY_DOWN(\"jump\") is TRUE while any of jump's keys is held. Common other names work as well (\"esc\", \"return\", \"cmd\", \"lshift\", \"altgr\", \"kp5\").",
      "IF KEY_DOWN(\"shift\") { speed = 400 } ELSE { speed = 200 }"),
     ("KEY_PRESSED", "Input",
      "TRUE only on the frame a key went down: one shot, for jumping, firing, opening a menu. Same names as KEY_DOWN. (Events like on_press_space() do the same without checking every frame.)",
@@ -131,6 +137,12 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
     ("KEY_RELEASED", "Input",
      "TRUE only on the frame a key was let go.",
      "IF KEY_RELEASED(\"space\") AND vy < 0 { vy = vy / 2 }"),
+    ("KEYS_DOWN", "Input",
+     "Every key, gamepad button and mouse button held now, as a list of their names (the names KEY_DOWN takes; mouse buttons as \"mouse_left\"...).",
+     "PRINT(KEYS_DOWN())"),
+    ("KEYS_PRESSED", "Input",
+     "Every key, gamepad button and mouse button that went down this frame, as a list of names: for \"press any key\" screens and letting players pick their own keys.",
+     "keys = KEYS_PRESSED()\nIF LEN(keys) > 0 {\n\tGLOBAL.jump_key = keys[0]\n}"),
     ("AXIS", "Input",
      "Two ways:\n\n\
       AXIS(\"a\", \"d\"): a pair of keys as a number: -1 while the first is held, 1 while the second is, 0 for neither or both. The quickest way to write movement.\n\n\
@@ -154,6 +166,9 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
     ("MOUSE_WHEEL", "Input",
      "How far the mouse wheel turned this frame: positive away from you, 0 when it didn't.",
      "zoom += MOUSE_WHEEL() * 0.1"),
+    ("MOUSE_WHEEL_X", "Input",
+     "How far the mouse wheel went sideways this frame (a wheel that tilts, or two fingers on a touchpad): positive is right, 0 when it didn't.",
+     "camera_x += MOUSE_WHEEL_X() * 20"),
     ("MOUSE_LOCK", "Input",
      "MOUSE_LOCK(TRUE) hides the pointer and keeps it in the window, for mouse-look in first-person games; read movement with MOUSE_DX and MOUSE_DY. MOUSE_LOCK(FALSE) frees it. In the editor, Escape frees it too.",
      "DEF on_create() {\n\tMOUSE_LOCK(TRUE)\n}"),
@@ -543,7 +558,7 @@ Objects: where a command takes an object, give its id (a number: self.id, or wha
 This object: inside its scripts, its properties are plain names (x, y, speed) or self.x, self.speed. Change them by assigning: x += 10.\n\n\
 Colors: a table [r: 1, g: 0.5, b: 0, a: 1] (0 to 1) or a text like \"#ff8800\".\n\n\
 Files: res://... is your project, hl2://... a mounted Half-Life 2.\n\n\
-Keys: \"a\"-\"z\", \"0\"-\"9\", \"space\", \"enter\", \"escape\", \"left\", \"right\", \"up\", \"down\", \"shift\", \"ctrl\", \"alt\", \"tab\", \"f1\"..., mouse buttons \"mouse_left\", \"mouse_right\", \"mouse_middle\", gamepad \"pad_a\", \"pad_b\", \"pad_x\", \"pad_y\", \"pad_lb\", \"pad_rb\", \"pad_start\", \"pad_select\", \"pad_up\"... and input actions named in Project settings.\n\n\
+Keys: every key has a name: \"a\"-\"z\", \"0\"-\"9\", \"space\", \"enter\", \"escape\", \"left\", \"right\", \"up\", \"down\", \"shift\", \"ctrl\", \"alt\", \"tab\", \"f1\"..., punctuation as typed (\".\" \"?\") or named (\"period\", \"question\"), \"numpad1\", \"left_shift\", \"capslock\"... (KEY_DOWN lists them all), \"any\", mouse buttons \"mouse_left\", \"mouse_right\", \"mouse_middle\", \"mouse_back\", \"mouse_forward\", gamepad \"pad_a\", \"pad_b\", \"pad_x\", \"pad_y\", \"pad_lb\", \"pad_rb\", \"pad_start\", \"pad_select\", \"pad_up\"... and input actions named in Project settings.\n\n\
 Variables for the whole game: GLOBAL score = 0 makes one; every script reads and changes it as GLOBAL.score, even inside tables (GLOBAL.save.decks[2] = 7). They last for the whole run, across CHANGE_BLUEPRINT (a script that runs GLOBAL score = 0 again sets it back to 0).";
 
 /// (event, when it runs): the functions the engine calls in your scripts.
@@ -556,8 +571,8 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("on_draw_gui()", "every frame after on_draw: DRAW_ commands here are in screen space (the window's pixels, over everything, whatever the camera does), like GameMaker's Draw GUI"),
     ("on_destroy()", "just before the object is removed"),
     ("on_key_pressed(key) / on_key_released(key)", "any key went down / up"),
-    ("on_press_<key>() / on_release_<key>()", "one key or input action: on_press_space(), on_press_a(), on_press_jump()"),
-    ("on_mouse_pressed(button, x, y)", "a click: button is \"left\", \"right\" or \"middle\""),
+    ("on_press_<key>() / on_release_<key>()", "one key or input action: on_press_space(), on_press_a(), on_press_jump(); punctuation by name: on_press_period(), on_press_question()"),
+    ("on_mouse_pressed(button, x, y)", "a click: button is \"left\", \"right\", \"middle\", \"back\" or \"forward\""),
     ("on_mouse_moved(x, y) / on_mouse_wheel(amount)", "the mouse moved / the wheel turned"),
     ("on_mouse_enter() / on_mouse_leave()", "a 2D object (a Sprite2D's picture, a Collider2D, Body2D or Label2D): the mouse went over it / off it. A Sprite2D with mouse_precise counts only its visible pixels"),
     ("on_clicked(button) / on_click_held(button) / on_click_released(button)", "a 2D object: a mouse button went down / is held / came up while the mouse is over it. Every object under the mouse gets them, not just the top one"),

@@ -4,6 +4,7 @@ pub mod gamepad;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod game_center;
 pub mod hitch;
+pub mod keys;
 pub mod pack;
 pub mod paint;
 pub mod play;

@@ -26,6 +26,7 @@ impl Game {
             }
             st.axes = input.axes;
             st.wheel = input.wheel;
+            st.wheel_x = input.wheel_x;
             st.mouse_delta = input.mouse_delta;
             st.touches = input.touches;
             paused = st.paused;

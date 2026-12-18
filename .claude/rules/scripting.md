@@ -32,3 +32,9 @@ paths:
 - Every command has a guide entry (`command_guide.rs`; a test checks it). Built-in names may be typed lowercase (`casing.rs`).
 - Not wanted: a built-in way for MOVE to slide plain objects along walls with their colliders. Movement is each game's own business.
 - Frame order = `gex_core::sequence` (Assets → Sequence tab, `sequence_ui.rs`; saved as `sequence` in project.jproj, left out when default). `Game::step` runs `Sequence::frame()`: script stages move, engine work (`Engine::*`) keeps its slot; the default must stay exactly the old order. "Scripts that go first" ranks objects in `with_handler` (cached, so free per frame) and `when_` checks (now tree order, were HashMap order).
+
+## Input
+- The owner wants GEX to see every key and input a player can make. Every key has one GEX name (`gex_core::input::canonical` turns typed characters and other common names into it: "." → period, "?" → question, "esc" → escape, "cmd" → super, "kp5" → numpad5); a test checks every egui `Key` has a name that is its own canonical form (gex-player keys.rs).
+- Keys come from `gex_player::keys::Keys` (player and editor alike): tracked by physical key, so a shifted character lets go with its key; letters/punctuation go by what they type (layouts), digits/numpad/left-right modifiers also by place; the typed character (Event::Text) is added too ("é"). Ctrl+C/X/V arrive as Copy/Cut/Paste on desktop: still "c"/"x"/"v".
+- The egui patch (third_party/egui `Key`, third_party/egui-winit) adds the keys egui lacked (numpad's own, locks, media, browser, international); the browser side needs only egui's `Key::from_name` (it reads `KeyboardEvent.code`).
+- "any", KEYS_DOWN(), KEYS_PRESSED(); mouse "back"/"forward"; MOUSE_WHEEL_X; wheel read raw (`keys::wheel`, unsmoothed, Shift/Ctrl don't change it, same per-notch size as before); "pad_home"/"pad_c"/"pad_z"; TOUCHES() works while playing in the editor too.

@@ -26,6 +26,7 @@ impl Game {
             vfs: gex_assets::Vfs::new(&project.dir, &project.config),
             axes: HashMap::new(),
             wheel: 0.0,
+            wheel_x: 0.0,
             mouse_delta: [0.0; 2],
             touches: Vec::new(),
             ui_focus: None,

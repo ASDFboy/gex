@@ -17,7 +17,7 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - A test blueprint without `format: 3` loads as an old file: 2D shapes' origins get rewritten to their middles (blueprint.rs upgrade_origins). Write `(format: 3, root: ...)`.
 - Dialogs go through `theme::dialog`; settings pages take Ctrl+Z through `undo_steps::asked` (no Undo buttons of their own).
 - GEX writes editor.ron (and other settings) back when it closes: stop it and wait before editing them for a test run.
-- Headless tests: keys need `xdotool windowfocus` + `--window`; a viewport click starts (then drops) an undo step.
+- Headless tests: keys need `xdotool windowfocus` + `--window`; a viewport click starts (then drops) an undo step. `xdotool key Shift_R` (Control_R, Alt_R) also presses the left one: not a GEX bug.
 - egui's ScrollArea is at least 64 px tall even with less room, and then draws over what's below it: `.min_scrolled_height(0.0)` in panels that can get squeezed (the Blueprint list did).
 - Key names in tips and labels come from `shortcuts::tip`/`label` (never typed in text: people rebind keys). Counts use `theme::count` ("1 error", not "1 error(s)").
 
