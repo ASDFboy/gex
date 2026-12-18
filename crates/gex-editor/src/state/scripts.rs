@@ -21,7 +21,7 @@ impl EditorState {
             };
             self.scripts.insert(
                 res.to_string(),
-                Script { res: res.to_string(), saved: text.clone(), text, problems: Vec::new(), checked_text: String::from("\0"), goto_line: None, vim: Default::default(), find: None },
+                Script { res: res.to_string(), saved: text.clone(), text, problems: Vec::new(), checked_text: String::from("\0"), linked: Default::default(), goto_line: None, vim: Default::default(), find: None },
             );
         }
         if let Some(s) = self.scripts.get_mut(res) {

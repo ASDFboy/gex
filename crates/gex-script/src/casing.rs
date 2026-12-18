@@ -3,9 +3,14 @@
 //! through `source`, which turns built-in names written in small letters into capitals before
 //! JLB sees them (same length, so lines and columns stay where they are).
 //!
-//! A script's own names win: a variable, function or input called `move` stays `move`.
+//! A script's own names win: a variable, function or input called `move` stays `move`. So do the
+//! names of the scripts it shares names with through IMPORT (either way: the files it imports,
+//! and the ones that import it), since they run as one: a `def play()` in game.jlb is called as
+//! `play()` from a file game.jlb imports.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 
 /// Is `upper` (in capitals) a name JLB or GEX knows: a keyword, a built-in, a word operator
 /// (AND, OR...), or a GEX command?
@@ -20,7 +25,225 @@ pub fn source(path: &str, text: String) -> String {
     if !gex_core::neo::is_script(path) {
         return text;
     }
-    upper_builtins(&gex_core::neo::source(path, text))
+    let src = gex_core::neo::source(path, text);
+    let linked = linked_names(Path::new(path), &src);
+    upper_builtins_with(&src, &linked)
+}
+
+/// What GEX keeps of a script file for its IMPORT group: its own names and the files it imports.
+#[derive(Clone)]
+struct FileNames {
+    own: HashSet<String>,
+    imports: Vec<PathBuf>,
+}
+
+/// Scripts already looked at, by file (with when they last changed), so loading a game's
+/// scripts reads each file once.
+static SEEN: Mutex<Option<HashMap<PathBuf, (u64, u64, FileNames)>>> = Mutex::new(None);
+
+fn text_hash(t: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    t.hash(&mut h);
+    h.finish()
+}
+
+/// `a/./b/../c` as `a/c` (without asking the disk: a browser has none to ask).
+fn tidy(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The project folder a script is in (where project.jproj is), else the script's own folder.
+fn project_root(file: &Path) -> PathBuf {
+    let dir = file.parent().unwrap_or(Path::new(""));
+    dir.ancestors().find(|d| gex_core::fs::is_file(d.join(gex_core::project::PROJECT_FILE))).unwrap_or(dir).to_path_buf()
+}
+
+/// The files a script IMPORTs (`IMPORT "x.jlb"` from its own folder, `"res://..."` from the
+/// project's), as paths.
+fn imports_of(src: &str, file: &Path, root: &Path) -> Vec<PathBuf> {
+    let c: Vec<char> = src.chars().collect();
+    let dir = file.parent().unwrap_or(Path::new(""));
+    let mut out = Vec::new();
+    for w in words(&c) {
+        if !c[w.0..w.1].iter().collect::<String>().eq_ignore_ascii_case("IMPORT") {
+            continue;
+        }
+        let q = next_index(&c, w.1);
+        if c.get(q) != Some(&'"') {
+            continue;
+        }
+        let name: String = c[q + 1..].iter().take_while(|ch| **ch != '"' && **ch != '\n').collect();
+        out.push(tidy(&match name.strip_prefix("res://") {
+            Some(rest) => root.join(rest),
+            None => dir.join(&name),
+        }));
+    }
+    out
+}
+
+fn file_names(src: &str, file: &Path, root: &Path) -> FileNames {
+    FileNames { own: own_names(src), imports: imports_of(src, file, root) }
+}
+
+/// Whether a file changed: when it last changed and its size, or (in a browser, which can't say
+/// when) its text, as one number; with the text, if it had to be read for that.
+fn stamp(file: &Path) -> Option<(u64, Option<String>)> {
+    use std::hash::{Hash, Hasher};
+    let m = gex_core::fs::metadata(file).ok()?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let text = match m.modified {
+        Some(t) => {
+            (t, m.len).hash(&mut h);
+            None
+        }
+        None => {
+            let t = gex_core::fs::read_to_string(file).ok()?;
+            t.hash(&mut h);
+            Some(t)
+        }
+    };
+    Some((h.finish(), text))
+}
+
+/// A script file's names, read through the cache.
+fn names_on_disk(file: &Path, root: &Path, seen: &mut HashMap<PathBuf, (u64, u64, FileNames)>, st: Option<(u64, Option<String>)>) -> Option<FileNames> {
+    let (stamp, text) = st.or_else(|| stamp(file))?;
+    if let Some((s, _, f)) = seen.get(file) {
+        if *s == stamp {
+            return Some(f.clone());
+        }
+    }
+    let text = match text {
+        Some(t) => t,
+        None => gex_core::fs::read_to_string(file).ok()?,
+    };
+    let text = gex_core::neo::source(&file.to_string_lossy(), text);
+    let f = file_names(&text, file, root);
+    seen.insert(file.to_path_buf(), (stamp, text_hash(&text), f.clone()));
+    Some(f)
+}
+
+/// The last answer of `linked_names` for each file: (what it was worked out from, files outside
+/// the project it came from with their stamps, the names). Loading a game asks once per script
+/// file, and every answer stays the same until a script changes.
+type Answer = (u64, Vec<(PathBuf, u64)>, HashSet<String>);
+static ANSWERS: Mutex<Option<HashMap<PathBuf, Answer>>> = Mutex::new(None);
+
+/// The scripts in a folder and the folders in it (skipping hidden ones, like .git).
+fn scripts_in(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+    let Ok(entries) = gex_core::fs::read_dir(dir) else { return };
+    for e in entries {
+        let p = e.path();
+        if e.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        if e.is_dir() {
+            if depth < 16 {
+                scripts_in(&p, out, depth + 1);
+            }
+        } else if gex_core::neo::is_script(&p.to_string_lossy()) {
+            out.push(tidy(&p));
+        }
+    }
+}
+
+/// The own names of the other scripts `file` (whose text is `src`) shares names with through
+/// IMPORT: the files it imports, the ones that import it, and so on along both ways.
+pub fn linked_names(file: &Path, src: &str) -> HashSet<String> {
+    if file.as_os_str().is_empty() || file.to_string_lossy().starts_with("res://") {
+        return HashSet::new();
+    }
+    let file = tidy(file);
+    let root = project_root(&file);
+    let mut files = Vec::new();
+    scripts_in(&root, &mut files, 0);
+    files.sort();
+    // What the answer comes from: this script's text and every script's stamp.
+    let stamps: Vec<Option<(u64, Option<String>)>> = files.iter().map(|f| stamp(f)).collect();
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        src.hash(&mut h);
+        for (f, s) in files.iter().zip(&stamps) {
+            (f, s.as_ref().map(|s| s.0)).hash(&mut h);
+        }
+        h.finish()
+    };
+    {
+        let answers = ANSWERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((k, outside, names)) = answers.as_ref().and_then(|a| a.get(&file)) {
+            if *k == key && outside.iter().all(|(f, s)| stamp(f).is_some_and(|n| n.0 == *s)) {
+                return names.clone();
+            }
+        }
+    }
+    let mut guard = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let seen = guard.get_or_insert_with(HashMap::new);
+    // Every script's names and imports (this one as given: an editor may not have saved it).
+    let mut all: HashMap<PathBuf, FileNames> = HashMap::new();
+    for (f, st) in files.iter().zip(stamps) {
+        if let Some(n) = names_on_disk(f, &root, seen, st) {
+            all.insert(f.clone(), n);
+        }
+    }
+    // (Usually the same text as on disk, already looked at.)
+    let src_hash = text_hash(src);
+    let mine = match seen.get(&file) {
+        Some((_, h, f)) if *h == src_hash => f.clone(),
+        _ => file_names(src, &file, &root),
+    };
+    all.insert(file.clone(), mine);
+    // Imported files outside the project folder count too.
+    let mut k = 0;
+    let mut order: Vec<PathBuf> = all.keys().cloned().collect();
+    while k < order.len() {
+        let imports = all[&order[k]].imports.clone();
+        for i in imports {
+            if !all.contains_key(&i) {
+                if let Some(n) = names_on_disk(&i, &root, seen, None) {
+                    all.insert(i.clone(), n);
+                    order.push(i);
+                }
+            }
+        }
+        k += 1;
+    }
+    drop(guard);
+    // Who is linked to whom, both ways.
+    let mut links: HashMap<&PathBuf, Vec<&PathBuf>> = HashMap::new();
+    for (f, n) in &all {
+        for i in n.imports.iter().filter(|i| all.contains_key(*i)) {
+            links.entry(f).or_default().push(i);
+            links.entry(i).or_default().push(f);
+        }
+    }
+    let mut group: HashSet<&PathBuf> = HashSet::from([&file]);
+    let mut todo = vec![&file];
+    while let Some(f) = todo.pop() {
+        for g in links.get(f).into_iter().flatten() {
+            if group.insert(g) {
+                todo.push(g);
+            }
+        }
+    }
+    let mut out = HashSet::new();
+    for f in group.into_iter().filter(|f| **f != file) {
+        out.extend(all[f].own.iter().cloned());
+    }
+    let outside: Vec<(PathBuf, u64)> = all.keys().filter(|f| **f != file && files.binary_search(f).is_err()).filter_map(|f| Some((f.clone(), stamp(f)?.0))).collect();
+    ANSWERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(HashMap::new).insert(file, (key, outside, out.clone()));
+    out
 }
 
 /// The words of a script outside its text and comments: (start, end) in characters.
@@ -85,13 +308,18 @@ fn prev_char(c: &[char], i: usize) -> char {
 /// Built-in names written in small letters, made capitals (unless the script uses that name
 /// for something of its own).
 pub fn upper_builtins(src: &str) -> String {
+    upper_builtins_with(src, &HashSet::new())
+}
+
+/// `upper_builtins`, with `linked` (names from scripts this one shares names with) winning too.
+pub fn upper_builtins_with(src: &str, linked: &HashSet<String>) -> String {
     let mut c: Vec<char> = src.chars().collect();
     let ws = words(&c);
     let text = |c: &[char], w: &(usize, usize)| c[w.0..w.1].iter().collect::<String>();
     let own = own_in(&c, &ws);
     for w in &ws {
         let word = text(&c, w);
-        if word.chars().any(|ch| ch.is_uppercase()) || own.contains(&word) {
+        if word.chars().any(|ch| ch.is_uppercase()) || own.contains(&word) || linked.contains(&word) {
             continue;
         }
         // self.text, [frame: 3]: names of entries, not built-ins.
@@ -186,5 +414,37 @@ mod tests {
         assert!(upper_builtins("spawn(\"res://a.jblueprint\")").starts_with("SPAWN("));
         // A property set with self. and used bare stays.
         assert!(upper_builtins("self.done = 1\nprint(done)\n").contains("PRINT(done)"));
+    }
+
+    #[test]
+    fn names_from_imported_files_win_both_ways() {
+        // game.jlb defines play() and IMPORTs combat.jlb, which calls it; combat.jlb defines
+        // distance() and game.jlb calls it. Neither call may turn into the GEX command.
+        let dir = std::env::temp_dir().join(format!("gex-casing-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("scripts/more")).unwrap();
+        std::fs::write(dir.join(gex_core::project::PROJECT_FILE), "()").unwrap();
+        let game = "IMPORT \"combat.jlb\"\ndef play(name) {\n\tprint(name)\n}\ndef on_step(dt) {\n\td = distance(1, 2)\n\twait(1)\n}\n";
+        let combat = "IMPORT \"res://scripts/more/far.jlb\"\ndef distance(a, b) {\n\treturn abs(a - b)\n}\ndef hit() {\n\tplay(\"melee\")\n\tfar_away()\n}\n";
+        let far = "def far_away() {\n\tplay(\"far\")\n}\n";
+        // Not imported by anyone here: its names stay its own.
+        let other = "spawn = 1\n";
+        std::fs::write(dir.join("scripts/game.jlb"), game).unwrap();
+        std::fs::write(dir.join("scripts/combat.jlb"), combat).unwrap();
+        std::fs::write(dir.join("scripts/more/far.jlb"), far).unwrap();
+        std::fs::write(dir.join("scripts/other.jlb"), other).unwrap();
+        let read = |f: &str| source(&dir.join(f).to_string_lossy(), std::fs::read_to_string(dir.join(f)).unwrap());
+        let g = read("scripts/game.jlb");
+        assert!(g.contains("d = distance(1, 2)") && g.contains("PRINT(name)") && g.contains("WAIT(1)"), "{}", g);
+        let c = read("scripts/combat.jlb");
+        assert!(c.contains("play(\"melee\")") && c.contains("RETURN ABS(a - b)"), "{}", c);
+        // Two steps away (far.jlb is imported by combat.jlb, which game.jlb imports).
+        let f = read("scripts/more/far.jlb");
+        assert!(f.contains("play(\"far\")"), "{}", f);
+        // A file outside the group still gets the command.
+        std::fs::write(dir.join("scripts/lone.jlb"), "play(\"x\")\n").unwrap();
+        assert!(read("scripts/lone.jlb").starts_with("PLAY("));
+        // An unsaved edit in the editor counts (the text given, not the file).
+        assert!(linked_names(&dir.join("scripts/lone.jlb"), "IMPORT \"combat.jlb\"\n").contains("play"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

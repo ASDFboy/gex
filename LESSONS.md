@@ -10,6 +10,7 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - Tables are copied on assignment; `@param` passes by reference.
 - SPAWN runs the new object's `on_create` at once: set the GLOBALs it needs first.
 - `visible` only decides drawing: hidden objects still get mouse events.
+- GEX reads each script file on its own (casing::source): anything worked out from "the script's names" must also look at the files linked to it through IMPORT (`casing::linked_names`), or a `def play()` in one file turns into the PLAY command in another.
 - PRINT goes through a buffered writer in the interpreter: anything that hands control to the editor mid-script (the debugger's pause) must flush `it.out` first.
 
 ## Editor

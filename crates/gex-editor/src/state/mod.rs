@@ -34,6 +34,8 @@ pub struct Script {
     /// Syntax problems from the last check: (line, message).
     pub problems: Vec<(usize, String)>,
     pub checked_text: String,
+    /// The own names of the scripts this one shares names with through IMPORT (from the last check).
+    pub linked: std::collections::HashSet<String>,
     /// A line to scroll to and put the cursor on next frame.
     pub goto_line: Option<usize>,
     pub vim: crate::vim::Vim,

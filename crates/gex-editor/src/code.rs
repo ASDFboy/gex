@@ -35,11 +35,19 @@ thread_local! {
 /// script uses that name itself), both kinds of text (with backslash codes), numbers, comments,
 /// $vars, events, function names, TRUE/FALSE/NULL.
 pub fn highlight(text: &str, font: FontId) -> LayoutJob {
+    highlight_linked(text, font, &Default::default())
+}
+
+/// `highlight`, for a script whose IMPORT group (`linked`: the other scripts' own names) is known.
+pub fn highlight_linked(text: &str, font: FontId, linked: &std::collections::HashSet<String>) -> LayoutJob {
     let look = crate::code_schemes::look();
     let key = {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         text.hash(&mut h);
+        let mut names: Vec<&String> = linked.iter().collect();
+        names.sort();
+        names.hash(&mut h);
         font.size.to_bits().hash(&mut h);
         font.family.hash(&mut h);
         (std::rc::Rc::as_ptr(&look) as usize).hash(&mut h);
@@ -48,7 +56,7 @@ pub fn highlight(text: &str, font: FontId) -> LayoutJob {
     if let Some(j) = HIGHLIGHTS.with(|c| c.borrow().iter().find(|e| e.0 == key).map(|e| e.1.clone())) {
         return j;
     }
-    let job = highlight_job(text, font, &look);
+    let job = highlight_job_linked(text, font, &look, linked);
     HIGHLIGHTS.with(|c| {
         let mut c = c.borrow_mut();
         if c.len() >= 8 {
@@ -60,6 +68,10 @@ pub fn highlight(text: &str, font: FontId) -> LayoutJob {
 }
 
 pub fn highlight_job(text: &str, font: FontId, k: &crate::themes::CodeLook) -> LayoutJob {
+    highlight_job_linked(text, font, k, &Default::default())
+}
+
+fn highlight_job_linked(text: &str, font: FontId, k: &crate::themes::CodeLook, linked: &std::collections::HashSet<String>) -> LayoutJob {
     use crate::themes::Ink;
     let mut job = LayoutJob::default();
     let fmt = |c: Ink| TextFormat {
@@ -184,7 +196,7 @@ pub fn highlight_job(text: &str, font: FontId, k: &crate::themes::CodeLook) -> L
             let upper = w.to_ascii_uppercase();
             // Built-ins in small letters work in GEX (see gex_script::casing) unless the script
             // uses the name itself.
-            let builtin_word = (caps || (small && !dotted && !entry && !own.contains(w))) && gex_script::casing::is_builtin(&upper);
+            let builtin_word = (caps || (small && !dotted && !entry && !own.contains(w) && !linked.contains(w))) && gex_script::casing::is_builtin(&upper);
             let ink = if builtin_word {
                 let kw = jlb::lexer::find_word(&upper).unwrap_or(upper.as_str());
                 if matches!(kw, "TRUE" | "FALSE" | "NULL") {
@@ -665,6 +677,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     let bps: Vec<usize> = st.breakpoints.get(res).map(|b| b.iter().copied().collect()).unwrap_or_default();
     let conditional: Vec<usize> = st.bp_conditions.keys().filter(|(r, _)| r == res).map(|(_, l)| *l).collect();
     let dir = st.project.dir.clone();
+    let file = st.project.res_to_path(res).unwrap_or_default();
     let collab = st.collab.as_mut();
     let Some(s) = st.scripts.get_mut(res) else {
         ui.label("This script isn't open.");
@@ -673,7 +686,9 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
     if s.checked_text != s.text {
         // (Read as JLB reads it in GEX: built-ins in small letters count.)
         s.problems = if res.ends_with(".jlb") || res.ends_with(gex_core::neo::EXT) {
-            let mut found = check(&gex_script::casing::source(res, s.text.clone()));
+            // (Names from the scripts it shares names with through IMPORT win too.)
+            s.linked = gex_script::casing::linked_names(&file, &s.text);
+            let mut found = check(&gex_script::casing::upper_builtins_with(&s.text, &s.linked));
             if found.is_empty() {
                 found = outside_names_set(&s.text);
             }
@@ -683,6 +698,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         };
         s.checked_text = s.text.clone();
     }
+    let linked = s.linked.clone();
     let mut save = false;
     let mut f1_command: Option<String> = None;
     let mut open_jlb = false;
@@ -1045,7 +1061,7 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
             let g_resp = g_resp.tip("click a line number for a breakpoint (the game stops there); right-click for one that stops only when something is true. The arrows fold a block away (GEX remembers which)");
             let _ = g_resp;
             let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
-                let mut job = highlight(text.as_str(), font.clone());
+                let mut job = highlight_linked(text.as_str(), font.clone(), &linked);
                 if let Some(h) = line_height {
                     for sec in &mut job.sections {
                         sec.format.line_height = Some(h);
