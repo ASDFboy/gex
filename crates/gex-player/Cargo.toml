@@ -47,3 +47,6 @@ objc2-game-controller = { version = "0.3", default-features = false, features = 
 # Installers: Start menu shortcuts, the Settings → Apps entry, and error message boxes.
 mslnk = "0.1"
 windows-sys = { version = "0.59", features = ["Win32_System_Registry", "Win32_Foundation", "Win32_Security", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+pollster = "1"

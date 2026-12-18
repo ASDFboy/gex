@@ -1,6 +1,7 @@
 //! The GEX game player, shared by the editor (`gex --play`) and every platform's player.
 
 pub mod gamepad;
+pub mod gpu_lost;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod game_center;
 pub mod hitch;

@@ -213,6 +213,10 @@ impl eframe::App for EditorApp {
         let frame_start = gex_core::time::Instant::now();
         crate::startup::mark_running();
         let ctx = ui.ctx().clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.gpu_lost(&ctx, frame) {
+            return;
+        }
         crate::themes::follow_system(&ctx);
         theme::backdrop(&ctx);
         theme::window_resize(&ctx);
@@ -363,6 +367,32 @@ impl eframe::App for EditorApp {
 }
 
 pub use gex_player::play::repaint_capped;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl EditorApp {
+    /// The graphics card stopped under the window (its driver restarted): what's changed is
+    /// saved (autosave, the versions written over kept) and GEX starts again on a new device,
+    /// with the same project open. True once that's under way.
+    fn gpu_lost(&mut self, ctx: &egui::Context, frame: &eframe::Frame) -> bool {
+        static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if gex_player::startup::gpu_restarts() > 0 && !TOLD.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Some(st) = &mut self.st {
+                st.log(gex_script::LogKind::Info, "GEX started again: the graphics card stopped for a moment (its driver restarted). Changes were saved first.");
+                TOLD.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        let Some(why) = frame.wgpu_render_state().and_then(|rs| gex_player::gpu_lost::check(rs, ctx)) else { return false };
+        let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        if let Some(st) = &mut self.st {
+            st.stop();
+            st.autosave();
+            args = vec![st.project.dir.clone().into_os_string()];
+        }
+        gex_player::startup::restart_after_gpu_loss(&why, Some(args));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        true
+    }
+}
 
 /// Project settings → General: the splash screen and the Windows installer.
 fn splash_and_installer(ui: &mut egui::Ui, cfg: &mut gex_core::project::ProjectConfig) {

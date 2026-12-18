@@ -40,5 +40,8 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - Recording an old tag (git worktree) for look-speed-check into the same target dir as main leaves cargo reusing the other checkout's objects (path crates go by file times, same version number): give the old one its own CARGO_TARGET_DIR.
 - Perf work: `perf` is at /usr/lib/linux-tools-*/perf; the stress example's fingerprint Debug-formatting and load show up in profiles: look under Game::step / render_list only.
 
+## Graphics
+- When the graphics card's driver restarts (Windows TDR, driver update), wgpu doesn't always call the device-lost callback (destroy only reports it on a poll): egui-wgpu's `Renderer::skips_frame` (failed staging buffer) is the sure sign; `gpu_lost::check` uses both. Test without a real crash: `GEX_TEST_LOSE_GPU=<seconds>`.
+
 ## Network
 - curl with only `--max-time` sits on a stalled connection until that time runs out (15 min for updates), and `%{http_code}` is `000` when nothing answered: every curl GEX runs gets `--connect-timeout`/`--speed-limit`/`--speed-time` (update.rs `STALL`), downloads retry with `-C -`.

@@ -14,6 +14,55 @@ static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// Set once the window is closing (everything saved): a crash after that is only clean-up.
 pub static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Set when the window closes to start again on a fresh graphics device (the card stopped
+/// under it): why, and the arguments to start with.
+static RESTART: Mutex<Option<(String, Vec<std::ffi::OsString>)>> = Mutex::new(None);
+/// How many times in a row a program starts again after losing the graphics card before it
+/// gives up and says so.
+const GPU_RESTARTS: u32 = 3;
+/// Counts those restarts (passed to the program started again).
+const GPU_RESTART_ENV: &str = "GEX_GPU_RESTART";
+
+/// The window closes to start again on a fresh graphics device, with `args` (None: the same
+/// ones). The window is closed by the caller.
+pub fn restart_after_gpu_loss(why: &str, args: Option<Vec<std::ffi::OsString>>) {
+    let args = args.unwrap_or_else(|| std::env::args_os().skip(1).collect());
+    let mut r = RESTART.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if r.is_none() {
+        note(&format!("starting again on a fresh graphics device ({})", why));
+        *r = Some((why.to_string(), args));
+    }
+}
+
+/// Started again after the graphics card stopped (how many times in a row).
+pub fn gpu_restarts() -> u32 {
+    std::env::var(GPU_RESTART_ENV).ok().and_then(|s| s.parse().ok()).unwrap_or(0)
+}
+
+/// Starts the program again if the window closed for that (see restart_after_gpu_loss).
+fn restart_if_asked() -> Option<std::process::ExitCode> {
+    let (why, args) = RESTART.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()?;
+    let n = gpu_restarts();
+    if n >= GPU_RESTARTS {
+        message(
+            &format!("{} stopped", name()),
+            &format!("The graphics card keeps stopping ({}).\n\nThis is usually the graphics driver. Updating it often helps.\nDetails are in {}", why, log_path().display()),
+        );
+        return Some(std::process::ExitCode::FAILURE);
+    }
+    let exe = std::env::current_exe().ok()?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(args).env(GPU_RESTART_ENV, (n + 1).to_string()).env_remove("GEX_TEST_LOSE_GPU");
+    // A Build run from the editor: this program waits for the new one (the editor watches this
+    // one, and reads what it prints). Otherwise this one ends at once (it holds memory).
+    if std::env::var_os("GEX_STOP_ON_EOF").is_some() {
+        let status = cmd.status().ok()?;
+        return Some(if status.success() { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE });
+    }
+    cmd.spawn().ok()?;
+    Some(std::process::ExitCode::SUCCESS)
+}
+
 /// What's running ("GEX", or the game's name) and where its log goes.
 static WHO: OnceLock<(String, PathBuf)> = OnceLock::new();
 
@@ -112,7 +161,7 @@ pub fn init(who: &str, log: PathBuf) {
         let _ = gex_core::disk::create_dir_all(dir);
     }
     // A retry appends to the log of the first attempt.
-    let retry = std::env::var_os("GEX_BACKEND_TRY").is_some();
+    let retry = std::env::var_os("GEX_BACKEND_TRY").is_some() || std::env::var_os(GPU_RESTART_ENV).is_some();
     // The last run crashed: its log is kept as a crash report before this run's replaces it.
     if !retry {
         keep_crash_report(&log);
@@ -138,14 +187,37 @@ pub fn init(who: &str, log: PathBuf) {
         // crash report).
         if CLOSING.load(std::sync::atomic::Ordering::Relaxed) {
             log::warn!(target: "gex", "clean-up after closing failed: {}{}", what, at);
-            std::process::exit(0);
+            std::process::exit(restart_if_asked().map(|c| if c == std::process::ExitCode::SUCCESS { 0 } else { 1 }).unwrap_or(0));
+        }
+        let main = std::thread::current().name() == Some("main");
+        // The graphics card stopped under the window (its driver restarted) and something
+        // tripped over it before the window could close: start again, not a crash.
+        if main {
+            if let Some(why) = crate::gpu_lost::lost() {
+                log::warn!(target: "gex", "after the graphics card stopped: {}{}", what, at);
+                restart_after_gpu_loss(&why, None);
+                // (A Build run from the editor ends: the editor sees it close.)
+                if std::env::var_os("GEX_STOP_ON_EOF").is_none() {
+                    let (_, args) = RESTART.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().unwrap_or_default();
+                    if gpu_restarts() < GPU_RESTARTS {
+                        if let Ok(exe) = std::env::current_exe() {
+                            let _ = std::process::Command::new(exe).args(args).env(GPU_RESTART_ENV, (gpu_restarts() + 1).to_string()).env_remove("GEX_TEST_LOSE_GPU").spawn();
+                        }
+                    }
+                }
+                std::process::exit(1);
+            }
         }
         log::error!(target: "gex", "{}{}{}\n{}", CRASH_MARK, what, at, std::backtrace::Backtrace::force_capture());
         default_hook(info);
         // Only the main thread's crash ends the program; game-thread crashes are reported in
         // the editor.
-        if std::thread::current().name() == Some("main") {
+        if main {
             message(&format!("{} crashed", name()), &format!("{}{}\n\nDetails are in {}", what, at, log_path().display()));
+            // Ends here: unwinding through the graphics driver's clean-up can crash a second
+            // time (wgpu's OpenGL backend on Windows: "The requested transformation operation
+            // is not supported"), a second message about the same crash.
+            std::process::exit(101);
         }
     }));
 }
@@ -154,6 +226,9 @@ pub fn init(who: &str, log: PathBuf) {
 /// getting along), starts the program again with the next graphics API, and if none works,
 /// says so.
 pub fn run(r: eframe::Result) -> std::process::ExitCode {
+    if let Some(code) = restart_if_asked() {
+        return code;
+    }
     // eframe logs some startup failures (a lost graphics device) and returns Ok.
     let e = match r {
         Ok(()) if RUNNING.load(std::sync::atomic::Ordering::Relaxed) => return std::process::ExitCode::SUCCESS,

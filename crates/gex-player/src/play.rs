@@ -372,6 +372,16 @@ impl eframe::App for PlayerApp {
             return;
         }
         let Some(rs) = frame.wgpu_render_state() else { return };
+        let lost = crate::gpu_lost::check(rs, &ctx);
+        // The graphics card stopped (its driver restarted): the window starts again on a new one.
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+        if let Some(why) = lost {
+            crate::startup::restart_after_gpu_loss(&why, None);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        #[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
+        let _ = lost;
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let rect = ui.max_rect();
             let ppp = ctx.pixels_per_point();

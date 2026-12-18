@@ -291,6 +291,8 @@ pub struct Renderer {
     /// sampler.
     textures: HashMap<epaint::TextureId, Texture>,
     next_user_texture_id: u64,
+    /// GEX patch: this frame's buffers couldn't be written (the device is lost): draw nothing.
+    skip_frame: bool,
     samplers: HashMap<epaint::textures::TextureOptions, wgpu::Sampler>,
 
     options: RendererOptions,
@@ -501,6 +503,7 @@ impl Renderer {
             texture_bind_group_layout,
             textures: HashMap::default(),
             next_user_texture_id: 0,
+            skip_frame: false,
             samplers: HashMap::default(),
             options,
             callback_resources: CallbackResources::default(),
@@ -517,6 +520,12 @@ impl Renderer {
     ///
     /// # Panic
     /// Always ensure that [`Renderer::update_buffers`] has been called otherwise calling [`Renderer::render`] will panic!
+    /// GEX patch: the last [`Self::update_buffers`] couldn't write its buffers (the graphics
+    /// device is lost), so this frame draws nothing.
+    pub fn skips_frame(&self) -> bool {
+        self.skip_frame
+    }
+
     pub fn render(
         &self,
         render_pass: &mut wgpu::RenderPass<'static>,
@@ -536,6 +545,9 @@ impl Renderer {
         screen_descriptor: &ScreenDescriptor,
     ) {
         profiling::function_scope!();
+        if self.skip_frame {
+            return;
+        }
         let skip_meshes = paint_jobs[..range.start]
             .iter()
             .filter(|j| matches!(j.primitive, Primitive::Mesh(_)))
@@ -978,6 +990,7 @@ impl Renderer {
         screen_descriptor: &ScreenDescriptor,
     ) -> Vec<wgpu::CommandBuffer> {
         profiling::function_scope!();
+        self.skip_frame = false;
 
         let screen_size_in_points = screen_descriptor.screen_size_in_points();
 
@@ -1039,12 +1052,16 @@ impl Renderer {
                 NonZeroU64::new(required_index_buffer_size).unwrap(),
             );
 
+            // GEX patch: the graphics device is gone (its driver restarted): skip the
+            // frame instead of panicking; the program starts again on a new one.
             let Some(mut index_buffer_staging) = index_buffer_staging else {
-                panic!(
+                log::warn!(
                     "Failed to create staging buffer for index data. Index count: {index_count}. Required index buffer size: {required_index_buffer_size}. Actual size {} and capacity: {} (bytes)",
                     self.index_buffer.buffer.size(),
                     self.index_buffer.capacity
                 );
+                self.skip_frame = true;
+                return Vec::new();
             };
 
             let mut index_offset = 0;
@@ -1085,12 +1102,16 @@ impl Renderer {
                 NonZeroU64::new(required_vertex_buffer_size).unwrap(),
             );
 
+            // GEX patch: the graphics device is gone (its driver restarted): skip the
+            // frame instead of panicking; the program starts again on a new one.
             let Some(mut vertex_buffer_staging) = vertex_buffer_staging else {
-                panic!(
+                log::warn!(
                     "Failed to create staging buffer for vertex data. Vertex count: {vertex_count}. Required vertex buffer size: {required_vertex_buffer_size}. Actual size {} and capacity: {} (bytes)",
                     self.vertex_buffer.buffer.size(),
                     self.vertex_buffer.capacity
                 );
+                self.skip_frame = true;
+                return Vec::new();
             };
 
             let mut vertex_offset = 0;
