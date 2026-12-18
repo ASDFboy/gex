@@ -1,5 +1,12 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.4:
+- GEX no longer crashes when the graphics card stops for a moment (its driver restarts). The editor saves your changes and opens again with the same project, and a game's window opens again by itself. If the card keeps stopping, GEX says so and suggests updating the graphics driver. A crash now shows one message, not two.
+- Games can see every key: punctuation by the character it types or by name ("." or "period", "?" or "question"), the numpad, left and right Shift/Ctrl/Alt, Caps Lock, media keys, F13 and up. KEY_DOWN("any") is true while anything is held, and KEYS_DOWN() and KEYS_PRESSED() list what's held or just pressed (for "press a key" screens and key rebinding).
+- The mouse's back and forward buttons ("mouse_back", "mouse_forward"), sideways wheel (MOUSE_WHEEL_X), and the gamepad's home button ("pad_home"). Shift or Ctrl with the wheel no longer reads as 0.
+- Playing in the editor sees touch screens (TOUCHES), and Ctrl+C, Ctrl+X and Ctrl+V still count as c, x and v.
+- A function in one script no longer turns into a GEX command of the same name when another script that IMPORTs it calls it (for example your own play()).
+
 New in 0.9.3:
 - Collider shapes: a Collider2D can be a box, circle, capsule or polygon (Collider3D adds capsule and cylinder). Touches, clicks, POINT_ON and OBJECTS_IN follow the real shape, and the collider outlines show circles, capsules, polygons, spheres and cylinders (Body2D and Body3D too). Box stays the default.
 - Polygon colliders' points can be typed in Properties or dragged in the view: drag a corner to move it, drag the dot in an edge's middle to add a corner, double-click a corner to remove it.
