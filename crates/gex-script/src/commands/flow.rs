@@ -187,8 +187,8 @@ mod date_tests {
         assert!(["windows", "linux", "mac", "web", "android", "ios"].contains(&super::platform_name()));
         #[cfg(target_os = "linux")]
         assert_eq!(super::platform_name(), "linux");
-        // an IANA zone name is "" or Area/Place
+        // a zone name is "" or one word or Area/Place, no spaces (macOS runners say "GMT")
         let z = super::time_zone_name();
-        assert!(z.is_empty() || z.contains('/') || z == "UTC", "zone {z}");
+        assert!(!z.contains(char::is_whitespace), "zone {z}");
     }
 }
