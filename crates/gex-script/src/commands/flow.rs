@@ -11,7 +11,9 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         "GAME_TIME" => Ok(num(st.time)),
         "DATE" => {
             let secs = gex_core::time::system_now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-            let d = utc_date(secs);
+            let offset = local_offset_secs();
+            let local = truthy(a.first(), false);
+            let d = utc_date(if local { secs + offset } else { secs });
             Ok(jlb::embed::named_table(vec![
                 ("year", num(d[0] as f64)),
                 ("month", num(d[1] as f64)),
@@ -21,8 +23,14 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
                 ("second", num(d[5] as f64)),
                 ("weekday", num(d[6] as f64)),
                 ("unix", num(secs as f64)),
+                ("local", Value::Bool(local)),
+                ("offset", num((offset / 60) as f64)),
+                ("zone", Value::Text(time_zone_name().as_str().into())),
             ]))
         }
+        "PLATFORM" => Ok(Value::Text(platform_name().into())),
+        "LANGUAGE" => Ok(Value::Text(sys_locale::get_locale().unwrap_or_default().replace('_', "-").as_str().into())),
+        "GEX_VERSION" => Ok(Value::Text(env!("CARGO_PKG_VERSION").into())),
         "CHANGE_BLUEPRINT" => {
             let blueprint = text_arg(name, a, 0)?;
             let fade = num_arg(a, 1, 0.0) as f32;
@@ -110,6 +118,35 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
     mine.then_some(r)
 }
 
+/// How far this computer's clock is ahead of UTC right now, in seconds (summer time included).
+pub(crate) fn local_offset_secs() -> i64 {
+    use chrono::Offset as _;
+    chrono::Local::now().offset().fix().local_minus_utc() as i64
+}
+
+/// This computer's time zone, as its IANA name ("Europe/London"); "" when the system won't say.
+pub(crate) fn time_zone_name() -> String {
+    // On Linux/macOS a TZ setting ("TZ=Asia/Tokyo") wins over the system's zone, as it does for the offset.
+    #[cfg(all(unix, not(target_arch = "wasm32")))]
+    if let Ok(tz) = std::env::var("TZ") {
+        let tz = tz.trim_start_matches(':');
+        if tz.contains('/') && !tz.starts_with('/') {
+            return tz.to_string();
+        }
+    }
+    iana_time_zone::get_timezone().unwrap_or_default()
+}
+
+/// What the game runs on: "windows", "linux", "mac", "web", "android" or "ios".
+pub(crate) fn platform_name() -> &'static str {
+    if cfg!(target_arch = "wasm32") { "web" }
+    else if cfg!(target_os = "android") { "android" }
+    else if cfg!(target_os = "ios") { "ios" }
+    else if cfg!(target_os = "macos") { "mac" }
+    else if cfg!(windows) { "windows" }
+    else { "linux" }
+}
+
 /// Seconds since 1970 (UTC) as [year, month, day, hour, minute, second, weekday 1 = Monday]
 /// (Howard Hinnant's days-from-civil, backwards).
 pub(crate) fn utc_date(secs: i64) -> [i64; 7] {
@@ -140,5 +177,18 @@ mod date_tests {
         assert_eq!(super::utc_date(1_797_638_400), [2026, 12, 19, 0, 0, 0, 6]);
         // before 1970
         assert_eq!(super::utc_date(-86_400), [1969, 12, 31, 0, 0, 0, 3]);
+    }
+
+    #[test]
+    fn local_time_and_platform() {
+        // an offset is whole minutes and within the world's range (-12 h ... +14 h)
+        let off = super::local_offset_secs();
+        assert!(off % 60 == 0 && (-12 * 3600..=14 * 3600).contains(&off), "offset {off}");
+        assert!(["windows", "linux", "mac", "web", "android", "ios"].contains(&super::platform_name()));
+        #[cfg(target_os = "linux")]
+        assert_eq!(super::platform_name(), "linux");
+        // an IANA zone name is "" or Area/Place
+        let z = super::time_zone_name();
+        assert!(z.is_empty() || z.contains('/') || z == "UTC", "zone {z}");
     }
 }

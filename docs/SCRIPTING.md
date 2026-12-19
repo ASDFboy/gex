@@ -365,7 +365,10 @@ blueprint's sprites and labels by layer, in the order they were drawn.
 | `AXIS(name)` | a gamepad stick or trigger, -1 to 1: left_x, left_y, right_x, right_y, lt, rt (any pad), or one pad's: pad1_left_x, pad2_rt... |
 | `DELTA_TIME()` | seconds since the last frame |
 | `GAME_TIME()` | seconds since the game started |
-| `DATE()` | today's date and time (UTC): a table of `year`, `month`, `day`, `hour`, `minute`, `second`, `weekday` (1 Monday ... 7 Sunday) and `unix` (seconds since 1970) |
+| `DATE(local = FALSE)` | today's date and time, in UTC or (`local` TRUE) the player's time zone: a table of `year`, `month`, `day`, `hour`, `minute`, `second`, `weekday` (1 Monday ... 7 Sunday), `unix` (seconds since 1970), `local`, `offset` (minutes ahead of UTC) and `zone` (IANA name like `"Europe/London"`, `""` if unknown) |
+| `LANGUAGE()` | the player's language and region, like `"en-US"` (`""` if unknown) |
+| `GEX_VERSION()` | the GEX version the game runs on, like `"0.9.5"` |
+| `PLATFORM()` | what the game runs on: `"windows"`, `"linux"`, `"mac"`, `"web"`, `"android"` or `"ios"` |
 | `MOUSE_LOCK(on)` | hides the mouse and keeps it in the window, for mouse-look (Escape frees it in the editor) |
 | `MOUSE_DX()` | how far the mouse moved sideways this frame, in screen pixels (works while locked) |
 | `MOUSE_DY()` | how far the mouse moved up or down this frame (down is positive) |

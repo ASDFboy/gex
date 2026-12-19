@@ -12,6 +12,8 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - `visible` only decides drawing: hidden objects still get mouse events.
 - GEX reads each script file on its own (casing::source): anything worked out from "the script's names" must also look at the files linked to it through IMPORT (`casing::linked_names`), or a `def play()` in one file turns into the PLAY command in another.
 - PRINT goes through a buffered writer in the interpreter: anything that hands control to the editor mid-script (the debugger's pause) must flush `it.out` first.
+- `TRY {} FAIL {}` is a parse error: FAIL needs a name (`FAIL problem {`). Command guide examples run at top level, where LOCAL isn't allowed.
+- iana-time-zone ignores `TZ` on Linux while chrono's offset follows it: DATE(TRUE) reads TZ first so zone and offset agree.
 
 ## Editor
 - A test blueprint without `format: 3` loads as an old file: 2D shapes' origins get rewritten to their middles (blueprint.rs upgrade_origins). Write `(format: 3, root: ...)`.

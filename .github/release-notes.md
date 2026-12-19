@@ -1,5 +1,9 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.5:
+- Games can read the date and time: DATE() gives the year, month, day, hour, minute, second and weekday in UTC, and DATE(TRUE) gives them in the player's own time zone, along with how far that zone is from UTC (offset, in minutes) and its name (zone, like "America/Chicago"). Good for daily challenges and clocks.
+- PLATFORM() says what the game runs on ("windows", "linux", "mac", "web", "android" or "ios"), LANGUAGE() gives the player's language and region (like "en-US"), and GEX_VERSION() gives the GEX version.
+
 New in 0.9.4:
 - GEX no longer crashes when the graphics card stops for a moment (its driver restarts). The editor saves your changes and opens again with the same project, and a game's window opens again by itself. If the card keeps stopping, GEX says so and suggests updating the graphics driver. A crash now shows one message, not two.
 - Games can see every key: punctuation by the character it types or by name ("." or "period", "?" or "question"), the numpad, left and right Shift/Ctrl/Alt, Caps Lock, media keys, F13 and up. KEY_DOWN("any") is true while anything is held, and KEYS_DOWN() and KEYS_PRESSED() list what's held or just pressed (for "press a key" screens and key rebinding).
