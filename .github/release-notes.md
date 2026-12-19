@@ -1,5 +1,8 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.7:
+- Sprite shaders can see what's under them: screen_texture(uv) reads the picture drawn so far, and screen_uv_here() says where the pixel is on the screen. That makes heat haze over fire, water ripples, glass and lenses possible. See SHADERS.md for a heat haze example. Nothing changes for games that don't use it, and drawing costs one extra copy of the screen per frame only while such a sprite is on screen.
+
 New in 0.9.6:
 - Games can run cooler: the new idle_fps setting (Project settings → Picture) draws a still picture less often. A turn-based game spends most of its time showing the same screen, and GEX was drawing it as often as the screen refreshes (165 times a second on many laptops). With idle_fps at 30, a screen where nothing moves and nothing is pressed is drawn 30 times a second, and any key, click, gamepad press or movement brings the full rate back at once. In a test this cut the game's CPU use by about two thirds. It's off (0) unless a project turns it on. It works in Build, in exported games and with Play in the editor.
 - Gamepad presses quicker than one frame are no longer missed.
