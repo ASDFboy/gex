@@ -1,5 +1,10 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.6:
+- Games can run cooler: the new idle_fps setting (Project settings → Picture) draws a still picture less often. A turn-based game spends most of its time showing the same screen, and GEX was drawing it as often as the screen refreshes (165 times a second on many laptops). With idle_fps at 30, a screen where nothing moves and nothing is pressed is drawn 30 times a second, and any key, click, gamepad press or movement brings the full rate back at once. In a test this cut the game's CPU use by about two thirds. It's off (0) unless a project turns it on. It works in Build, in exported games and with Play in the editor.
+- Gamepad presses quicker than one frame are no longer missed.
+- The Export window no longer offers macOS or iOS.
+
 New in 0.9.5:
 - Games can read the date and time: DATE() gives the year, month, day, hour, minute, second and weekday in UTC, and DATE(TRUE) gives them in the player's own time zone, along with how far that zone is from UTC (offset, in minutes) and its name (zone, like "America/Chicago"). Good for daily challenges and clocks.
 - PLATFORM() says what the game runs on ("windows", "linux", "mac", "web", "android" or "ios"), LANGUAGE() gives the player's language and region (like "en-US"), and GEX_VERSION() gives the GEX version.
