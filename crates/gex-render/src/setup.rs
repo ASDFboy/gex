@@ -383,6 +383,7 @@ impl Renderer {
             mipmaps: true,
             problems: Vec::new(),
             sprite_custom: HashMap::new(),
+            screen_shaders: Default::default(),
             warm: None,
             warm_gen: u64::MAX,
             warm_done: false,

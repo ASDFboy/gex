@@ -83,6 +83,21 @@ Colors are as they look on screen, 0 to 1. `sprite_texture(uv)` reads the pictur
 (without the sprite's color), for outlines, blurs or a shader that ignores the tint. What
 `sprite` returns is drawn with the sprite's blend; an alpha near 0 draws nothing.
 
+`screen_uv_here()` is where the pixel is on the screen (0, 0 the top-left, 1, 1 the
+bottom-right), and `screen_texture(uv)` reads what has already been drawn under the sprite, for
+heat haze, water, glass and lenses. A sprite whose shader uses `screen_texture` is drawn after a
+copy of the picture so far is made (one copy for a run of such sprites in a row, so keep them on
+one layer), and so it can't see itself or the other sprites of that run. Heat haze over a fire:
+
+```wgsl
+fn sprite(base: vec4<f32>, uv: vec2<f32>, world: vec2<f32>, time: f32, values: vec4<f32>) -> vec4<f32> {
+    let here = screen_uv_here();
+    let per_unit = dpdx(here.x) / dpdx(world.x); // screen uv per world unit
+    let wave = sin(floor(world.y / 4.0) * 1.7 + time * 9.0);
+    return vec4<f32>(screen_texture(here + vec2<f32>(round(wave) * 4.0 * per_unit, 0.0)).rgb, 1.0);
+}
+```
+
 GameMaker shaders port straight over: `texture2D(gm_BaseTexture, v_vTexcoord)` is
 `sprite_texture(uv)`, `v_vColour * texture2D(...)` is `base`, and a uniform is one of `values`.
 

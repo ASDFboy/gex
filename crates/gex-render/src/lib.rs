@@ -364,6 +364,8 @@ pub struct Renderer {
     custom: HashMap<String, Result<wgpu::RenderPipeline, String>>,
     /// Custom sprite shaders by file and blend.
     sprite_custom: HashMap<(String, Blend), Result<wgpu::RenderPipeline, String>>,
+    /// Sprite shaders that read the picture under them (screen_texture): see reads_screen.
+    screen_shaders: std::collections::HashSet<String>,
     /// A game's warm-up (see start_warm): what it found, and the texture generation it's for.
     warm: Option<std::sync::mpsc::Receiver<Warm>>,
     warm_gen: u64,
@@ -1261,6 +1263,20 @@ impl Renderer {
             }
         }
         // ---- main pass ----
+        // Sprites whose shader reads the picture under them (screen_texture) start a new pass,
+        // after the picture so far is copied for them to read: the sprites are drawn in parts.
+        let mut parts: Vec<std::ops::Range<usize>> = Vec::new();
+        if cams.draw_2d {
+            let mut from = 0;
+            for (i, b) in sprite_batches.iter().enumerate() {
+                if i > from && self.batch_reads_screen(b) && !self.batch_reads_screen(&sprite_batches[i - 1]) {
+                    parts.push(from..i);
+                    from = i;
+                }
+            }
+            parts.push(from..sprite_batches.len());
+        }
+        let split = parts.len() > 1 || sprite_batches.first().is_some_and(|b| cams.draw_2d && self.batch_reads_screen(b));
         {
             let t = self.target.as_ref().unwrap();
             let lc = list.clear;
@@ -1277,7 +1293,7 @@ impl Renderer {
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &t.depth_view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: if split { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard } }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: None,
@@ -1345,13 +1361,43 @@ impl Renderer {
                 pass.set_bind_group(1, &t.light.1, &[]);
                 pass.draw(0..3, 0..1);
             }
-            if cams.draw_2d && !sprite_batches.is_empty() {
-                self.draw_sprites(&mut pass, &sprite_batches);
+            let first_reads = sprite_batches.first().is_some_and(|b| self.batch_reads_screen(b));
+            if cams.draw_2d && !sprite_batches.is_empty() && !first_reads {
+                self.draw_sprites(&mut pass, &sprite_batches[parts[0].clone()]);
             }
-            if n2 > 0 {
+            if n2 > 0 && !split {
                 pass.set_pipeline(&self.line2_pipe);
                 pass.set_vertex_buffer(0, self.lines.as_ref().unwrap().slice(..));
                 pass.draw(n3..n3 + n2, 0..1);
+            }
+        }
+        if split {
+            let t = self.target.as_ref().unwrap();
+            let first_reads = self.batch_reads_screen(&sprite_batches[0]);
+            for (k, part) in parts.iter().enumerate() {
+                if k == 0 && !first_reads {
+                    continue;
+                }
+                enc.copy_texture_to_texture(t.color.as_image_copy(), t.post_tex.as_image_copy(), wgpu::Extent3d { width: t.size[0], height: t.size[1], depth_or_array_layers: 1 });
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("gex, sprites reading the screen"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &t.view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &t.depth_view,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_bind_group(0, &self.globals_bg, &[]);
+                self.draw_sprites(&mut pass, &sprite_batches[part.clone()]);
+                if k + 1 == parts.len() && n2 > 0 {
+                    pass.set_pipeline(&self.line2_pipe);
+                    pass.set_vertex_buffer(0, self.lines.as_ref().unwrap().slice(..));
+                    pass.draw(n3..n3 + n2, 0..1);
+                }
             }
         }
         // ---- bloom: bright parts, blurred (more passes = wider), added back ----
@@ -1450,6 +1496,19 @@ mod tests {
         let src = super::custom_source("test.wgsl", "fn material(base: vec4<f32>, uv: vec2<f32>, world: vec3<f32>, normal: vec3<f32>, time: f32) -> vec4<f32> {\n    return base;\n}");
         let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("custom: {}", e.emit_to_string(&src)));
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("custom: {}", e.emit_to_string(&src)));
+    }
+
+    /// Sprite shaders can read where they are on screen and (when they use it) what's under them.
+    #[test]
+    fn sprite_shaders_reading_the_screen_build() {
+        let plain = "fn sprite(base: vec4<f32>, uv: vec2<f32>, world: vec2<f32>, time: f32, values: vec4<f32>) -> vec4<f32> {\n    return base * screen_uv_here().x;\n}";
+        let screen = "fn sprite(base: vec4<f32>, uv: vec2<f32>, world: vec2<f32>, time: f32, values: vec4<f32>) -> vec4<f32> {\n    return screen_texture(screen_uv_here() + vec2<f32>(0.01, 0.0));\n}";
+        assert!(!super::gpu::reads_screen(plain) && super::gpu::reads_screen(screen));
+        for user in [plain, screen] {
+            let src = super::gpu::sprite_source("t.wgsl", user);
+            let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("sprite: {}", e.emit_to_string(&src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("sprite: {}", e.emit_to_string(&src)));
+        }
     }
 
     #[test]

@@ -20,16 +20,19 @@ pub(crate) fn make_linear(device: &wgpu::Device, anisotropy: u32) -> wgpu::Sampl
 /// A project's sprite shader (its fn sprite(...)) as a pipeline for one blend. Free of the
 /// renderer so the warm-up thread can build them too.
 pub(crate) fn build_sprite_pipeline(device: &wgpu::Device, globals_layout: &wgpu::BindGroupLayout, tex_layout: &wgpu::BindGroupLayout, path: &str, user: &str, blend: Blend) -> Result<wgpu::RenderPipeline, String> {
+    let screen = reads_screen(user);
     let src = sprite_source(path, user);
     let module = wgpu::naga::front::wgsl::parse_str(&src).map_err(|e| e.emit_to_string(&src))?;
     wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
         .validate(&module)
         .map_err(|e| e.emit_to_string(&src))?;
     let sm = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(path), source: wgpu::ShaderSource::Wgsl(src.into()) });
+    let groups = [Some(globals_layout), Some(tex_layout), Some(tex_layout), Some(tex_layout)];
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("gex sprite shader"),
-        // (The texture, then the 2D light map: tex_layout both.)
-        bind_group_layouts: &[Some(globals_layout), Some(tex_layout), Some(tex_layout)],
+        // (The texture, then the 2D light map, then for screen_texture the picture so far:
+        // tex_layout all.)
+        bind_group_layouts: &groups[..if screen { 4 } else { 3 }],
         immediate_size: 0,
     });
     let sprite_attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2];
@@ -112,7 +115,8 @@ pub(crate) fn warm_up(root: std::path::PathBuf, device: wgpu::Device, globals: w
     let _ = tx.send(Warm::Listed);
     for (r, path) in shaders {
         let Ok(src) = gex_core::fs::read_to_string(&path) else { continue };
-        if src.contains("fn sprite(") {
+        // (Shaders that read the screen are built when first drawn, so the renderer knows them.)
+        if src.contains("fn sprite(") && !reads_screen(&src) {
             if let Ok(p) = build_sprite_pipeline(&device, &globals, &tex, &r, &src, Blend::Normal) {
                 if tx.send(Warm::Shader(r, p)).is_err() {
                     return;
@@ -277,10 +281,24 @@ pub(crate) fn make_tex_levels(device: &wgpu::Device, queue: &wgpu::Queue, layout
 
 /// A custom sprite shader's whole WGSL: GEX's shaders, the user's fn sprite, and its fragment entry points.
 pub(crate) fn sprite_source(path: &str, user: &str) -> String {
+    // screen_uv_here() is where the pixel is on the screen; screen_texture(uv) reads what has
+    // been drawn so far (bound only for shaders that use it: see reads_screen).
+    let screen = if reads_screen(user) {
+        "@group(3) @binding(0) var screen_tex: texture_2d<f32>;\n@group(3) @binding(1) var screen_samp: sampler;\n\n// What has been drawn under this sprite so far (screen colors), anywhere on the screen.\nfn screen_texture(uv: vec2<f32>) -> vec4<f32> {\n    return textureSampleLevel(screen_tex, screen_samp, uv, 0.0);\n}\n"
+    } else {
+        ""
+    };
     format!(
-        "{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_sprite_custom(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    if (c.a < 0.004) {{\n        discard;\n    }}\n    return sprite_light(o, c);\n}}\n\n@fragment\nfn fs_sprite_custom_mul(o: SpriteOut) -> @location(0) vec4<f32> {{\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    return vec4<f32>(c.rgb * c.a, c.a);\n}}\n",
+        "{}\nvar<private> sprite_screen: vec2<f32>;\n\n// Where this pixel is on the screen (0, 0 the top-left, 1, 1 the bottom-right).\nfn screen_uv_here() -> vec2<f32> {{\n    return sprite_screen;\n}}\n{}\n// ---- {} ----\n{}\n\n@fragment\nfn fs_sprite_custom(o: SpriteOut) -> @location(0) vec4<f32> {{\n    sprite_screen = screen_uv(o.ndc);\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    if (c.a < 0.004) {{\n        discard;\n    }}\n    return sprite_light(o, c);\n}}\n\n@fragment\nfn fs_sprite_custom_mul(o: SpriteOut) -> @location(0) vec4<f32> {{\n    sprite_screen = screen_uv(o.ndc);\n    let c = clamp(sprite(sprite_base(o), o.uv, o.world, g.post.z, o.values), vec4<f32>(0.0), vec4<f32>(1.0));\n    return vec4<f32>(c.rgb * c.a, c.a);\n}}\n",
         include_str!("shaders.wgsl"),
+        screen,
         path,
         user
     )
+}
+
+/// A sprite shader that reads what's under it (screen_texture): the picture is copied before
+/// it's drawn, and it gets that copy as a fourth bind group.
+pub(crate) fn reads_screen(user: &str) -> bool {
+    user.contains("screen_texture")
 }

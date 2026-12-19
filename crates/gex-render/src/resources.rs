@@ -20,6 +20,7 @@ impl Renderer {
         self.texts.clear();
         self.fonts = text::Fonts::default();
         self.sprite_custom.clear();
+        self.screen_shaders.clear();
         self.post_custom.clear();
         self.materials.clear();
         self.terrains.clear();
@@ -451,7 +452,12 @@ impl Renderer {
         if path.is_empty() || self.sprite_custom.contains_key(&key) {
             return;
         }
-        let r = shader_text(vfs, path).and_then(|user| build_sprite_pipeline(device, &self.globals_layout, &self.tex_layout, path, &user, blend));
+        let r = shader_text(vfs, path).and_then(|user| {
+            if reads_screen(&user) {
+                self.screen_shaders.insert(path.to_string());
+            }
+            build_sprite_pipeline(device, &self.globals_layout, &self.tex_layout, path, &user, blend)
+        });
         self.stats.shaders += 1;
         if let Err(e) = &r {
             self.problems.push(format!("shader {}: {}", path, e));
@@ -840,6 +846,11 @@ impl Renderer {
         self.target.as_ref().map(|t| &t.view)
     }
 
+    /// Whether a sprite batch's shader reads the picture under it (and built).
+    pub(crate) fn batch_reads_screen(&self, b: &SpriteBatch) -> bool {
+        !b.5.is_empty() && self.screen_shaders.contains(&b.5) && matches!(self.sprite_custom.get(&(b.5.clone(), b.2)), Some(Ok(_)))
+    }
+
     pub(crate) fn draw_sprites<'p>(&'p self, pass: &mut wgpu::RenderPass<'p>, batches: &[SpriteBatch]) {
         pass.set_vertex_buffer(0, self.quad.vb.slice(..));
         pass.set_vertex_buffer(1, self.instances.as_ref().unwrap().slice(..));
@@ -848,6 +859,7 @@ impl Renderer {
         if let Some(t) = &self.target {
             pass.set_bind_group(2, &t.light.1, &[]);
         }
+        let mut screen_bound = false;
         let mut current: Option<(Blend, &str)> = None;
         for (tex, px, blend, start, count, shader) in batches {
             if current != Some((*blend, shader.as_str())) {
@@ -862,6 +874,13 @@ impl Renderer {
                     _ => builtin,
                 };
                 pass.set_pipeline(p);
+                // A shader reading the screen gets the copy of it (made just before: see render).
+                if !screen_bound && !shader.is_empty() && self.screen_shaders.contains(shader) && !std::ptr::eq(p, builtin) {
+                    if let Some(t) = &self.target {
+                        pass.set_bind_group(3, &t.post.1, &[]);
+                        screen_bound = true;
+                    }
+                }
                 current = Some((*blend, shader.as_str()));
             }
             pass.set_bind_group(1, &self.tex(tex, *px).bind, &[]);
