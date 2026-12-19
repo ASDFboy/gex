@@ -20,3 +20,6 @@ paths:
 
 ## Closing
 - Everything holding the GPU is dropped in `on_exit` (wgpu's GL backend panics on Windows if dropped after the window); a panic after that is logged and exits quietly (`startup::CLOSING`).
+
+## Frame pacing (idle_fps)
+- The player and the editor's Play draw at the screen's rate (or fps_cap). With the project's `idle_fps` above 0, once 3 game frames in a row give an identical RenderList (`PartialEq`), nothing is pressed or held (keys, mouse, pads, egui events) and the picture can't move by itself (`paint::can_idle`: no 3D, sprite/post shaders, canvases, videos; renderer `settled()`), frames come at idle_fps; anything changing or pressed brings the full rate back at once. Default 0 (off): other games behave exactly as before. The stutter log ignores those waits (`HitchLog::rest`). Pad presses between two slow frames still count (gilrs ButtonPressed events).

@@ -238,6 +238,7 @@ settings! {
         ("Picture", render_scale, f32, 1.0, 0.25, 2.0, [], "How many pixels are drawn for each pixel on screen: below 1 is faster and softer, above 1 is sharper (and slower)."),
         ("Picture", antialiasing, String, "off".into(), 0, 0, ["off", "fxaa"], "Smooths jagged edges: fxaa is a fast blur along edges; off keeps every pixel crisp."),
         ("Picture", fps_cap, u32, 0, 0, 1000, [], "The most frames drawn each second (0 = no limit beyond vsync). Lower saves power."),
+        ("Picture", idle_fps, u32, 0, 0, 1000, [], "Frames drawn each second while the picture stays the same and nothing is pressed (0 = no slowing down). A turn-based game spends most of its time waiting: 30 saves a lot of power and heat. A key, click or anything moving brings the full rate back at once."),
         ("Textures", texture_filter, String, "smooth".into(), 0, 0, ["smooth", "pixel"], "3D textures: smooth blends between texels; pixel keeps them blocky (retro look)."),
         ("Textures", texture_compression, String, "big".into(), 0, 0, ["big", "off"], "big: pictures 256×256 and bigger are kept compressed in video memory (BC7: a quarter of the memory, almost no visible change; made once in the background and kept in GEX's cache). off: always full size."),
         ("Textures", sprite_filter, String, "sharp".into(), 0, 0, ["sharp", "pixel", "smooth"], "2D sprites and tiles: sharp keeps pixels crisp when enlarged and edges clean when shrunk (no blur); pixel is crisp squares even when shrunk (can shimmer); smooth blends (soft when enlarged)."),

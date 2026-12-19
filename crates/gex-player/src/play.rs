@@ -84,6 +84,8 @@ pub struct PlayerApp {
     /// Script errors on the game's screen (project setting error_notices): what, and since when.
     notices: Vec<(String, f64)>,
     show_notices: bool,
+    /// Game frames in a row that drew the same picture as the one before (idle_fps).
+    still: u32,
 }
 
 impl PlayerApp {
@@ -103,7 +105,7 @@ impl PlayerApp {
         if list.display.transparent {
             list.clear = [0.0; 4];
         }
-        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), fingers: Default::default(), keys: Default::default(), wheel: [0.0; 2], taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices })
+        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), fingers: Default::default(), keys: Default::default(), wheel: [0.0; 2], taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices, still: 0 })
     }
 }
 
@@ -305,11 +307,14 @@ impl eframe::App for PlayerApp {
         for m in self.handle.poll() {
             match m {
                 gex_script::thread::FromGame::Frame { list, logs, stats, .. } => {
-                    self.list = *list;
-                    if self.list.display.transparent {
+                    let mut list = *list;
+                    if list.display.transparent {
                         // (A see-through window: nothing behind the game but the desktop.)
-                        self.list.clear = [0.0; 4];
+                        list.clear = [0.0; 4];
                     }
+                    // (Only worth comparing when idle_fps could use it.)
+                    self.still = if list.graphics.idle_fps > 0 && list == self.list { self.still.saturating_add(1) } else { 0 };
+                    self.list = list;
                     self.step = Some(stats);
                     self.note_errors(&logs, ctx.input(|i| i.time));
                     print_logs(logs);
@@ -368,6 +373,8 @@ impl eframe::App for PlayerApp {
         }
         let (pad_keys, axes) = self.pads.poll();
         keys.extend(pad_keys);
+        // Something pressed, held or moved: drawn at the full rate (idle_fps).
+        let busy = !keys.is_empty() || !buttons.is_empty() || axes.values().any(|v| v.abs() > 0.01) || ctx.input(|i| !i.events.is_empty() || i.pointer.any_down());
         if self.show_splash(ui) {
             return;
         }
@@ -457,7 +464,11 @@ impl eframe::App for PlayerApp {
         });
         // (Held: drawn again only when something happens, like the window coming back in front.)
         if !self.held {
-            repaint_capped(&ctx, self.list.graphics.fps_cap, frame_start);
+            let still = self.still >= STILL_FRAMES && !busy && viewport::can_idle(&self.list) && self.renderer.as_ref().is_some_and(|r| r.settled());
+            if still && self.list.graphics.idle_fps > 0 {
+                self.hitch.rest();
+            }
+            repaint_paced(&ctx, &self.list.graphics, still, frame_start);
         }
     }
 
@@ -535,6 +546,24 @@ fn print_logs(logs: Vec<gex_script::LogLine>) {
 }
 
 /// Asks for the next frame: at once, or (with a frame-rate cap) when the frame's time is up.
+/// This many game frames in a row with the same picture, and it counts as still (idle_fps).
+pub const STILL_FRAMES: u32 = 3;
+
+/// Draws again at the game's pace: as `repaint_capped`, or at idle_fps while the picture is
+/// `still` (the game's next frame waits too; anything pressed wakes it at once).
+pub fn repaint_paced(ctx: &egui::Context, g: &gex_core::settings::Graphics, still: bool, frame_start: gex_core::time::Instant) {
+    repaint_capped(ctx, frame_cap(g, still), frame_start);
+}
+
+/// The most frames a second: fps_cap, or idle_fps (if lower) while the picture is still.
+pub fn frame_cap(g: &gex_core::settings::Graphics, still: bool) -> u32 {
+    match (still, g.idle_fps, g.fps_cap) {
+        (true, idle, 0) if idle > 0 => idle,
+        (true, idle, cap) if idle > 0 => idle.min(cap),
+        (_, _, cap) => cap,
+    }
+}
+
 pub fn repaint_capped(ctx: &egui::Context, cap: u32, frame_start: gex_core::time::Instant) {
     if cap == 0 {
         ctx.request_repaint();
@@ -544,3 +573,34 @@ pub fn repaint_capped(ctx: &egui::Context, cap: u32, frame_start: gex_core::time
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_fps_only_slows_a_still_picture() {
+        let mut g = gex_core::settings::Graphics::default();
+        assert_eq!(g.idle_fps, 0, "off unless a project asks");
+        assert_eq!((frame_cap(&g, false), frame_cap(&g, true)), (0, 0));
+        g.idle_fps = 30;
+        assert_eq!((frame_cap(&g, false), frame_cap(&g, true)), (0, 30), "full rate while anything changes");
+        g.fps_cap = 20;
+        assert_eq!((frame_cap(&g, false), frame_cap(&g, true)), (20, 20), "never faster than fps_cap");
+        g.fps_cap = 144;
+        assert_eq!(frame_cap(&g, true), 30);
+    }
+
+    #[test]
+    fn only_pictures_that_cant_move_by_themselves_idle() {
+        let mut l = gex_core::render::RenderList::default();
+        l.sprites.push(gex_core::render::Sprite::default());
+        assert!(viewport::can_idle(&l));
+        assert!(l == l.clone(), "lists compare");
+        l.sprites[0].shader = "res://wave.wgsl".into();
+        assert!(!viewport::can_idle(&l), "a sprite shader gets the time");
+        l.sprites[0].shader.clear();
+        l.graphics.post_shader.0 = "res://crt.wgsl".into();
+        assert!(!viewport::can_idle(&l), "full-screen shader");
+    }
+}

@@ -175,15 +175,23 @@ impl Pads {
         let mut keys = HashSet::new();
         let mut axes = HashMap::new();
         let Some(g) = &mut self.gilrs else { return (keys, axes) };
-        while g.next_event().is_some() {}
+        // Presses since the last look count even if already let go (a quick tap between two
+        // frames, which come further apart while the picture is still: idle_fps).
+        let mut tapped: HashSet<(GamepadId, Button)> = HashSet::new();
+        while let Some(e) = g.next_event() {
+            if let gilrs::EventType::ButtonPressed(b, _) = e.event {
+                tapped.insert((e.id, b));
+            }
+        }
         let connected: Vec<GamepadId> = g.gamepads().map(|(id, _)| id).collect();
         number_pads(&mut self.slots, &connected);
         let dead = |v: f32| if v.abs() < 0.12 { 0.0 } else { v };
         for (i, slot) in self.slots.iter().enumerate() {
-            let Some(pad) = slot.and_then(|id| g.connected_gamepad(id)) else { continue };
+            let Some(id) = *slot else { continue };
+            let Some(pad) = g.connected_gamepad(id) else { continue };
             let own = format!("pad{}_", i + 1);
             for (b, name) in BUTTONS {
-                if pad.is_pressed(*b) {
+                if pad.is_pressed(*b) || tapped.contains(&(id, *b)) {
                     keys.insert(name.to_string());
                     keys.insert(format!("{own}{}", &name[4..]));
                 }

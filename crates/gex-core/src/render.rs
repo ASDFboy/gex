@@ -392,7 +392,7 @@ pub fn tinted(tree: &BlueprintTree, id: ObjectId, color: [f32; 4]) -> [f32; 4] {
     [color[0] * m[0], color[1] * m[1], color[2] * m[2], color[3] * m[3] * o]
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Sprite {
     pub object: ObjectId,
     /// World transform of the object (2D: x, y in pixels, rotation about z).
@@ -478,7 +478,7 @@ impl Default for Sprite {
 }
 
 /// A Light2D: brightens the dark set by a Camera2D's `ambient`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Light2DDraw {
     pub object: ObjectId,
     pub pos: Vec2,
@@ -488,7 +488,7 @@ pub struct Light2DDraw {
 }
 
 /// A UI object, drawn in game-window pixels (by the editor/player, on top of the game).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UiItem {
     pub object: ObjectId,
     pub kind: ObjectKind,
@@ -520,7 +520,7 @@ impl UiItem {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Label {
     pub object: ObjectId,
     /// Where its top-left corner is (world 2D).
@@ -654,7 +654,7 @@ impl Pbr {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MeshDraw {
     pub object: ObjectId,
     pub model: Mat4,
@@ -753,7 +753,7 @@ impl MeshDraw {
 }
 
 /// Text placed in the 3D world (drawn on top, facing the screen).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Label3D {
     pub object: ObjectId,
     pub pos: Vec3,
@@ -770,7 +770,7 @@ pub enum LightKind {
     Spot,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LightDraw {
     pub kind: LightKind,
     pub pos: Vec3,
@@ -793,7 +793,7 @@ pub struct LightDraw {
     pub shadow_bias: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Environment3D {
     pub sky_top: [f32; 4],
     pub sky_horizon: [f32; 4],
@@ -823,14 +823,14 @@ pub struct Environment3D {
     pub vignette: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera2D {
     pub center: Vec2,
     pub rotation: f32,
     pub zoom: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera3D {
     /// The camera's world matrix (it looks along its -Z).
     pub world: Mat4,
@@ -841,7 +841,7 @@ pub struct Camera3D {
     pub ortho: Option<f32>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Rect2D {
     pub object: ObjectId,
     pub model: Mat4,
@@ -869,7 +869,7 @@ pub struct WindowWish {
     pub minimized: Option<(bool, u32)>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct RenderList {
     pub sprites: Vec<Sprite>,
     /// Pictures the game will want soon (PRELOAD, and those placed in the blueprint):
@@ -992,7 +992,7 @@ pub fn anchor_fraction(a: &str) -> Vec2 {
 /// A picture that's drawn into and kept from frame to frame (a Canvas2D, or a surface a script
 /// made): its name as a texture ("@canvas:..." / "@surface:..."), its size in pixels, and what's
 /// drawn into it this frame, in its own pixels ((0, 0) its top-left).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CanvasDraw {
     pub key: String,
     pub size: [u32; 2],

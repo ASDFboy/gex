@@ -102,3 +102,10 @@ pub fn paint_fade(ui: &egui::Ui, rect: Rect, c: [f32; 4]) {
     }
 }
 
+
+/// Whether a picture that came out the same as last frame really stays the same on screen:
+/// not with 3D (its water, sky and shaders move by themselves), custom sprite or full-screen
+/// shaders (they get the time), canvases or videos. idle_fps only slows down then.
+pub fn can_idle(list: &RenderList) -> bool {
+    !list.has_3d() && list.graphics.post_shader.0.is_empty() && list.canvases.is_empty() && !list.sprites.iter().any(|s| !s.shader.is_empty() || s.texture.starts_with(gex_core::video::PREFIX))
+}

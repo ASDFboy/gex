@@ -77,6 +77,7 @@ exported game starts with them next time (playing in the editor always uses the 
 | `render_scale` | `1.0` | How many pixels are drawn for each pixel on screen: below 1 is faster and softer, above 1 is sharper (and slower). (0.25 to 2.0) |
 | `antialiasing` | `"off"` | Smooths jagged edges: fxaa is a fast blur along edges; off keeps every pixel crisp. One of: off, fxaa. |
 | `fps_cap` | `0` | The most frames drawn each second (0 = no limit beyond vsync). Lower saves power. (0 to 1000) |
+| `idle_fps` | `0` | Frames drawn each second while the picture stays the same and nothing is pressed (0 = no slowing down). A turn-based game spends most of its time waiting: 30 saves a lot of power and heat. A key, click or anything moving brings the full rate back at once. (0 to 1000) |
 
 ### Textures
 

@@ -117,6 +117,8 @@ pub struct Playing {
     /// Slow frames, written down (see hitch.rs), and the game step that arrived this frame.
     pub hitch: crate::hitch::HitchLog,
     pub step: Option<gex_script::world::FrameStats>,
+    /// Game frames in a row that drew the same picture as the one before (idle_fps).
+    pub still: u32,
     /// The mouse is held for the game (MOUSE_LOCK), or Escape let it go for now.
     pub locked: bool,
     pub lock_suspended: bool,

@@ -56,6 +56,7 @@ impl EditorState {
             last_frame: Instant::now(),
             hitch: crate::hitch::HitchLog::new(&self.project.config.name),
             step: None,
+            still: 0,
             locked: false,
             lock_suspended: false,
             globals: Vec::new(),
@@ -99,6 +100,7 @@ impl EditorState {
                     while p.stats.len() > 240 {
                         p.stats.pop_front();
                     }
+                    p.still = if list.graphics.idle_fps > 0 && *list == p.list { p.still.saturating_add(1) } else { 0 };
                     p.list = *list;
                     if let Some(t) = tree {
                         p.tree = t;

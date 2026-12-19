@@ -142,6 +142,12 @@ impl Renderer {
         }
     }
 
+    /// Nothing will change the picture by itself: no pictures on their way, no warm-up or
+    /// video going (idle_fps waits only then).
+    pub fn settled(&self) -> bool {
+        !self.loading() && self.uploading.is_none() && (self.warm.is_none() || self.warm_done) && self.videos.is_empty()
+    }
+
     /// Pictures are still on their way (the caller should draw again soon).
     pub fn loading(&self) -> bool {
         !self.loading[0].is_empty() || !self.loading[1].is_empty() || !self.decoded.is_empty()

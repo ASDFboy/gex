@@ -26,6 +26,8 @@ pub struct HitchLog {
     frames: u64,
     lines: u32,
     started_file: bool,
+    /// The wait before this frame was on purpose (idle_fps): its length isn't a stutter.
+    rested: bool,
 }
 
 impl HitchLog {
@@ -33,7 +35,7 @@ impl HitchLog {
         let saves = gex_script::extras::save_dir(game);
         let name = saves.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "game".into());
         let dir = saves.parent().and_then(|p| p.parent()).map(|p| p.join("logs")).unwrap_or_else(|| PathBuf::from("logs"));
-        HitchLog { path: dir.join(format!("{} stutters.log", name)), game: game.to_string(), gpu: String::new(), start: Instant::now(), last: None, usual: 16.7, frames: 0, lines: 0, started_file: false }
+        HitchLog { path: dir.join(format!("{} stutters.log", name)), game: game.to_string(), gpu: String::new(), start: Instant::now(), last: None, usual: 16.7, frames: 0, lines: 0, started_file: false, rested: false }
     }
 
     /// Which graphics card and driver this is (written once at the top of a run).
@@ -52,6 +54,11 @@ impl HitchLog {
         (self.lines > 0).then(|| format!("{} slow frame{} written to {}", self.lines, if self.lines == 1 { "" } else { "s" }, self.path.display()))
     }
 
+    /// The next frame comes late on purpose (the picture is still, see idle_fps).
+    pub fn rest(&mut self) {
+        self.rested = true;
+    }
+
     /// Called once per drawn frame. `game`: the game's step that arrived this frame, if one did.
     pub fn frame(&mut self, game: Option<&FrameStats>, render: Option<&RenderStats>, blueprint: &str, focused: bool) {
         // (A browser has nowhere to keep a log file.)
@@ -61,9 +68,13 @@ impl HitchLog {
         let now = Instant::now();
         let Some(prev) = self.last.replace(now) else { return };
         let ms = (now - prev).as_secs_f32() * 1000.0;
+        let rested = std::mem::take(&mut self.rested);
         self.frames += 1;
         // The first frames (the window opening) set what's usual.
         if self.frames < 30 {
+            if rested {
+                return;
+            }
             self.usual = if self.frames == 1 { ms } else { self.usual + (ms - self.usual) * 0.2 };
             return;
         }
@@ -71,9 +82,11 @@ impl HitchLog {
         let game_ms = game.map(|g| g.total_ms).unwrap_or(0.0);
         // A slow game step doesn't hold the window up (it shows the last picture again), but
         // it's a stutter all the same.
-        let slow = focused && (ms > limit || game_ms > limit);
+        let slow = focused && ((!rested && ms > limit) || game_ms > limit);
         if !slow {
-            self.usual += (ms.min(100.0) - self.usual) * 0.05;
+            if !rested {
+                self.usual += (ms.min(100.0) - self.usual) * 0.05;
+            }
             return;
         }
         if self.lines >= MAX_LINES {
@@ -176,5 +189,31 @@ mod tests {
         assert_eq!(gex_core::disk::read_to_string(&h.path).unwrap().lines().count(), text.lines().count());
         let _ = gex_core::disk::remove_dir_all(&dir);
         assert_eq!(utc_now().len(), 19);
+    }
+
+    #[test]
+    fn a_rest_on_purpose_is_no_stutter() {
+        let dir = std::env::temp_dir().join(format!("gex-hitch-rest-{}", gex_core::disk::pid()));
+        let mut h = HitchLog::new("t");
+        h.path = dir.join("t stutters.log");
+        let g = FrameStats { total_ms: 2.0, ..Default::default() };
+        for _ in 0..40 {
+            h.last = Some(Instant::now() - std::time::Duration::from_millis(6));
+            h.frame(Some(&g), None, "", true);
+        }
+        // A still picture drawn 30 times a second (idle_fps): long gaps, but on purpose.
+        for _ in 0..20 {
+            h.rest();
+            h.last = Some(Instant::now() - std::time::Duration::from_millis(34));
+            h.frame(Some(&g), None, "", true);
+        }
+        assert!(!h.path.fs_exists(), "idle frames are not stutters");
+        assert!(h.usual < 10.0, "and don't change what's usual: {}", h.usual);
+        // A slow game step while resting still is one.
+        h.rest();
+        h.last = Some(Instant::now() - std::time::Duration::from_millis(34));
+        h.frame(Some(&FrameStats { total_ms: 80.0, ..Default::default() }), None, "", true);
+        assert!(h.path.fs_exists());
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }
