@@ -1,11 +1,12 @@
-//! Exporting a game. For Windows, Linux or macOS: the GEX player (renamed after the game, with the
-//! project's icon on Windows) next to a copy of the project. For the web, Android and iOS: the
-//! player built for it with the game packed inside (gex-export).
+//! Exporting a game. For Windows or Linux: the GEX player (renamed after the game, with the
+//! project's icon on Windows) next to a copy of the project. For the web and Android: the player
+//! built for it with the game packed inside (gex-export). (No macOS or iOS exports: the owner
+//! dropped them, and their players aren't built.)
 //!
 //! A desktop game's program is gex-game, the player alone (a fraction of the editor's size):
 //! for this computer, the one next to GEX (the editor itself when there's none). Players are
 //! also looked for in a `players` folder next to the editor (`gex-game-windows.exe`,
-//! `gex-game-linux`, `gex-game-macos`, or the older whole-GEX `gex-windows.exe`...), then among
+//! `gex-game-linux`, or the older whole-GEX `gex-windows.exe`...), then among
 //! the ones downloaded before; otherwise they're downloaded once, for this version of GEX, from
 //! its GitHub release (checked against the release's SHA256SUMS) and kept.
 
@@ -18,10 +19,8 @@ pub use gex_player::program_name;
 pub enum Platform {
     Windows,
     Linux,
-    MacOs,
     Web,
     Android,
-    Ios,
 }
 
 impl Platform {
@@ -30,21 +29,17 @@ impl Platform {
             Platform::Windows
         } else if cfg!(target_arch = "wasm32") {
             Platform::Web
-        } else if cfg!(target_os = "macos") {
-            Platform::MacOs
         } else {
             Platform::Linux
         }
     }
-    pub const ALL: [Platform; 6] = [Platform::Windows, Platform::MacOs, Platform::Linux, Platform::Web, Platform::Android, Platform::Ios];
+    pub const ALL: [Platform; 4] = [Platform::Windows, Platform::Linux, Platform::Web, Platform::Android];
     pub fn label(self) -> &'static str {
         match self {
             Platform::Windows => "Windows",
             Platform::Linux => "Linux",
-            Platform::MacOs => "macOS",
             Platform::Web => "Web",
             Platform::Android => "Android",
-            Platform::Ios => "iOS",
         }
     }
     /// The release file with this system's player.
@@ -52,10 +47,8 @@ impl Platform {
         match self {
             Platform::Windows => "gex-windows.exe",
             Platform::Linux => "gex-linux",
-            Platform::MacOs => "gex-macos",
             Platform::Web => "gex-web.zip",
             Platform::Android => "gex-android.zip",
-            Platform::Ios => "gex-ios.zip",
         }
     }
     /// The release file with this system's game program alone (gex-game), for desktops.
@@ -63,24 +56,21 @@ impl Platform {
         match self {
             Platform::Windows => Some("gex-game-windows.exe"),
             Platform::Linux => Some("gex-game-linux"),
-            Platform::MacOs => Some("gex-game-macos"),
             _ => None,
         }
     }
-    /// A program next to a game folder (Windows, Linux, macOS), not a packed game.
+    /// A program next to a game folder (Windows, Linux), not a packed game.
     pub fn is_desktop(self) -> bool {
-        matches!(self, Platform::Windows | Platform::Linux | Platform::MacOs)
+        matches!(self, Platform::Windows | Platform::Linux)
     }
-    /// A name for it in commands (`gex --export`): windows, macos, linux, web, android, ios.
+    /// A name for it in commands (`gex --export`): windows, linux, web, android.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn word(self) -> &'static str {
         match self {
             Platform::Windows => "windows",
             Platform::Linux => "linux",
-            Platform::MacOs => "macos",
             Platform::Web => "web",
             Platform::Android => "android",
-            Platform::Ios => "ios",
         }
     }
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -92,8 +82,8 @@ impl Platform {
 /// What an export is: installed on the computer or phone, or played from where it's unpacked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Kind {
-    /// Installs the game like any app: Windows setup, Mac .pkg, Linux .deb, an installable web
-    /// app, an Android .apk, an iPhone .ipa.
+    /// Installs the game like any app: Windows setup, a Linux .deb, an installable web
+    /// app, an Android .apk.
     Installer,
     /// Unzip and play, nothing installed: a .zip with the program and the game (and on the web,
     /// a plain page).
@@ -119,14 +109,11 @@ impl Kind {
     pub fn label(self, p: Platform) -> &'static str {
         match (p, self) {
             (Platform::Windows, Kind::Installer) => "Installer (Setup.exe)",
-            (Platform::MacOs, Kind::Installer) => "Installer (.pkg)",
             (Platform::Linux, Kind::Installer) => "Package to install (.deb)",
             (Platform::Web, Kind::Installer) => "Installable web app (.zip)",
             (Platform::Web, Kind::Portable) => "Web page (.zip)",
             (Platform::Android, Kind::Installer) => "App (.apk)",
             (Platform::Android, Kind::Store) => "Google Play bundle (.aab)",
-            (Platform::Ios, _) => "App (.ipa)",
-            (Platform::MacOs, Kind::Portable) => "App in a .zip",
             (_, Kind::Portable) => "Portable (.zip)",
             (_, Kind::Store) => "Store bundle",
         }
@@ -136,15 +123,12 @@ impl Kind {
         match (p, self) {
             (Platform::Windows, Kind::Installer) => "Installs the game for whoever runs it (no administrator needed): a Start menu shortcut, and an entry in Settings → Apps to uninstall it.",
             (Platform::Windows, _) => "Unzip it anywhere (a USB stick too) and run the program: nothing is installed.",
-            (Platform::MacOs, Kind::Installer) => "Mac's Installer puts the app in Applications, where Launchpad finds it.",
-            (Platform::MacOs, _) => "The app itself, zipped: unzipped, it runs from wherever it is (Mac apps aren't installed otherwise).",
             (Platform::Linux, Kind::Installer) => "For Ubuntu, Debian, Mint and the like: the software manager (or sudo apt install ./file.deb) installs it with a menu entry, and removes it.",
             (Platform::Linux, _) => "Unzip it anywhere and run the program: nothing is installed.",
             (Platform::Web, Kind::Installer) => "A web page that browsers (Chrome, Edge, Safari) also offer to install as an app with its own window and icon, playing without the internet.",
             (Platform::Web, _) => "A web page: upload the .zip to itch.io as an HTML game, or its files to any web server.",
             (Platform::Android, Kind::Installer) => "Installs on phones and tablets straight from the file. (Android has no apps that run without installing.)",
             (Platform::Android, _) => "What Google Play takes: upload it in Play Console, which makes the apps for each phone.",
-            (Platform::Ios, _) => "Sign it to install it (iPhones only run signed apps, and have none that run without installing).",
         }
     }
 }
@@ -152,9 +136,8 @@ impl Kind {
 /// The kinds of export each platform has, the usual one first.
 pub fn kinds(p: Platform) -> Vec<Kind> {
     match p {
-        Platform::Windows | Platform::MacOs | Platform::Linux | Platform::Web => vec![Kind::Installer, Kind::Portable],
+        Platform::Windows | Platform::Linux | Platform::Web => vec![Kind::Installer, Kind::Portable],
         Platform::Android => vec![Kind::Installer, Kind::Store],
-        Platform::Ios => vec![Kind::Installer],
     }
 }
 
@@ -273,35 +256,8 @@ pub fn set_exe_icon(exe: &[u8], rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>, 
 pub fn layout(dest: &Path, platform: Platform, name: &str) -> (PathBuf, PathBuf) {
     match platform {
         Platform::Windows => (dest.join(format!("{}.exe", name)), dest.join("game")),
-        Platform::Linux | Platform::Web | Platform::Android | Platform::Ios => (dest.join(name), dest.join("game")),
-        Platform::MacOs => {
-            let c = dest.join(format!("{}.app", name)).join("Contents");
-            (c.join("MacOS").join(name), c.join("Resources").join("game"))
-        }
+        Platform::Linux | Platform::Web | Platform::Android => (dest.join(name), dest.join("game")),
     }
-}
-
-/// The macOS app bundle's description.
-pub fn info_plist(name: &str) -> String {
-    let id: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>CFBundleName</key><string>{name}</string>
-	<key>CFBundleDisplayName</key><string>{name}</string>
-	<key>CFBundleExecutable</key><string>{name}</string>
-	<key>CFBundleIdentifier</key><string>gex.game.{id}</string>
-	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleVersion</key><string>1.0</string>
-	<key>NSHighResolutionCapable</key><true/>
-</dict>
-</plist>
-"#,
-        name = name.replace('&', "and").replace(['<', '>'], ""),
-        id = if id.is_empty() { "game".into() } else { id }
-    )
 }
 
 #[cfg(test)]
@@ -312,26 +268,24 @@ mod tests {
     fn names_and_layouts() {
         assert_eq!(program_name("My Game: Part 2!"), "My Game_ Part 2_");
         assert_eq!(program_name("  "), "game");
-        let (exe, game) = layout(Path::new("/out"), Platform::MacOs, "Dash");
-        assert_eq!(exe, Path::new("/out/Dash.app/Contents/MacOS/Dash"));
-        assert_eq!(game, Path::new("/out/Dash.app/Contents/Resources/game"));
-        assert!(info_plist("Dash").contains("<string>gex.game.dash</string>"));
+        let (exe, game) = layout(Path::new("/out"), Platform::Linux, "Dash");
+        assert_eq!(exe, Path::new("/out/Dash"));
+        assert_eq!(game, Path::new("/out/game"));
         let (exe, _) = layout(Path::new("/out"), Platform::Windows, "Dash");
         assert_eq!(exe, Path::new("/out/Dash.exe"));
     }
 
-    /// Downloads this version's web, Android and iOS players from its GitHub release (needs the
+    /// Downloads this version's web and Android players from its GitHub release (needs the
     /// release and the internet).
     #[test]
     #[ignore]
     fn downloads_players_from_the_release() {
-        for p in [Platform::Web, Platform::Android, Platform::Ios] {
+        for p in [Platform::Web, Platform::Android] {
             let dir = download_player(p).unwrap();
             assert_eq!(local_player(p), Some(dir.clone()));
             let inside = match p {
                 Platform::Web => dir.join("gex_web_bg.wasm"),
-                Platform::Android => dir.join("lib/arm64-v8a/libgex_android.so"),
-                _ => dir.join("GEX.app/gex-ios"),
+                _ => dir.join("lib/arm64-v8a/libgex_android.so"),
             };
             assert!(inside.fs_is_file(), "{}", inside.display());
         }

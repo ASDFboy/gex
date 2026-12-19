@@ -90,12 +90,6 @@ impl EditorApp {
                 Platform::Android => {
                     ui.label(RichText::new(format!("Signed with a key made on this computer ({}). Keep it: phones only take an update to the app signed with the same key. To install, allow \"unknown apps\" on the phone, or use adb install.", crate::state::android_key_file().display())).small().color(theme::text_dim()));
                 }
-                Platform::Ios => {
-                    ui.label(RichText::new("iPhones only run signed apps. Sign the .ipa with your Apple ID using a free tool like Sideloadly or AltStore (free signing lasts 7 days, then sign it again), or with a paid Apple Developer account for TestFlight and the App Store.").small().color(theme::text_dim()));
-                }
-                Platform::MacOs => {
-                    ui.label(RichText::new("It isn't signed by Apple, so the first time, Mac users right-click it and choose Open.").small().color(theme::text_dim()));
-                }
                 Platform::Windows => {
                     ui.label(RichText::new("It isn't code-signed, so Windows may say it \"protected your PC\" the first time: More info → Run anyway.").small().color(theme::text_dim()));
                 }

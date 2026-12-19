@@ -14,8 +14,8 @@ no installer, and the docs are inside it.
 
 - **Windows 10 or 11:** `GEX.zip`; unzip it anywhere and run `GEX.exe`.
 
-GEX itself is released for Windows (a browser version is planned). Its games still export to
-Windows, macOS, Linux, the web, Android and iOS.
+GEX itself is released for Windows (a browser version is planned). Its games export to
+Windows, Linux, the web and Android.
 
 ```
 gex                       the start screen (your projects, new, open)
@@ -32,8 +32,7 @@ cargo test --workspace                         # everything's tests
 
 Exporting needs a player for each system. Desktop games run `gex-game` (crates/gex-game: the
 player without the editor), found next to `gex` when it's there; the players
-(`gex-game-windows.exe`, `gex-game-linux`, `gex-game-macos`, `gex-web.zip`, `gex-android.zip`,
-`gex-ios.zip`) are attached to each release and downloaded by Export the first time they're
+(`gex-game-windows.exe`, `gex-game-linux`, `gex-web.zip`, `gex-android.zip`) are attached to each release and downloaded by Export the first time they're
 needed, checked against the release's SHA-256 list. A `players` folder next to `gex` with any of
 them in it is used first. See
 [docs/EXPORT.md](docs/EXPORT.md); the players' own builds are in `.github/workflows/players.yml`.
@@ -108,8 +107,8 @@ and start it again.
   hidden `.trash` folder) with a right-click; every one of those can be undone. It previews
   pictures, models and sounds.
 - **Export:** File → Export game makes a copy of the game that runs without GEX, for Windows,
-  macOS, Linux, the web (a page for itch.io or any web server), Android (an .apk, or an .aab for
-  Google Play) or iPhone and iPad (an .ipa to sign), as an installer (Setup.exe, .pkg, .deb, an
+  Linux, the web (a page for itch.io or any web server) or Android (an .apk, or an .aab for
+  Google Play), as an installer (Setup.exe, .deb, an
   installable web app) or a portable .zip, named as you like and with your icon. Fonts the game
   names go in with it, so it looks the same everywhere. [docs/EXPORT.md](docs/EXPORT.md)
 - **Multiplayer games:** `HOST_GAME()` and `JOIN_GAME(address)` in scripts; shared objects

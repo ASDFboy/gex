@@ -32,9 +32,9 @@ Traps already hit are in LESSONS.md: add one when something cost real time.
 | `gex-render` | wgpu renderer: draws a RenderList into a texture. |
 | `gex-assets` | Where asset bytes come from: images, fonts/text, Aseprite, models, Source (VPK/VTF/VMT), built-in pack. |
 | `gex-player` | The player every platform runs (desktop, web, Android, iOS), startup and crash reports, installer. |
-| `gex-export` | Exports: Windows, Linux, macOS, web, Android APK/AAB, iOS. |
+| `gex-export` | Exports: Windows, Linux, web, Android APK/AAB (macOS/iOS code kept but not offered or built). |
 | `gex-editor` | The editor (egui), binary `gex`; the same code is the browser editor (wasm32, `web.rs`, `web/index.html`, `tools/web-editor.sh`, published to GitHub Pages /editor/ by `web-editor.yml`). |
-| `gex-android`, `gex-ios`, `gex-web`, `gex-game` | Thin per-platform player programs. |
+| `gex-android`, `gex-web`, `gex-game` | Thin per-platform player programs (`gex-ios` kept, not built). |
 | `third_party/jlb` | The JLB interpreter (vendored; embedding patch in `third_party/jlb-rust-embed.patch`). `third_party/egui*`, `epaint`: patched egui (egui-winit + egui's `Key`: every key has a variant, see rules/scripting.md Input); `third_party/winit`: winit with Android gamepads kept (patch marked "GEX patch"). |
 
 More in `docs/ARCHITECTURE.md` (data flow, where to look, extension points).

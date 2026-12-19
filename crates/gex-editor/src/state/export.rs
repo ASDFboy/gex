@@ -184,8 +184,8 @@ impl EditorState {
         }
     }
 
-    /// Exports for Windows, Linux or macOS as a folder in `dest`: the player program (named
-    /// after the game, with its icon on Windows; inside `Name.app` on macOS) next to the game.
+    /// Exports for Windows or Linux as a folder in `dest`: the player program (named after the
+    /// game, with its icon on Windows) next to the game.
     pub fn export_game_for(&mut self, dest: &Path, platform: crate::export::Platform, player: &Path, name: &str) -> Result<Vec<String>, String> {
         self.desktop_folder(dest, dest, platform, player, name)
     }
@@ -211,11 +211,6 @@ impl EditorState {
             use std::os::unix::fs::PermissionsExt;
             let _ = gex_core::disk::set_permissions(&target, gex_core::disk::Permissions::from_mode(0o755));
         }
-        if platform == Platform::MacOs {
-            // Finder wants an .icns; the window and Dock icon is set when the game runs.
-            let contents = target.parent().and_then(|p| p.parent()).unwrap();
-            gex_core::disk::write(contents.join("Info.plist"), crate::export::info_plist(&name)).map_err(|e| e.to_string())?;
-        }
         let (files, w) = self.stage_game(&game_dir, skip)?;
         warnings.extend(w);
         // Steam's library goes next to the program (from the folder set in Project settings →
@@ -224,7 +219,6 @@ impl EditorState {
         if online.steam_app != 0 && !online.steam_lib_dir.trim().is_empty() {
             let want = match platform {
                 Platform::Windows => "steam_api64.dll",
-                Platform::MacOs => "libsteam_api.dylib",
                 _ => "libsteam_api.so",
             };
             match find_file(Path::new(online.steam_lib_dir.trim()), want, 4) {
@@ -241,8 +235,8 @@ impl EditorState {
     }
 
     /// Exports the game: for `platform`, as `kind` (an installer, a portable .zip...), named
-    /// `name`, into `dest`, with the player for that platform (a program for Windows, macOS and
-    /// Linux; a folder for the others). Returns what was made and any warnings.
+    /// `name`, into `dest`, with the player for that platform (a program for Windows and Linux;
+    /// a folder for the others). Returns what was made and any warnings.
     pub fn export(&mut self, dest: &Path, platform: crate::export::Platform, kind: crate::export::Kind, player: &Path, name: &str) -> Result<(PathBuf, Vec<String>), String> {
         use crate::export::{Kind, Platform};
         if !crate::export::kinds(platform).contains(&kind) {
@@ -272,12 +266,6 @@ impl EditorState {
                         gex_export::windows::setup(&program, &stage.join("game"), &info, &icon, &out)?;
                         out
                     }
-                    (Platform::MacOs, Kind::Installer) => {
-                        let out = dest.join(format!("{}.pkg", file_name));
-                        gex_export::macos::pkg(&stage.join(format!("{}.app", file_name)), &format!("Contents/MacOS/{}", file_name), &title, &id, &version, &out)?;
-                        warnings.push("the installer isn't signed by Apple: the first time, Mac users right-click it and choose Open".into());
-                        out
-                    }
                     (Platform::Linux, Kind::Installer) => {
                         let out = dest.join(format!("{}_{}_amd64.deb", gex_export::package_name(&title), version));
                         let mut icon = Vec::new();
@@ -285,12 +273,6 @@ impl EditorState {
                         let img = image::imageops::resize(&img, 256, 256, image::imageops::FilterType::Lanczos3);
                         image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut icon), image::ImageFormat::Png).map_err(|e| e.to_string())?;
                         gex_export::linux::deb(&stage, &file_name, &title, &version, &icon, &out)?;
-                        out
-                    }
-                    (Platform::MacOs, _) => {
-                        let out = dest.join(format!("{} (macOS).zip", file_name));
-                        let exe = format!("Contents/MacOS/{}", file_name);
-                        gex_export::archive::zip_folder(&stage.join(format!("{}.app", file_name)), &format!("{}.app/", file_name), &out, &|r| r == exe)?;
                         out
                     }
                     (_, _) => {
@@ -302,7 +284,7 @@ impl EditorState {
                 };
                 return Ok((out, warnings));
             }
-            // The web, Android and iOS: the game packed into the player made for it.
+            // The web and Android: the game packed into the player made for it.
             let game_dir = stage.join("game");
             let (_, mut warnings) = self.stage_game(&game_dir, dest)?;
             let project_text = gex_core::disk::read_to_string(game_dir.join(gex_core::project::PROJECT_FILE)).map_err(|e| e.to_string())?;
@@ -335,11 +317,6 @@ impl EditorState {
                     let out = dest.join(format!("{}.apk", file_name));
                     let key = gex_export::android::signing_key(&android_key_file())?;
                     gex_export::android::export(&out, &android_libs(player)?, &game, &key)?;
-                    out
-                }
-                (Platform::Ios, _) => {
-                    let out = dest.join(format!("{}.ipa", file_name));
-                    gex_export::ios::export(&out, &player.join("GEX.app"), &game)?;
                     out
                 }
                 _ => unreachable!(),

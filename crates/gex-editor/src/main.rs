@@ -81,12 +81,12 @@ pub const ERROR_ICON: &[u8] = include_bytes!("../assets/error-icon.png");
 pub const LOGO: &[u8] = include_bytes!("../assets/logo.png");
 
 #[cfg(not(target_arch = "wasm32"))]
-/// `gex --export <project folder> <windows|macos|linux|web|android|ios> <installer|portable|store> <to folder> [name]`:
+/// `gex --export <project folder> <windows|linux|web|android> <installer|portable|store> <to folder> [name]`:
 /// exports like File → Export game does, without the window (the player for another system is
 /// downloaded the first time, as there).
 fn export_command(args: &[String]) -> std::process::ExitCode {
     use std::process::ExitCode;
-    let usage = "gex --export <project folder> <windows|macos|linux|web|android|ios> <installer|portable|store> <to folder> [name]";
+    let usage = "gex --export <project folder> <windows|linux|web|android> <installer|portable|store> <to folder> [name]";
     let (Some(dir), Some(platform), Some(kind), Some(dest)) = (args.first(), args.get(1).and_then(|p| export::Platform::from_word(p)), args.get(2).and_then(|k| export::Kind::from_word(k)), args.get(3)) else {
         eprintln!("{}", usage);
         return ExitCode::FAILURE;

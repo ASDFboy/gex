@@ -4,11 +4,12 @@
 **For**, then **As**: an installer, or a portable copy that runs from wherever it's unzipped.
 The game gets the icon from **File → Project settings** (or the GEX game icon when there's none).
 
-Each system has a *player*: the part of GEX that runs games. On Windows, macOS and Linux it's
+Each system has a *player*: the part of GEX that runs games. On Windows and Linux it's
 `gex-game`, the player without the editor (a fraction of GEX's size); Windows' GEX.zip has it
 next to GEX.exe. Players that aren't there are downloaded from GEX's GitHub release the first time
 you export for them (once for each version of GEX; they're kept in GEX's settings folder under
-`players`) and checked against the release's SHA-256 list. Without the internet, games for the
+`players`) and checked against the release's SHA-256 list. There are no macOS or iOS exports (dropped for now;
+their players aren't built). Without the internet, games for the
 system you're on are made with GEX itself as their program, as before. Exporting needs no other
 tools, accounts or SDKs.
 
@@ -19,14 +20,12 @@ keeps a log, `log.txt`, in its save folder.
 | For | Installer | Portable |
 |---|---|---|
 | Windows | `Name Setup.exe` | `Name (Windows).zip`: the program and its `game` folder |
-| macOS | `Name.pkg` (installs into Applications) | `Name (macOS).zip`: the app |
 | Linux | `name_1.0.N_amd64.deb` (Ubuntu, Debian, Mint...) | `Name (Linux).zip`: the program and its `game` folder |
 | Web | `Name (web app).zip`: a page browsers can install | `Name (web).zip`: a page |
 | Android | `Name.apk` | (none: Android only runs installed apps), or `Name.aab` for Google Play |
-| iOS | `Name.ipa`, to sign | (none: iPhones only run installed apps) |
 
 The same from the command line (for scripts):
-`gex --export <project folder> <windows|macos|linux|web|android|ios> <installer|portable|store> <to folder> [name]`.
+`gex --export <project folder> <windows|linux|web|android> <installer|portable|store> <to folder> [name]`.
 
 Games from projects that mount other games' files (`hl2://`) don't include those files; Export
 warns about the scripts and blueprints that use them.
@@ -59,18 +58,6 @@ Neither is code-signed (that needs a paid certificate), so the first time Window
 "protected your PC": More info → Run anyway.
 
 From a script: `"Name Setup.exe" --install-quiet [folder]` and `Name.exe --uninstall-quiet`.
-
-## macOS
-
-**Installer:** `Name.pkg` opens in macOS's Installer, which puts `Name.app` in Applications
-(where Launchpad and Spotlight find it).
-
-**Portable:** the app zipped. Unzipped, it runs from wherever it is; dragging it to Applications
-is how Mac apps are usually "installed".
-
-Neither is signed by Apple (that needs a paid Apple Developer ID), so the first time, people
-right-click it → Open (or allow it in System Settings → Privacy & Security). Both work on Apple
-Silicon and Intel Macs.
 
 ## Linux
 
@@ -134,19 +121,6 @@ is a one-time paid sign-up with Google; GEX doesn't need one for anything else.
 On phones, a touch acts as the mouse (MOUSE_X/Y, mouse clicks), and saves go in the app's own
 storage.
 
-## iOS (iPhone and iPad)
-
-`Name.ipa` isn't signed: Apple only lets iPhones run apps signed by someone with an Apple account.
-There are two free ways and one paid one:
-
-- **Sideloadly** (Windows or Mac, free) or **AltStore** (free): sign it with your own Apple ID
-  and install it over a cable. Apps signed with a free Apple ID stop opening after 7 days; sign
-  and install it again. A free account can have 3 such apps at a time.
-- **Apple Developer Program** (paid, yearly): sign it for a year, share it with testers through
-  TestFlight, or put it on the App Store.
-
-iOS 15 and newer. As on Android, a touch acts as the mouse.
-
 ## Videos
 
 A Sprite2D's `video` (an .mp4) plays on every system. Windows and browsers decode it with their
@@ -158,13 +132,9 @@ encode it that way.
 ## Players from source
 
 The players are built by GitHub (`.github/workflows/players.yml`) for every release:
-`gex-game-macos` (the game program for Apple Silicon and Intel Macs, ad-hoc signed), `gex-web.zip`
-(`cargo build -p gex-web --target wasm32-unknown-unknown`, then `wasm-bindgen --target web`),
+`gex-web.zip` (`cargo build -p gex-web --target wasm32-unknown-unknown`, then `wasm-bindgen --target web`),
 `gex-android.zip` (`-p gex-android` with the Android NDK, for `aarch64-linux-android` and
-`x86_64-linux-android`, 16 KB pages, with the NDK's `libc++_shared.so` beside it) and
-`gex-ios.zip` (`-p gex-ios --target aarch64-apple-ios`, put together by
-`.github/ci/ios-app.sh`). The same workflow exports a check game (`.github/ci/check-game`: a
+`x86_64-linux-android`, 16 KB pages, with the NDK's `libc++_shared.so` beside it). The same workflow exports a check game (`.github/ci/check-game`: a
 video, and text in a font the export bundles) every way and runs it: in Chromium (as a page, as
 an installed web app offline, and joining a multiplayer host), an Android emulator (the .apk,
-and the .aab through Google's bundletool), the iOS simulator, a Mac (installed from the .pkg)
-and Linux (installed from the .deb); `windows.yml` installs, plays and uninstalls it on Windows.
+and the .aab through Google's bundletool) and Linux (installed from the .deb); `windows.yml` installs, plays and uninstalls it on Windows.

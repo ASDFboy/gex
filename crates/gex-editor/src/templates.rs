@@ -217,9 +217,6 @@ mod tests {
         gex_core::disk::write(players.join("web/index.html"), "<head><title>GEX_GAME_NAME</title></head>").unwrap();
         gex_core::disk::create_dir_all(players.join("android/lib/arm64-v8a")).unwrap();
         gex_core::disk::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../gex-export/tests/libstub-aarch64.so"), players.join("android/lib/arm64-v8a/libgex_android.so")).unwrap();
-        gex_core::disk::create_dir_all(players.join("ios/GEX.app")).unwrap();
-        gex_core::disk::write(players.join("ios/GEX.app/Info.plist"), "<string>GEX_GAME_ID</string>").unwrap();
-        gex_core::disk::write(players.join("ios/GEX.app/gex-ios"), "exe").unwrap();
         let program = players.join("program");
         gex_core::disk::write(&program, &gex_core::disk::read(std::env::current_exe().unwrap()).unwrap()[..4096]).unwrap();
         let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
@@ -247,22 +244,16 @@ mod tests {
         }
         let (app, _) = st.export(&out, Platform::Web, Kind::Installer, &players.join("web"), "Demo").unwrap();
         assert!(zip_names(&app).contains(&"sw.js".to_string()));
-        // Android and iOS.
+        // Android.
         let (apk, _) = st.export(&out, Platform::Android, Kind::Installer, &players.join("android"), "Demo").unwrap();
         assert!(apk.extension().unwrap() == "apk" && gex_core::disk::metadata(&apk).unwrap().len() > 1000);
         let (aab, _) = st.export(&out, Platform::Android, Kind::Store, &players.join("android"), "Demo").unwrap();
         assert!(zip_names(&aab).contains(&"base/manifest/AndroidManifest.xml".to_string()));
-        let (ipa, _) = st.export(&out, Platform::Ios, Kind::Installer, &players.join("ios"), "Demo").unwrap();
-        assert!(zip_names(&ipa).contains(&"Payload/GEX.app/game.gexpack".to_string()));
-        // Windows, macOS and Linux, as installers and portable zips.
+        // Windows and Linux, as installers and portable zips.
         let (setup, _) = st.export(&out, Platform::Windows, Kind::Installer, &program, "Demo").unwrap();
         assert!(setup.ends_with("Demo Setup.exe") && gex_export::windows::find_setup(&setup).is_some());
         let (wzip, _) = st.export(&out, Platform::Windows, Kind::Portable, &program, "Demo").unwrap();
         assert!(zip_names(&wzip).contains(&"Demo/Demo.exe".to_string()) && zip_names(&wzip).contains(&"Demo/game/project.jproj".to_string()));
-        let (pkg, _) = st.export(&out, Platform::MacOs, Kind::Installer, &program, "Demo").unwrap();
-        assert_eq!(&gex_core::disk::read(&pkg).unwrap()[..4], b"xar!");
-        let (mzip, _) = st.export(&out, Platform::MacOs, Kind::Portable, &program, "Demo").unwrap();
-        assert!(zip_names(&mzip).contains(&"Demo.app/Contents/MacOS/Demo".to_string()));
         let (deb, _) = st.export(&out, Platform::Linux, Kind::Installer, &program, "Demo").unwrap();
         assert!(deb.file_name().unwrap().to_string_lossy().starts_with("demo_1.0.") && gex_core::disk::read(&deb).unwrap().starts_with(b"!<arch>"));
         let (lzip, _) = st.export(&out, Platform::Linux, Kind::Portable, &program, "Demo").unwrap();
@@ -271,7 +262,10 @@ mod tests {
         let mut z = z;
         assert_eq!(z.by_index(i).unwrap().unix_mode().unwrap() & 0o777, 0o755, "the program stays runnable");
         // A kind a platform doesn't have.
-        assert!(st.export(&out, Platform::Ios, Kind::Portable, &players.join("ios"), "Demo").is_err());
+        assert!(st.export(&out, Platform::Android, Kind::Portable, &players.join("android"), "Demo").is_err());
+        // No macOS or iOS exports (the owner dropped them): not offered, not taken as a command.
+        assert!(crate::export::Platform::ALL.iter().all(|p| !matches!(p.word(), "macos" | "mac" | "ios")));
+        assert!(crate::export::Platform::from_word("macos").is_none() && crate::export::Platform::from_word("ios").is_none());
         // Nothing is left behind but what was made.
         let left: Vec<String> = gex_core::disk::read_dir(&out).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert!(!left.iter().any(|n| n.starts_with(".gex-export")), "{:?}", left);
@@ -279,7 +273,7 @@ mod tests {
         let _ = gex_core::disk::remove_dir_all(&players);
     }
 
-    /// Exports the demo for Windows and macOS with an icon. Needs a Windows GEX:
+    /// Exports the demo for Windows with an icon. Needs a Windows GEX:
     /// GEX_TEST_WINEXE=/abs/path/gex.exe; GEX_TEST_EXPORT_TO keeps the result there.
     #[test]
     #[ignore]
@@ -307,11 +301,6 @@ mod tests {
         let pe = editpe::Image::parse(made.as_slice()).unwrap();
         assert!(pe.resource_directory().unwrap().get_main_icon().unwrap().is_some());
         assert!(out.join("windows/game/blueprints/menu.jblueprint").fs_is_file());
-        let me = std::env::current_exe().unwrap();
-        st.export_game_for(&out.join("mac"), Platform::MacOs, &me, "Demo Game").unwrap();
-        assert!(out.join("mac/Demo Game.app/Contents/MacOS/Demo Game").fs_is_file());
-        assert!(out.join("mac/Demo Game.app/Contents/Info.plist").fs_is_file());
-        assert!(out.join("mac/Demo Game.app/Contents/Resources/game/project.jproj").fs_is_file());
     }
 
     #[test]

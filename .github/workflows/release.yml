@@ -1,10 +1,10 @@
 # Builds GEX and publishes a GitHub release with:
 # - GEX.zip, gex-windows.exe: GEX itself, for Windows only (gex-windows.exe is what GEX
 #   downloads when it updates itself; the editor isn't built for Linux or macOS any more);
-# - gex-game-windows.exe, gex-game-linux, gex-game-macos: a game's own program (the player
+# - gex-game-windows.exe, gex-game-linux: a game's own program (the player
 #   alone), what Export puts desktop games in;
-# - gex-web.zip, gex-android.zip, gex-ios.zip: the players for web pages, Android and iOS, which
-#   Export downloads the first time they're needed;
+# - gex-web.zip, gex-android.zip: the players for web pages and Android, which Export downloads
+#   the first time they're needed (no macOS or iOS ones: those exports were dropped);
 # - SHA256SUMS, which GEX checks every download against.
 # Runs when main is pushed with a new version in Cargo.toml (one with no release yet), when the
 # release branch is pushed, or from Actions → Release → Run workflow.
@@ -91,7 +91,7 @@ jobs:
           cd dist
           ls -l
           # GEX checks what it downloads against this list.
-          sha256sum GEX.zip gex-windows.exe gex-game-windows.exe gex-game-linux gex-game-macos gex-web.zip gex-android.zip gex-ios.zip > SHA256SUMS
+          sha256sum GEX.zip gex-windows.exe gex-game-windows.exe gex-game-linux gex-web.zip gex-android.zip > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.version }}

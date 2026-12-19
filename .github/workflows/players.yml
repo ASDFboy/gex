@@ -1,9 +1,9 @@
-# Builds the GEX players for the web, Android, macOS (the game program alone) and iOS (what the editor's Export puts a
-# game into), and with tests (pushes and pull requests; the release, which calls this, only
+# Builds the GEX players for the web and Android (what the editor's Export puts a game into; no
+# macOS or iOS players: the owner dropped those exports), and with tests (pushes and pull requests; the release, which calls this, only
 # builds), tries every kind of export: the check game (.github/ci/check-game: a looping video,
 # and text in a font the export bundles) exported and run in headless Chromium (as a page and as
 # an installable web app, offline too; and joining a multiplayer host), an Android emulator (the .apk, and the .aab through
-# Google's bundletool), the iOS simulator, a Mac (installed from the .pkg; GEX's tests too) and
+# Google's bundletool) and
 # Linux (installed from the .deb). Windows is checked in windows.yml. Each leaves pictures.
 name: Players
 on:
@@ -221,116 +221,6 @@ jobs:
           path: |
             android*.png
             android*.txt
-
-  macos:
-    runs-on: macos-15
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Build
-        run: |
-          # Only the game program: the GEX editor itself is released for Windows (and the web).
-          for t in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo build --profile game -p gex-game --target $t
-          done
-          # One program for both kinds of Mac, signed ad hoc (Apple Silicon Macs only run signed programs).
-          lipo -create -output gex-game-macos target/aarch64-apple-darwin/game/gex-game target/x86_64-apple-darwin/game/gex-game
-          codesign --force -s - gex-game-macos
-          ls -l gex-game-macos
-      - uses: actions/upload-artifact@v4
-        with:
-          name: player-macos
-          path: gex-game-macos
-      - name: Test
-        if: env.TEST == 'true'
-        run: cargo test --release --workspace --target aarch64-apple-darwin
-      - name: Install the check game from its .pkg, and run it
-        if: env.TEST == 'true'
-        run: |
-          # A font the check game names, installed here so the export bundles it.
-          .github/ci/get-font.sh ~/Library/Fonts
-          # An editor built here only to export with (not released), gex-game-macos beside it.
-          cargo build --release -p gex-editor
-          cp gex-game-macos target/release/gex-game
-          ./target/release/gex --export .github/ci/check-game macos installer out
-          ./target/release/gex --export .github/ci/check-game macos portable out
-          ls -l out
-          pkgutil --expand "out/GEX Check.pkg" expanded && ls -R expanded | head -20
-          sudo installer -pkg "out/GEX Check.pkg" -target /
-          pkgutil --pkgs | grep gex.game.gexcheck
-          pkgutil --files gex.game.gexcheck | head
-          ls -l "/Applications/GEX Check.app/Contents/MacOS"
-          "/Applications/GEX Check.app/Contents/MacOS/GEX Check" > mac-log.txt 2>&1 &
-          sleep 25
-          screencapture -x mac.png || true
-          sleep 0.4
-          screencapture -x mac-2.png || true
-          tail -40 mac-log.txt
-          kill -0 $! && echo "still running"
-          ! cmp -s mac.png mac-2.png || { echo "the video isn't moving"; exit 1; }
-      - uses: actions/upload-artifact@v4
-        if: always() && env.TEST == 'true'
-        with:
-          name: mac-pictures
-          path: |
-            mac*.png
-            mac-log.txt
-
-  ios:
-    runs-on: macos-15
-    env:
-      # The oldest iOS the app runs on (as in its Info.plist): Rust and the C/C++ video decoder
-      # are both built for it.
-      IPHONEOS_DEPLOYMENT_TARGET: "15.0"
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-ios --target aarch64-apple-ios-sim
-      - uses: Swatinem/rust-cache@v2
-      - name: Build
-        run: |
-          cargo build --release -p gex-ios --target aarch64-apple-ios
-          .github/ci/ios-app.sh target/aarch64-apple-ios/release/gex-ios player
-          (cd player && zip -9 -r ../gex-ios.zip GEX.app)
-          ls -l gex-ios.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: player-ios
-          path: gex-ios.zip
-      - name: Try it in the simulator
-        if: env.TEST == 'true'
-        run: |
-          .github/ci/get-font.sh ~/Library/Fonts
-          cargo build --release -p gex-ios --target aarch64-apple-ios-sim
-          .github/ci/ios-app.sh target/aarch64-apple-ios-sim/release/gex-ios sim
-          cargo run --release -p gex-export --example export -- ios .github/ci/check-game sim/GEX.app check.ipa
-          unzip -q check.ipa -d check
-          codesign --force -s - check/Payload/GEX.app
-          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r in d.values() for x in r if 'iPhone' in x['name']))")
-          xcrun simctl boot "$DEV"
-          xcrun simctl bootstatus "$DEV" -b
-          xcrun simctl install "$DEV" check/Payload/GEX.app
-          SIMCTL_CHILD_RUST_BACKTRACE=1 xcrun simctl launch --stdout="$PWD/ios-out.txt" --stderr="$PWD/ios-err.txt" "$DEV" gex.game.gexcheck
-          sleep 30
-          xcrun simctl io "$DEV" screenshot ios.png
-          sleep 0.4
-          xcrun simctl io "$DEV" screenshot ios-2.png
-          cat ios-out.txt ios-err.txt | tail -40 || true
-          xcrun simctl spawn "$DEV" log show --last 2m --style compact --predicate 'process == "gex-ios"' > ios-log.txt 2>&1 || true
-          mkdir -p crash && cp ~/Library/Logs/DiagnosticReports/gex-ios* crash/ 2>/dev/null || true
-          ls crash; head -c 6000 crash/* 2>/dev/null || true
-          xcrun simctl spawn "$DEV" launchctl list | grep gex.game.gexcheck
-          ! cmp -s ios.png ios-2.png || { echo "the video isn't moving"; exit 1; }
-      - uses: actions/upload-artifact@v4
-        if: always() && env.TEST == 'true'
-        with:
-          name: ios-pictures
-          path: |
-            ios*.png
-            ios-*.txt
-            crash/*
 
   # Installs the check game from its .deb and runs it on a virtual screen (software drawing).
   linux:
