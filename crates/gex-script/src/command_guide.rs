@@ -186,6 +186,9 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
     ("GAME_TIME", "Time and game flow",
      "Seconds since the game started (game time: it stops while paused). Good for things that wave or pulse.",
      ">> SIN takes degrees: 180 a second is one wave every 2 seconds\ny = 200 + SIN(GAME_TIME() * 180) * 20"),
+    ("DATE", "Time and game flow",
+     "Today's date and time from the computer's clock, in UTC (the same moment everywhere): a table with year, month, day, hour, minute, second, weekday (1 Monday ... 7 Sunday) and unix (seconds since 1 January 1970). Handy for a daily challenge seed or a clock.",
+     "d = DATE()\nseed = d.year * 10000 + d.month * 100 + d.day\nPRINT(STR(d.day) + \"/\" + STR(d.month))"),
     ("CHANGE_BLUEPRINT", "Time and game flow",
      "Switches the game to another blueprint file: CHANGE_BLUEPRINT(\"res://level2.jblueprint\").\n\n\
       With fade (seconds), the screen fades to a color (black unless you give one) and back. Everything in the current blueprint is removed; GLOBAL variables and REMEMBER values carry over.",

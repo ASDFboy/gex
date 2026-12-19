@@ -9,6 +9,20 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
     let r: R<Value> = (|| match name {
         "DELTA_TIME" => Ok(num(st.dt)),
         "GAME_TIME" => Ok(num(st.time)),
+        "DATE" => {
+            let secs = gex_core::time::system_now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+            let d = utc_date(secs);
+            Ok(jlb::embed::named_table(vec![
+                ("year", num(d[0] as f64)),
+                ("month", num(d[1] as f64)),
+                ("day", num(d[2] as f64)),
+                ("hour", num(d[3] as f64)),
+                ("minute", num(d[4] as f64)),
+                ("second", num(d[5] as f64)),
+                ("weekday", num(d[6] as f64)),
+                ("unix", num(secs as f64)),
+            ]))
+        }
         "CHANGE_BLUEPRINT" => {
             let blueprint = text_arg(name, a, 0)?;
             let fade = num_arg(a, 1, 0.0) as f32;
@@ -94,4 +108,37 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
         }
     })();
     mine.then_some(r)
+}
+
+/// Seconds since 1970 (UTC) as [year, month, day, hour, minute, second, weekday 1 = Monday]
+/// (Howard Hinnant's days-from-civil, backwards).
+pub(crate) fn utc_date(secs: i64) -> [i64; 7] {
+    let days = secs.div_euclid(86_400);
+    let rest = secs.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + if month <= 2 { 1 } else { 0 };
+    // 1970-01-01 was a Thursday (4).
+    let weekday = (days + 3).rem_euclid(7) + 1;
+    [year, month, day, rest / 3600, rest % 3600 / 60, rest % 60, weekday]
+}
+
+#[cfg(test)]
+mod date_tests {
+    #[test]
+    fn utc_dates() {
+        assert_eq!(super::utc_date(0), [1970, 1, 1, 0, 0, 0, 4]);
+        // 2000-02-29 12:34:56 UTC, a Tuesday
+        assert_eq!(super::utc_date(951_827_696), [2000, 2, 29, 12, 34, 56, 2]);
+        // 2026-12-19 00:00:00 UTC, a Saturday
+        assert_eq!(super::utc_date(1_797_638_400), [2026, 12, 19, 0, 0, 0, 6]);
+        // before 1970
+        assert_eq!(super::utc_date(-86_400), [1969, 12, 31, 0, 0, 0, 3]);
+    }
 }

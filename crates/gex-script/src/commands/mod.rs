@@ -161,6 +161,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("AXIS", "(name) or (key_minus, key_plus)", "a gamepad stick or trigger, -1 to 1: left_x, left_y, right_x, right_y, lt, rt. With two keys: -1 while the first is held, 1 for the second, 0 for both or neither (x += AXIS(\"a\", \"d\") * speed * dt)"),
     ("DELTA_TIME", "()", "seconds since the last frame"),
     ("GAME_TIME", "()", "seconds since the game started"),
+    ("DATE", "()", "today's date and time (UTC): a table of year, month, day, hour, minute, second, weekday (1 Monday ... 7 Sunday) and unix (seconds since 1970)"),
     ("CHANGE_BLUEPRINT", "(blueprint, fade, color)", "switches to another blueprint file; with fade (seconds) the screen fades to color (default black) and back"),
     ("REMEMBER", "(name, value)", "keeps a value while the game runs, across CHANGE_BLUEPRINT (lives, score, inventory)"),
     ("RECALL", "(name)", "a value kept with REMEMBER, or NULL"),
