@@ -15,30 +15,17 @@ pub fn pack(dir: &Path, project_file: &str) -> Result<Vec<u8>, String> {
 }
 
 /// `pack`, leaving out the folders in `skip` (an export folder inside the project).
-pub fn pack_except(
-    dir: &Path,
-    project_file: &str,
-    skip: &[std::path::PathBuf],
-) -> Result<Vec<u8>, String> {
+pub fn pack_except(dir: &Path, project_file: &str, skip: &[std::path::PathBuf]) -> Result<Vec<u8>, String> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let deflate = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
+    let deflate = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     // Pictures, sounds and videos are compressed already: stored as they are (quicker to open).
-    let stored =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     let mut files = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for e in gex_core::disk::read_dir(&d)
-            .map_err(|e| format!("{}: {}", d.display(), e))?
-            .flatten()
-        {
+        for e in gex_core::disk::read_dir(&d).map_err(|e| format!("{}: {}", d.display(), e))?.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.')
-                || skip
-                    .iter()
-                    .any(|s| e.path().canonicalize().is_ok_and(|c| &c == s))
-            {
+            if name.starts_with('.') || skip.iter().any(|s| e.path().canonicalize().is_ok_and(|c| &c == s)) {
                 continue;
             }
             if e.file_type().is_ok_and(|t| t.is_dir()) {
@@ -50,35 +37,11 @@ pub fn pack_except(
     }
     files.sort();
     for f in files {
-        let rel = f
-            .strip_prefix(dir)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
-        let bytes = if rel == gex_core::project::PROJECT_FILE {
-            project_file.as_bytes().to_vec()
-        } else {
-            gex_core::disk::read(&f).map_err(|e| format!("{}: {}", f.display(), e))?
-        };
+        let rel = f.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
+        let bytes = if rel == gex_core::project::PROJECT_FILE { project_file.as_bytes().to_vec() } else { gex_core::disk::read(&f).map_err(|e| format!("{}: {}", f.display(), e))? };
         let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-        let packed = matches!(
-            ext.as_str(),
-            "png"
-                | "jpg"
-                | "jpeg"
-                | "webp"
-                | "gif"
-                | "ogg"
-                | "mp3"
-                | "opus"
-                | "mp4"
-                | "m4a"
-                | "webm"
-                | "bc7"
-                | "zip"
-        );
-        zip.start_file(rel.as_str(), if packed { stored } else { deflate })
-            .map_err(|e| e.to_string())?;
+        let packed = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "ogg" | "mp3" | "opus" | "mp4" | "m4a" | "webm" | "bc7" | "zip");
+        zip.start_file(rel.as_str(), if packed { stored } else { deflate }).map_err(|e| e.to_string())?;
         zip.write_all(&bytes).map_err(|e| e.to_string())?;
     }
     Ok(zip.finish().map_err(|e| e.to_string())?.into_inner())
@@ -86,17 +49,14 @@ pub fn pack_except(
 
 /// Each file in a pack: (path inside it, bytes).
 pub fn files(pack: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let mut z = zip::ZipArchive::new(std::io::Cursor::new(pack))
-        .map_err(|e| format!("the game's pack is damaged: {}", e))?;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(pack)).map_err(|e| format!("the game's pack is damaged: {}", e))?;
     let mut out = Vec::with_capacity(z.len());
     for i in 0..z.len() {
         let mut f = z.by_index(i).map_err(|e| e.to_string())?;
         if f.is_dir() {
             continue;
         }
-        let Some(name) = f.enclosed_name() else {
-            continue;
-        };
+        let Some(name) = f.enclosed_name() else { continue };
         let mut b = Vec::with_capacity(f.size() as usize);
         f.read_to_end(&mut b).map_err(|e| e.to_string())?;
         out.push((name.to_string_lossy().replace('\\', "/"), b));
@@ -136,10 +96,7 @@ mod tests {
         assert_eq!(f[2].1, b"(name: \"Exported\")");
         let out = dir.join("out");
         super::unpack_to(&p, &out).unwrap();
-        assert_eq!(
-            gex_core::disk::read(out.join("art/a.png")).unwrap(),
-            [1, 2, 3]
-        );
+        assert_eq!(gex_core::disk::read(out.join("art/a.png")).unwrap(), [1, 2, 3]);
         let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

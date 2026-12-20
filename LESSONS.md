@@ -47,3 +47,4 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 
 ## Network
 - curl with only `--max-time` sits on a stalled connection until that time runs out (15 min for updates), and `%{http_code}` is `000` when nothing answered: every curl GEX runs gets `--connect-timeout`/`--speed-limit`/`--speed-time` (update.rs `STALL`), downloads retry with `-C -`.
+- Never run `cargo fmt` here: the code isn't rustfmt-formatted (long lines), it rewrites whole crates.

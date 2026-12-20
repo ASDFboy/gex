@@ -12,13 +12,7 @@ use crate::paint as viewport;
 pub fn lock_cursor(ctx: &egui::Context, on: bool) {
     if on {
         // Locked where the platform has it; elsewhere (X11) confined, which still gives raw motion.
-        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(
-            if cfg!(target_os = "linux") {
-                egui::CursorGrab::Confined
-            } else {
-                egui::CursorGrab::Locked
-            },
-        ));
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(if cfg!(target_os = "linux") { egui::CursorGrab::Confined } else { egui::CursorGrab::Locked }));
         ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));
     } else {
         ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));
@@ -37,6 +31,7 @@ pub fn mouse_motion(i: &egui::InputState) -> [f32; 2] {
     }
     d
 }
+
 
 /// Just the game, full-window (`gex --play <project>`).
 pub struct PlayerApp {
@@ -100,8 +95,7 @@ impl PlayerApp {
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         gex_script::online::set_device(crate::game_center::start);
         let text = project.read_text(&project.config.main_blueprint)?;
-        let tree =
-            gex_core::blueprint::load(&text, &|p: &str| project.read_text(p)).map_err(|e| e.0)?;
+        let tree = gex_core::blueprint::load(&text, &|p: &str| project.read_text(p)).map_err(|e| e.0)?;
         let vfs = gex_assets::Vfs::new(&project.dir, &project.config);
         let (splash, game_name) = (project.config.splash.clone(), project.config.name.clone());
         let show_notices = project.config.error_notices;
@@ -111,47 +105,7 @@ impl PlayerApp {
         if list.display.transparent {
             list.clear = [0.0; 4];
         }
-        Ok(PlayerApp {
-            hitch: crate::hitch::HitchLog::new(&project.config.name),
-            step: None,
-            handle: {
-                let main = project.config.main_blueprint.clone();
-                gex_script::thread::GameHandle::start(project, tree, &main)
-            },
-            vfs,
-            list,
-            renderer: None,
-            tex: None,
-            last: gex_core::time::Instant::now(),
-            ended: false,
-            ui_events: Vec::new(),
-            ui_images: HashMap::new(),
-            pads: crate::gamepad::Pads::new(),
-            fingers: Default::default(),
-            keys: Default::default(),
-            wheel: [0.0; 2],
-            taps: Default::default(),
-            tap_buttons: Default::default(),
-            mouse_delta: [0.0; 2],
-            cursor_locked: false,
-            applied: None,
-            applied_title: None,
-            applied_window: Default::default(),
-            splash,
-            splash_tex: None,
-            splash_start: None,
-            splash_done: false,
-            game_name,
-            last_real_full: None,
-            held: false,
-            pending_full: None,
-            report_full: None,
-            on_frame: None,
-            drawn_size: (egui::Rect::NOTHING, 0.0),
-            notices: Vec::new(),
-            show_notices,
-            still: 0,
-        })
+        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), fingers: Default::default(), keys: Default::default(), wheel: [0.0; 2], taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices, still: 0 })
     }
 }
 
@@ -186,12 +140,7 @@ impl PlayerApp {
         if first || old.as_ref().is_some_and(|o| o.resizable != d.resizable) {
             ctx.send_viewport_cmd(V::Resizable(d.resizable));
         }
-        let resized = old.as_ref().is_some_and(|o| {
-            o.width != d.width
-                || o.height != d.height
-                || o.window_scale != d.window_scale
-                || (o.fullscreen && !d.fullscreen)
-        });
+        let resized = old.as_ref().is_some_and(|o| o.width != d.width || o.height != d.height || o.window_scale != d.window_scale || (o.fullscreen && !d.fullscreen));
         if !d.fullscreen && (first || resized) {
             window_size(ctx, &d);
         }
@@ -230,18 +179,7 @@ impl PlayerApp {
         let t = (now - start) as f32;
         let fade = sp.fade.max(0.0);
         let total = sp.seconds + fade;
-        let skip = sp.skippable
-            && t > 0.15
-            && ctx.input(|i| {
-                i.events.iter().any(|e| {
-                    matches!(
-                        e,
-                        egui::Event::Key { pressed: true, .. }
-                            | egui::Event::PointerButton { pressed: true, .. }
-                            | egui::Event::Touch { .. }
-                    )
-                })
-            });
+        let skip = sp.skippable && t > 0.15 && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. } | egui::Event::PointerButton { pressed: true, .. } | egui::Event::Touch { .. })));
         if t >= total || skip {
             self.splash_done = true;
             // (The key or click that skipped it isn't the game's.)
@@ -250,35 +188,16 @@ impl PlayerApp {
             return false;
         }
         if self.splash_tex.is_none() {
-            let tex = (!sp.picture.is_empty())
-                .then(|| {
-                    self.vfs
-                        .read(&sp.picture)
-                        .ok()
-                        .and_then(|b| image::load_from_memory(&b).ok())
-                })
-                .flatten()
-                .map(|img| {
-                    let rgba = img.to_rgba8();
-                    let ci = egui::ColorImage::from_rgba_unmultiplied(
-                        [rgba.width() as usize, rgba.height() as usize],
-                        &rgba,
-                    );
-                    // (Small pictures, like pixel art, stay sharp when made bigger.)
-                    let filter = if rgba.width().max(rgba.height()) < 256 {
-                        egui::TextureOptions::NEAREST
-                    } else {
-                        egui::TextureOptions::LINEAR
-                    };
-                    ctx.load_texture("gex splash", ci, filter)
-                });
+            let tex = (!sp.picture.is_empty()).then(|| self.vfs.read(&sp.picture).ok().and_then(|b| image::load_from_memory(&b).ok())).flatten().map(|img| {
+                let rgba = img.to_rgba8();
+                let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], &rgba);
+                // (Small pictures, like pixel art, stay sharp when made bigger.)
+                let filter = if rgba.width().max(rgba.height()) < 256 { egui::TextureOptions::NEAREST } else { egui::TextureOptions::LINEAR };
+                ctx.load_texture("gex splash", ci, filter)
+            });
             self.splash_tex = Some(tex);
         }
-        let a = if fade > 0.0 {
-            (t / fade).min((total - t) / fade).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
+        let a = if fade > 0.0 { (t / fade).min((total - t) / fade).clamp(0.0, 1.0) } else { 1.0 };
         let bg = hex(&sp.background).unwrap_or(egui::Color32::BLACK);
         let rect = ctx.content_rect();
         let p = ui.painter();
@@ -288,29 +207,14 @@ impl PlayerApp {
             let size = tex.size_vec2();
             let k = (rect.width() * 0.6 / size.x).min(rect.height() * 0.6 / size.y);
             let r = egui::Rect::from_center_size(rect.center(), size * k);
-            p.image(
-                tex.id(),
-                r,
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                egui::Color32::WHITE.gamma_multiply(a),
-            );
+            p.image(tex.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE.gamma_multiply(a));
             bottom = r.bottom();
         }
         if sp.name {
             let lum = 0.299 * bg.r() as f32 + 0.587 * bg.g() as f32 + 0.114 * bg.b() as f32;
-            let c = if lum > 140.0 {
-                egui::Color32::from_gray(20)
-            } else {
-                egui::Color32::from_gray(235)
-            };
+            let c = if lum > 140.0 { egui::Color32::from_gray(20) } else { egui::Color32::from_gray(235) };
             let size = (rect.height() * 0.05).clamp(16.0, 56.0);
-            p.text(
-                egui::pos2(rect.center().x, bottom + size * 0.6),
-                egui::Align2::CENTER_TOP,
-                &self.game_name,
-                egui::FontId::proportional(size),
-                c.gamma_multiply(a),
-            );
+            p.text(egui::pos2(rect.center().x, bottom + size * 0.6), egui::Align2::CENTER_TOP, &self.game_name, egui::FontId::proportional(size), c.gamma_multiply(a));
         }
         ctx.request_repaint();
         true
@@ -328,11 +232,7 @@ impl PlayerApp {
             ctx.send_viewport_cmd(V::Decorations(b));
         }
         if let Some(t) = w.on_top.filter(|t| a.on_top != Some(*t)) {
-            ctx.send_viewport_cmd(V::WindowLevel(if t {
-                egui::WindowLevel::AlwaysOnTop
-            } else {
-                egui::WindowLevel::Normal
-            }));
+            ctx.send_viewport_cmd(V::WindowLevel(if t { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal }));
         }
         if let Some(t) = w.click_through.filter(|t| a.click_through != Some(*t)) {
             ctx.send_viewport_cmd(V::MousePassthrough(t));
@@ -345,26 +245,13 @@ impl PlayerApp {
             ctx.send_viewport_cmd(V::Minimized(m));
         }
         if let Some(path) = w.icon.as_ref().filter(|p| a.icon.as_ref() != Some(*p)) {
-            match self
-                .vfs
-                .read(path)
-                .ok()
-                .and_then(|b| image::load_from_memory(&b).ok())
-            {
+            match self.vfs.read(path).ok().and_then(|b| image::load_from_memory(&b).ok()) {
                 Some(img) => {
                     // (Big pictures are made icon-sized: systems only show up to 256 pixels.)
-                    let img = if img.width() > 256 || img.height() > 256 {
-                        img.thumbnail(256, 256)
-                    } else {
-                        img
-                    };
+                    let img = if img.width() > 256 || img.height() > 256 { img.thumbnail(256, 256) } else { img };
                     let rgba = img.to_rgba8();
                     let (width, height) = rgba.dimensions();
-                    ctx.send_viewport_cmd(V::Icon(Some(std::sync::Arc::new(egui::IconData {
-                        rgba: rgba.into_raw(),
-                        width,
-                        height,
-                    }))));
+                    ctx.send_viewport_cmd(V::Icon(Some(std::sync::Arc::new(egui::IconData { rgba: rgba.into_raw(), width, height }))));
                 }
                 None => eprintln!("WINDOW_ICON: couldn't read the picture {}", path),
             }
@@ -376,11 +263,7 @@ impl PlayerApp {
 fn hex(s: &str) -> Option<egui::Color32> {
     let h = s.trim().trim_start_matches('#');
     let v = u32::from_str_radix(h, 16).ok().filter(|_| h.len() == 6)?;
-    Some(egui::Color32::from_rgb(
-        (v >> 16) as u8,
-        (v >> 8) as u8,
-        v as u8,
-    ))
+    Some(egui::Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
 }
 
 /// Sizes the game's window (not full screen): the resolution times window_scale in real
@@ -399,9 +282,7 @@ fn window_size(ctx: &egui::Context, d: &gex_core::settings::Display) {
         Some(m) => {
             size *= (m.x * 0.92 / size.x).min(m.y * 0.88 / size.y).min(1.0);
             ctx.send_viewport_cmd(V::InnerSize(size));
-            ctx.send_viewport_cmd(V::OuterPosition(
-                ((m - size) / 2.0).to_pos2().max(egui::Pos2::ZERO),
-            ));
+            ctx.send_viewport_cmd(V::OuterPosition(((m - size) / 2.0).to_pos2().max(egui::Pos2::ZERO)));
         }
         None => ctx.send_viewport_cmd(V::InnerSize(size)),
     }
@@ -425,20 +306,14 @@ impl eframe::App for PlayerApp {
         let ctx = ui.ctx().clone();
         for m in self.handle.poll() {
             match m {
-                gex_script::thread::FromGame::Frame {
-                    list, logs, stats, ..
-                } => {
+                gex_script::thread::FromGame::Frame { list, logs, stats, .. } => {
                     let mut list = *list;
                     if list.display.transparent {
                         // (A see-through window: nothing behind the game but the desktop.)
                         list.clear = [0.0; 4];
                     }
                     // (Only worth comparing when idle_fps could use it.)
-                    self.still = if list.graphics.idle_fps > 0 && list == self.list {
-                        self.still.saturating_add(1)
-                    } else {
-                        0
-                    };
+                    self.still = if list.graphics.idle_fps > 0 && list == self.list { self.still.saturating_add(1) } else { 0 };
                     self.list = list;
                     self.step = Some(stats);
                     self.note_errors(&logs, ctx.input(|i| i.time));
@@ -460,14 +335,8 @@ impl eframe::App for PlayerApp {
         let (mut keys, mut buttons) = ctx.input(|i| {
             self.keys.read(i);
             for e in &i.events {
-                if let egui::Event::PointerButton {
-                    button,
-                    pressed: true,
-                    ..
-                } = e
-                {
-                    self.tap_buttons
-                        .insert(crate::keys::button_name(*button).to_string());
+                if let egui::Event::PointerButton { button, pressed: true, .. } = e {
+                    self.tap_buttons.insert(crate::keys::button_name(*button).to_string());
                 }
             }
             let w = crate::keys::wheel(i);
@@ -480,26 +349,19 @@ impl eframe::App for PlayerApp {
         self.mouse_delta[1] += d[1];
         // Display settings from the game (SET_DISPLAY, FULLSCREEN) and WINDOW_TITLE; Alt+Enter or F11 toggles full screen too.
         let real = ctx.input(|i| i.viewport().fullscreen);
-        if ctx.input(|i| {
-            (i.modifiers.alt && i.key_pressed(egui::Key::Enter)) || i.key_pressed(egui::Key::F11)
-        }) {
+        if ctx.input(|i| (i.modifiers.alt && i.key_pressed(egui::Key::Enter)) || i.key_pressed(egui::Key::F11)) {
             let now = real.unwrap_or(self.list.display.fullscreen);
             self.player_fullscreen(&ctx, !now, true);
         } else if let (Some(r), Some(last)) = (real, self.last_real_full) {
             // Switched some other way (by the OS): the game should know too.
-            if r != last
-                && self.pending_full.is_none()
-                && self.applied.as_ref().is_some_and(|a| a.fullscreen != r)
-            {
+            if r != last && self.pending_full.is_none() && self.applied.as_ref().is_some_and(|a| a.fullscreen != r) {
                 self.player_fullscreen(&ctx, r, false);
             }
         }
         self.last_real_full = real;
         self.apply_display(&ctx);
         if self.list.window_title.is_some() && self.list.window_title != self.applied_title {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(
-                self.list.window_title.clone().unwrap(),
-            ));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.list.window_title.clone().unwrap()));
             self.applied_title = self.list.window_title.clone();
         }
         self.apply_window(&ctx);
@@ -512,16 +374,11 @@ impl eframe::App for PlayerApp {
         let (pad_keys, axes) = self.pads.poll();
         keys.extend(pad_keys);
         // Something pressed, held or moved: drawn at the full rate (idle_fps).
-        let busy = !keys.is_empty()
-            || !buttons.is_empty()
-            || axes.values().any(|v| v.abs() > 0.01)
-            || ctx.input(|i| !i.events.is_empty() || i.pointer.any_down());
+        let busy = !keys.is_empty() || !buttons.is_empty() || axes.values().any(|v| v.abs() > 0.01) || ctx.input(|i| !i.events.is_empty() || i.pointer.any_down());
         if self.show_splash(ui) {
             return;
         }
-        let Some(rs) = frame.wgpu_render_state() else {
-            return;
-        };
+        let Some(rs) = frame.wgpu_render_state() else { return };
         let lost = crate::gpu_lost::check(rs, &ctx);
         // The graphics card stopped (its driver restarted): the window starts again on a new one.
         #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
@@ -611,10 +468,7 @@ impl eframe::App for PlayerApp {
         });
         // (Held: drawn again only when something happens, like the window coming back in front.)
         if !self.held {
-            let still = self.still >= STILL_FRAMES
-                && !busy
-                && viewport::can_idle(&self.list)
-                && self.renderer.as_ref().is_some_and(|r| r.settled());
+            let still = self.still >= STILL_FRAMES && !busy && viewport::can_idle(&self.list) && self.renderer.as_ref().is_some_and(|r| r.settled());
             if still && self.list.graphics.idle_fps > 0 {
                 self.hitch.rest();
             }
@@ -659,27 +513,11 @@ impl PlayerApp {
         for (i, (text, t)) in self.notices.iter().enumerate() {
             let fade = ((NOTICE_SECONDS - (now - t)) as f32).clamp(0.0, 1.0);
             let width = (view.width() - 16.0).clamp(120.0, 560.0);
-            let galley = ui.painter().layout(
-                text.clone(),
-                egui::FontId::monospace(12.0),
-                egui::Color32::from_white_alpha((235.0 * fade) as u8),
-                width - 16.0,
-            );
-            let r = egui::Rect::from_min_size(
-                egui::pos2(view.left() + 8.0, y),
-                galley.size() + egui::vec2(16.0, 12.0),
-            );
-            ui.painter().rect_filled(
-                r,
-                6.0,
-                egui::Color32::from_rgba_unmultiplied(120, 20, 24, (215.0 * fade) as u8),
-            );
-            ui.painter()
-                .galley(r.min + egui::vec2(8.0, 6.0), galley, egui::Color32::WHITE);
-            if ui
-                .interact(r, ui.id().with(("notice", i)), egui::Sense::click())
-                .clicked()
-            {
+            let galley = ui.painter().layout(text.clone(), egui::FontId::monospace(12.0), egui::Color32::from_white_alpha((235.0 * fade) as u8), width - 16.0);
+            let r = egui::Rect::from_min_size(egui::pos2(view.left() + 8.0, y), galley.size() + egui::vec2(16.0, 12.0));
+            ui.painter().rect_filled(r, 6.0, egui::Color32::from_rgba_unmultiplied(120, 20, 24, (215.0 * fade) as u8));
+            ui.painter().galley(r.min + egui::vec2(8.0, 6.0), galley, egui::Color32::WHITE);
+            if ui.interact(r, ui.id().with(("notice", i)), egui::Sense::click()).clicked() {
                 close = Some(i);
             }
             y = r.bottom() + 6.0;
@@ -687,8 +525,7 @@ impl PlayerApp {
         if let Some(i) = close {
             self.notices.remove(i);
         }
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(100));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
     }
 }
 
@@ -718,12 +555,7 @@ pub const STILL_FRAMES: u32 = 3;
 
 /// Draws again at the game's pace: as `repaint_capped`, or at idle_fps while the picture is
 /// `still` (the game's next frame waits too; anything pressed wakes it at once).
-pub fn repaint_paced(
-    ctx: &egui::Context,
-    g: &gex_core::settings::Graphics,
-    still: bool,
-    frame_start: gex_core::time::Instant,
-) {
+pub fn repaint_paced(ctx: &egui::Context, g: &gex_core::settings::Graphics, still: bool, frame_start: gex_core::time::Instant) {
     repaint_capped(ctx, frame_cap(g, still), frame_start);
 }
 
@@ -745,6 +577,7 @@ pub fn repaint_capped(ctx: &egui::Context, cap: u32, frame_start: gex_core::time
     }
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -755,17 +588,9 @@ mod tests {
         assert_eq!(g.idle_fps, 0, "off unless a project asks");
         assert_eq!((frame_cap(&g, false), frame_cap(&g, true)), (0, 0));
         g.idle_fps = 30;
-        assert_eq!(
-            (frame_cap(&g, false), frame_cap(&g, true)),
-            (0, 30),
-            "full rate while anything changes"
-        );
+        assert_eq!((frame_cap(&g, false), frame_cap(&g, true)), (0, 30), "full rate while anything changes");
         g.fps_cap = 20;
-        assert_eq!(
-            (frame_cap(&g, false), frame_cap(&g, true)),
-            (20, 20),
-            "never faster than fps_cap"
-        );
+        assert_eq!((frame_cap(&g, false), frame_cap(&g, true)), (20, 20), "never faster than fps_cap");
         g.fps_cap = 144;
         assert_eq!(frame_cap(&g, true), 30);
     }

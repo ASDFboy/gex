@@ -199,26 +199,8 @@ pub fn name(k: Key) -> &'static str {
 /// they type, since keyboards put them in different places.
 fn by_place(k: Key) -> bool {
     use Key::*;
-    matches!(
-        k,
-        Num0 | Num1
-            | Num2
-            | Num3
-            | Num4
-            | Num5
-            | Num6
-            | Num7
-            | Num8
-            | Num9
-            | ShiftLeft
-            | ShiftRight
-            | ControlLeft
-            | ControlRight
-            | AltLeft
-            | AltRight
-            | SuperLeft
-            | SuperRight
-    ) || name(k).starts_with("numpad")
+    matches!(k, Num0 | Num1 | Num2 | Num3 | Num4 | Num5 | Num6 | Num7 | Num8 | Num9 | ShiftLeft | ShiftRight | ControlLeft | ControlRight | AltLeft | AltRight | SuperLeft | SuperRight)
+        || name(k).starts_with("numpad")
 }
 
 struct Held {
@@ -242,9 +224,7 @@ impl Keys {
     pub fn read(&mut self, i: &egui::InputState) {
         self.read_events(&i.events);
         // A key egui no longer holds (its release went to another window) lets go here too.
-        self.held.retain(|h| {
-            h.from_clipboard || i.keys_down.contains(&h.logical) || i.keys_down.contains(&h.at)
-        });
+        self.held.retain(|h| h.from_clipboard || i.keys_down.contains(&h.logical) || i.keys_down.contains(&h.at));
         if !i.focused {
             self.held.clear();
         }
@@ -253,12 +233,7 @@ impl Keys {
     fn read_events(&mut self, ev: &[Event]) {
         for (n, e) in ev.iter().enumerate() {
             match e {
-                Event::Key {
-                    key,
-                    physical_key,
-                    pressed,
-                    ..
-                } => {
+                Event::Key { key, physical_key, pressed, .. } => {
                     let at = physical_key.unwrap_or(*key);
                     if !*pressed {
                         self.held.retain(|h| h.at != at && h.logical != *key);
@@ -270,11 +245,7 @@ impl Keys {
                     }
                     // The character it typed: the browser sends it just before the key, a
                     // desktop window just after.
-                    let typed = if cfg!(target_arch = "wasm32") {
-                        n.checked_sub(1).and_then(|j| ev.get(j))
-                    } else {
-                        ev.get(n + 1)
-                    };
+                    let typed = if cfg!(target_arch = "wasm32") { n.checked_sub(1).and_then(|j| ev.get(j)) } else { ev.get(n + 1) };
                     if let Some(Event::Text(t)) = typed {
                         let mut c = t.chars();
                         if let (Some(ch), None) = (c.next(), c.next()) {
@@ -307,31 +278,14 @@ impl Keys {
                     }
                 }
             }
-            None => self.held.push(Held {
-                at,
-                logical,
-                names,
-                from_clipboard,
-            }),
+            None => self.held.push(Held { at, logical, names, from_clipboard }),
         }
     }
 
     /// Every key held now, with "shift", "ctrl", "alt" and "super" for either side.
     pub fn down(&self, m: egui::Modifiers) -> HashSet<String> {
-        let mut keys: HashSet<String> = self
-            .held
-            .iter()
-            .flat_map(|h| h.names.iter().cloned())
-            .collect();
-        for (on, n) in [
-            (m.shift, "shift"),
-            (m.ctrl, "ctrl"),
-            (m.alt, "alt"),
-            (
-                m.mac_cmd || keys.contains("left_super") || keys.contains("right_super"),
-                "super",
-            ),
-        ] {
+        let mut keys: HashSet<String> = self.held.iter().flat_map(|h| h.names.iter().cloned()).collect();
+        for (on, n) in [(m.shift, "shift"), (m.ctrl, "ctrl"), (m.alt, "alt"), (m.mac_cmd || keys.contains("left_super") || keys.contains("right_super"), "super")] {
             if on {
                 keys.insert(n.to_string());
             }
@@ -364,11 +318,7 @@ pub fn mouse_buttons(i: &egui::InputState) -> HashSet<String> {
 
 /// GEX's name for a mouse button.
 pub fn button_name(b: egui::PointerButton) -> &'static str {
-    BUTTONS
-        .iter()
-        .find(|(p, _)| *p == b)
-        .map(|(_, n)| *n)
-        .unwrap_or("left")
+    BUTTONS.iter().find(|(p, _)| *p == b).map(|(_, n)| *n).unwrap_or("left")
 }
 
 const BUTTONS: &[(egui::PointerButton, &str)] = &[
@@ -388,9 +338,7 @@ pub fn wheel(i: &egui::InputState) -> [f32; 2] {
         if let Event::MouseWheel { unit, delta, .. } = e {
             d += match unit {
                 egui::MouseWheelUnit::Point => *delta,
-                egui::MouseWheelUnit::Line => {
-                    *delta * egui::InputOptions::default().line_scroll_speed
-                }
+                egui::MouseWheelUnit::Line => *delta * egui::InputOptions::default().line_scroll_speed,
                 egui::MouseWheelUnit::Page => *delta * i.viewport_rect().height(),
             };
         }
@@ -403,13 +351,7 @@ mod tests {
     use super::*;
 
     fn key(key: Key, physical: Key, pressed: bool) -> Event {
-        Event::Key {
-            key,
-            physical_key: Some(physical),
-            pressed,
-            repeat: false,
-            modifiers: Default::default(),
-        }
+        Event::Key { key, physical_key: Some(physical), pressed, repeat: false, modifiers: Default::default() }
     }
 
     #[test]
@@ -417,17 +359,9 @@ mod tests {
         let mut seen = HashSet::new();
         for k in Key::ALL {
             let n = name(*k);
-            assert_eq!(
-                gex_core::input::canonical(n),
-                n,
-                "{k:?}'s name is the one scripts get"
-            );
+            assert_eq!(gex_core::input::canonical(n), n, "{k:?}'s name is the one scripts get");
             assert!(seen.insert(n), "two keys called {n}");
-            assert_eq!(
-                Key::from_name(k.name()),
-                Some(*k),
-                "the browser's name for {k:?} finds it"
-            );
+            assert_eq!(Key::from_name(k.name()), Some(*k), "the browser's name for {k:?} finds it");
         }
     }
 
@@ -435,36 +369,21 @@ mod tests {
     fn question_mark_lets_go_with_its_key_and_numpad_counts_twice() {
         let mut k = Keys::default();
         // Shift, then / typing "?", then Shift lets go first, then the key (now a "/").
-        k.read_events(&[
-            key(Key::ShiftLeft, Key::ShiftLeft, true),
-            key(Key::Questionmark, Key::Slash, true),
-            Event::Text("?".into()),
-        ]);
+        k.read_events(&[key(Key::ShiftLeft, Key::ShiftLeft, true), key(Key::Questionmark, Key::Slash, true), Event::Text("?".into())]);
         let down = k.down(egui::Modifiers::SHIFT);
         for n in ["left_shift", "shift", "question"] {
             assert!(down.contains(n), "{n} in {down:?}");
         }
         assert!(!down.contains("slash"), "a / key typing ? isn't /");
-        k.read_events(&[
-            key(Key::ShiftLeft, Key::ShiftLeft, false),
-            key(Key::Slash, Key::Slash, false),
-        ]);
+        k.read_events(&[key(Key::ShiftLeft, Key::ShiftLeft, false), key(Key::Slash, Key::Slash, false)]);
         assert!(k.down(egui::Modifiers::NONE).is_empty(), "nothing stuck");
         assert!(k.take_taps().contains("question"));
-        k.read_events(&[
-            key(Key::Num1, Key::Numpad1, true),
-            key(Key::Exclamationmark, Key::Num1, true),
-            Event::Text("é".into()),
-        ]);
+        k.read_events(&[key(Key::Num1, Key::Numpad1, true), key(Key::Exclamationmark, Key::Num1, true), Event::Text("é".into())]);
         let down = k.down(egui::Modifiers::NONE);
         for n in ["1", "numpad1", "exclaim"] {
             assert!(down.contains(n), "{n} in {down:?}");
         }
-        assert_eq!(
-            down.contains("é"),
-            !cfg!(target_arch = "wasm32"),
-            "the typed character goes with its key"
-        );
+        assert_eq!(down.contains("é"), !cfg!(target_arch = "wasm32"), "the typed character goes with its key");
     }
 
     #[test]

@@ -15,10 +15,7 @@ mod app {
     /// Reads the game's pack out of the app.
     fn read_pack(app: &AndroidApp) -> Result<Vec<u8>, String> {
         let name = std::ffi::CString::new(gex_player::pack::FILE).unwrap();
-        let mut a = app
-            .asset_manager()
-            .open(&name)
-            .ok_or("the app has no game in it")?;
+        let mut a = app.asset_manager().open(&name).ok_or("the app has no game in it")?;
         let mut b = Vec::new();
         a.read_to_end(&mut b).map_err(|e| e.to_string())?;
         Ok(b)
@@ -49,20 +46,13 @@ mod app {
         }
         drop(pack);
         let project = gex_core::project::Project::open(&game)?;
-        let opts = eframe::NativeOptions {
-            android_app: Some(app),
-            renderer: eframe::Renderer::Wgpu,
-            wgpu_options: gex_player::wgpu_configuration(),
-            ..Default::default()
-        };
+        let opts = eframe::NativeOptions { android_app: Some(app), renderer: eframe::Renderer::Wgpu, wgpu_options: gex_player::wgpu_configuration(), ..Default::default() };
         eframe::run_native(
             &project.config.name.clone(),
             opts,
             Box::new(move |cc| {
                 cc.egui_ctx.set_theme(eframe::egui::Theme::Dark);
-                gex_player::play::PlayerApp::new(project)
-                    .map(|a| Box::new(a) as Box<dyn eframe::App>)
-                    .map_err(|e| e.into())
+                gex_player::play::PlayerApp::new(project).map(|a| Box::new(a) as Box<dyn eframe::App>).map_err(|e| e.into())
             }),
         )
         .map_err(|e| e.to_string())
@@ -78,17 +68,9 @@ mod app {
     /// in rare cases (opened within a moment of being installed or updated): then it's opened
     /// again by hand.
     #[no_mangle]
-    pub unsafe extern "C" fn gex_on_create(
-        activity: *mut ndk_sys::ANativeActivity,
-        saved: *mut std::ffi::c_void,
-        saved_size: usize,
-    ) {
+    pub unsafe extern "C" fn gex_on_create(activity: *mut ndk_sys::ANativeActivity, saved: *mut std::ffi::c_void, saved_size: usize) {
         extern "C" {
-            fn ANativeActivity_onCreate(
-                activity: *mut ndk_sys::ANativeActivity,
-                saved: *mut std::ffi::c_void,
-                saved_size: usize,
-            );
+            fn ANativeActivity_onCreate(activity: *mut ndk_sys::ANativeActivity, saved: *mut std::ffi::c_void, saved_size: usize);
         }
         ANativeActivity_onCreate(activity, saved, saved_size);
         if !activity.is_null() && !(*activity).callbacks.is_null() {
@@ -104,11 +86,7 @@ mod app {
 
     #[no_mangle]
     fn android_main(app: AndroidApp) {
-        android_logger::init_once(
-            android_logger::Config::default()
-                .with_max_level(log::LevelFilter::Info)
-                .with_tag("gex"),
-        );
+        android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("gex"));
         crate::play_games::set_activity(app.activity_as_ptr());
         gex_script::online::set_device(crate::play_games::start);
         if let Err(e) = start(app) {
