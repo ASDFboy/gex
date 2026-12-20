@@ -1,5 +1,8 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.8:
+- Android games hide the phone's status bar and back/home buttons while they run (swipe from the edge to see them for a moment), and keep clear of the camera hole or notch, which shows as a black strip.
+
 New in 0.9.7:
 - Sprite shaders can see what's under them: screen_texture(uv) reads the picture drawn so far, and screen_uv_here() says where the pixel is on the screen. That makes heat haze over fire, water ripples, glass and lenses possible. See SHADERS.md for a heat haze example. Nothing changes for games that don't use it, and drawing costs one extra copy of the screen per frame only while such a sprite is on screen.
 
