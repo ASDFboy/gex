@@ -35,7 +35,7 @@ impl EditorState {
             steps: 0,
             handle,
             profiled: None,
-            list: gex_core::render::extract(&self.tree),
+            list: gex_core::render::before_first_frame(gex_core::render::extract(&self.tree)),
             tree: self.tree.clone(),
             last: Instant::now(),
             keys: HashSet::new(),

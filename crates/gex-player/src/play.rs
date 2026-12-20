@@ -88,6 +88,17 @@ pub struct PlayerApp {
     still: u32,
 }
 
+/// What the window shows until the game's first frame comes (render::before_first_frame).
+pub(crate) fn first_list(tree: &gex_core::BlueprintTree, project: &Project) -> gex_core::render::RenderList {
+    let mut list = gex_core::render::before_first_frame(gex_core::render::extract(tree));
+    list.graphics = project.config.graphics.clone();
+    list.display = project.config.display.clone();
+    if list.display.transparent {
+        list.clear = [0.0; 4];
+    }
+    list
+}
+
 impl PlayerApp {
     pub fn new(project: Project) -> Result<PlayerApp, String> {
         gex_script::commands::register();
@@ -99,12 +110,7 @@ impl PlayerApp {
         let vfs = gex_assets::Vfs::new(&project.dir, &project.config);
         let (splash, game_name) = (project.config.splash.clone(), project.config.name.clone());
         let show_notices = project.config.error_notices;
-        let mut list = gex_core::render::extract(&tree);
-        list.graphics = project.config.graphics.clone();
-        list.display = project.config.display.clone();
-        if list.display.transparent {
-            list.clear = [0.0; 4];
-        }
+        let list = first_list(&tree, &project);
         Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), fingers: Default::default(), keys: Default::default(), wheel: [0.0; 2], taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices, still: 0 })
     }
 }
@@ -606,5 +612,21 @@ mod tests {
         l.sprites[0].shader.clear();
         l.graphics.post_shader.0 = "res://crt.wgsl".into();
         assert!(!viewport::can_idle(&l), "full-screen shader");
+    }
+
+    #[test]
+    fn blueprint_objects_wait_for_the_first_game_frame() {
+        // (Bug: the window showed the blueprint as saved, e.g. a player and its HUD, for a moment
+        // before on_create's start screen covered it.)
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/ci/check-game");
+        let project = Project::open(&dir).unwrap();
+        let text = project.read_text(&project.config.main_blueprint).unwrap();
+        let tree = gex_core::blueprint::load(&text, &|p: &str| project.read_text(p)).map_err(|e| e.0).unwrap();
+        let all = gex_core::render::extract(&tree);
+        assert!(!all.sprites.is_empty() || !all.labels.is_empty() || !all.ui.is_empty(), "the test blueprint draws something");
+        let first = first_list(&tree, &project);
+        assert!(first.sprites.is_empty() && first.labels.is_empty() && first.ui.is_empty() && first.meshes.is_empty());
+        assert_eq!(first.clear, all.clear, "its background shows");
+        assert_eq!(first.display, project.config.display, "window settings kept");
     }
 }

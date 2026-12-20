@@ -1,5 +1,8 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.9:
+- A game no longer flashes its blueprint as saved before its scripts start. The window shows only the background until the game's first frame is ready, so a start screen made in on_create is the first thing you see (in exported games and with Play in the editor).
+
 New in 0.9.8:
 - Android games hide the phone's status bar and back/home buttons while they run (swipe from the edge to see them for a moment), and keep clear of the camera hole or notch, which shows as a black strip.
 

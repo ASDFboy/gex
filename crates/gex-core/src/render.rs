@@ -1164,6 +1164,13 @@ pub fn draw_order(tree: &BlueprintTree, id: ObjectId) -> f32 {
     z + if matches!(n.prop("layer"), Some(crate::Variant::Num(_))) { n.num("layer", 0.0) as f32 } else { 0.0 }
 }
 
+/// What a game window shows until the game's first frame comes: the blueprint's settings
+/// (background, cameras, environment, pictures to load, window) but none of its objects, so
+/// nothing its scripts hide or cover in on_create (a start screen over the game) shows for a moment.
+pub fn before_first_frame(all: RenderList) -> RenderList {
+    RenderList { sprites: Vec::new(), labels: Vec::new(), meshes: Vec::new(), lights: Vec::new(), colliders: Vec::new(), ui: Vec::new(), ui_focus: None, lines_2d: Vec::new(), labels_3d: Vec::new(), lights_2d: Vec::new(), canvases: Vec::new(), ..all }
+}
+
 pub fn extract(tree: &BlueprintTree) -> RenderList {
     let mut out = RenderList { clear: [0.08, 0.08, 0.1, 1.0], ambient_2d: [1.0; 4], ..Default::default() };
     // One pass down the tree works out each object's world transform, whether it shows and
