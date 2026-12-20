@@ -15,15 +15,23 @@ static WAKE: Mutex<Option<eframe::egui::Context>> = Mutex::new(None);
 
 /// Why the graphics device was lost, once it has been.
 pub fn lost() -> Option<String> {
-    LOST.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    LOST.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 fn mark(why: String) {
-    let mut l = LOST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut l = LOST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if l.is_none() {
         log::warn!(target: "gex", "the graphics card stopped: {}", why);
         *l = Some(why);
-        if let Some(ctx) = WAKE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
+        if let Some(ctx) = WAKE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
             ctx.request_repaint();
         }
     }
@@ -53,7 +61,10 @@ pub fn watch(device: &wgpu::Device) {
     // For checking this without a driver to crash: GEX_TEST_LOSE_GPU=<seconds> drops the device
     // that long after the window is up (a fresh start doesn't inherit it).
     #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
-    if let Some(secs) = std::env::var("GEX_TEST_LOSE_GPU").ok().and_then(|s| s.parse::<f64>().ok()) {
+    if let Some(secs) = std::env::var("GEX_TEST_LOSE_GPU")
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok())
+    {
         let device = device.clone();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs_f64(secs));
@@ -68,7 +79,9 @@ pub fn watch(device: &wgpu::Device) {
 /// reason, once it's lost.
 pub fn check(rs: &egui_wgpu::RenderState, ctx: &eframe::egui::Context) -> Option<String> {
     if !WATCHING.load(Ordering::Relaxed) {
-        *WAKE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ctx.clone());
+        *WAKE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ctx.clone());
     }
     watch(&rs.device);
     if lost().is_none() && rs.renderer.read().skips_frame() {
@@ -87,24 +100,49 @@ mod tests {
     #[test]
     fn a_lost_device_is_noticed_and_drawing_does_not_panic() {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) else {
+        let Ok(adapter) =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        else {
             eprintln!("no graphics adapter here: skipped");
             return;
         };
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
-        let mut renderer = egui_wgpu::Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, egui_wgpu::RendererOptions::default());
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
+        let mut renderer = egui_wgpu::Renderer::new(
+            &device,
+            wgpu::TextureFormat::Rgba8Unorm,
+            egui_wgpu::RendererOptions::default(),
+        );
         watch(&device);
         assert!(lost().is_none());
         device.destroy();
         let _ = device.poll(wgpu::PollType::Poll);
         assert!(lost().is_some(), "the loss should be noted");
         // After the loss: a buffer, and a frame of egui drawing.
-        let _ = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 64, usage: wgpu::BufferUsages::VERTEX, mapped_at_creation: false });
-        let mesh = eframe::egui::epaint::Mesh { indices: vec![0, 1, 2], vertices: vec![Default::default(); 3], texture_id: eframe::egui::TextureId::default() };
-        let jobs = vec![eframe::egui::ClippedPrimitive { clip_rect: eframe::egui::Rect::EVERYTHING, primitive: eframe::egui::epaint::Primitive::Mesh(mesh) }];
+        let _ = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 64,
+            usage: wgpu::BufferUsages::VERTEX,
+            mapped_at_creation: false,
+        });
+        let mesh = eframe::egui::epaint::Mesh {
+            indices: vec![0, 1, 2],
+            vertices: vec![Default::default(); 3],
+            texture_id: eframe::egui::TextureId::default(),
+        };
+        let jobs = vec![eframe::egui::ClippedPrimitive {
+            clip_rect: eframe::egui::Rect::EVERYTHING,
+            primitive: eframe::egui::epaint::Primitive::Mesh(mesh),
+        }];
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let sd = egui_wgpu::ScreenDescriptor { size_in_pixels: [8, 8], pixels_per_point: 1.0 };
+        let sd = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [8, 8],
+            pixels_per_point: 1.0,
+        };
         renderer.update_buffers(&device, &queue, &mut enc, &jobs, &sd);
-        assert!(renderer.skips_frame(), "the frame's buffers couldn't be written: skip it");
+        assert!(
+            renderer.skips_frame(),
+            "the frame's buffers couldn't be written: skip it"
+        );
     }
 }

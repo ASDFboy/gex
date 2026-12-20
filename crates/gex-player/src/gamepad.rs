@@ -29,25 +29,56 @@ impl Pads {
 /// right home, axes [left x, left y, right x, right y, lt, rt, hat x, hat y]); a hat works as the
 /// d-pad. (Android's sticks already have y growing downward, like GEX.)
 #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
-fn raw_pads(slots: &mut Vec<Option<i32>>, pads: &[(i32, u32, [f32; 8])]) -> (HashSet<String>, HashMap<String, f32>) {
-    const NAMES: [&str; 17] = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "select", "start", "ls", "rs", "up", "down", "left", "right", "home"];
+fn raw_pads(
+    slots: &mut Vec<Option<i32>>,
+    pads: &[(i32, u32, [f32; 8])],
+) -> (HashSet<String>, HashMap<String, f32>) {
+    const NAMES: [&str; 17] = [
+        "a", "b", "x", "y", "lb", "rb", "lt", "rt", "select", "start", "ls", "rs", "up", "down",
+        "left", "right", "home",
+    ];
     let mut keys = HashSet::new();
     let mut axes: HashMap<String, f32> = HashMap::new();
     number_pads(slots, &pads.iter().map(|p| p.0).collect::<Vec<_>>());
-    let dead = |v: f32| if v.abs() < 0.12 { 0.0 } else { v.clamp(-1.0, 1.0) };
+    let dead = |v: f32| {
+        if v.abs() < 0.12 {
+            0.0
+        } else {
+            v.clamp(-1.0, 1.0)
+        }
+    };
     for (i, slot) in slots.iter().enumerate() {
-        let Some(&(_, bits, a)) = slot.and_then(|id| pads.iter().find(|p| p.0 == id)) else { continue };
+        let Some(&(_, bits, a)) = slot.and_then(|id| pads.iter().find(|p| p.0 == id)) else {
+            continue;
+        };
         let own = format!("pad{}_", i + 1);
         let hat = [a[7] < -0.5, a[7] > 0.5, a[6] < -0.5, a[6] > 0.5];
         for (b, name) in NAMES.iter().enumerate() {
-            let down = bits & (1 << b) != 0 || ((12..16).contains(&b) && hat[b - 12]) || (b == 6 && a[4] > 0.5) || (b == 7 && a[5] > 0.5);
+            let down = bits & (1 << b) != 0
+                || ((12..16).contains(&b) && hat[b - 12])
+                || (b == 6 && a[4] > 0.5)
+                || (b == 7 && a[5] > 0.5);
             if down {
                 keys.insert(format!("pad_{name}"));
                 keys.insert(format!("{own}{name}"));
             }
         }
-        for (k, (name, biggest)) in [("left_x", true), ("left_y", true), ("right_x", true), ("right_y", true), ("lt", false), ("rt", false)].into_iter().enumerate() {
-            let v = if biggest { dead(a[k]) } else { a[k].clamp(0.0, 1.0) };
+        for (k, (name, biggest)) in [
+            ("left_x", true),
+            ("left_y", true),
+            ("right_x", true),
+            ("right_y", true),
+            ("lt", false),
+            ("rt", false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let v = if biggest {
+                dead(a[k])
+            } else {
+                a[k].clamp(0.0, 1.0)
+            };
             axes.insert(format!("{own}{name}"), v);
             let e = axes.entry(name.to_string()).or_insert(0.0);
             if if biggest { v.abs() > e.abs() } else { v > *e } {
@@ -72,18 +103,34 @@ impl Pads {
     }
 
     pub fn poll(&mut self) -> (HashSet<String>, HashMap<String, f32>) {
-        use objc2_game_controller::{GCController, GCControllerButtonInput, GCControllerDirectionPad};
+        use objc2_game_controller::{
+            GCController, GCControllerButtonInput, GCControllerDirectionPad,
+        };
         let mut keys = HashSet::new();
         let mut axes = HashMap::new();
         // SAFETY: plain reads of Game Controller state on the main thread, as Apple's
         // documentation does them.
         unsafe {
             let all = GCController::controllers();
-            let pads: Vec<_> = all.iter().filter_map(|c| c.extendedGamepad().map(|g| (objc2::rc::Retained::as_ptr(&c) as usize, g))).collect();
-            number_pads(&mut self.slots, &pads.iter().map(|p| p.0).collect::<Vec<_>>());
+            let pads: Vec<_> = all
+                .iter()
+                .filter_map(|c| {
+                    c.extendedGamepad()
+                        .map(|g| (objc2::rc::Retained::as_ptr(&c) as usize, g))
+                })
+                .collect();
+            number_pads(
+                &mut self.slots,
+                &pads.iter().map(|p| p.0).collect::<Vec<_>>(),
+            );
             let dead = |v: f32| if v.abs() < 0.12 { 0.0 } else { v };
             for (i, slot) in self.slots.iter().enumerate() {
-                let Some(g) = slot.and_then(|id| pads.iter().find(|p| p.0 == id)).map(|p| &p.1) else { continue };
+                let Some(g) = slot
+                    .and_then(|id| pads.iter().find(|p| p.0 == id))
+                    .map(|p| &p.1)
+                else {
+                    continue;
+                };
                 let own = format!("pad{}_", i + 1);
                 let dpad: objc2::rc::Retained<GCControllerDirectionPad> = g.dpad();
                 let buttons: [(Option<objc2::rc::Retained<GCControllerButtonInput>>, &str); 17] = [
@@ -167,14 +214,19 @@ const BUTTONS: &[(Button, &str)] = &[
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl Pads {
     pub fn new() -> Pads {
-        Pads { gilrs: Gilrs::new().ok(), slots: Vec::new() }
+        Pads {
+            gilrs: Gilrs::new().ok(),
+            slots: Vec::new(),
+        }
     }
 
     /// What's held now, and the sticks/triggers (y grows downward, like the 2D world).
     pub fn poll(&mut self) -> (HashSet<String>, HashMap<String, f32>) {
         let mut keys = HashSet::new();
         let mut axes = HashMap::new();
-        let Some(g) = &mut self.gilrs else { return (keys, axes) };
+        let Some(g) = &mut self.gilrs else {
+            return (keys, axes);
+        };
         // Presses since the last look count even if already let go (a quick tap between two
         // frames, which come further apart while the picture is still: idle_fps).
         let mut tapped: HashSet<(GamepadId, Button)> = HashSet::new();
@@ -188,7 +240,9 @@ impl Pads {
         let dead = |v: f32| if v.abs() < 0.12 { 0.0 } else { v };
         for (i, slot) in self.slots.iter().enumerate() {
             let Some(id) = *slot else { continue };
-            let Some(pad) = g.connected_gamepad(id) else { continue };
+            let Some(pad) = g.connected_gamepad(id) else {
+                continue;
+            };
             let own = format!("pad{}_", i + 1);
             for (b, name) in BUTTONS {
                 if pad.is_pressed(*b) || tapped.contains(&(id, *b)) {
@@ -203,11 +257,20 @@ impl Pads {
                     *e = v;
                 }
             };
-            for (a, name, flip) in [(Axis::LeftStickX, "left_x", 1.0), (Axis::LeftStickY, "left_y", -1.0), (Axis::RightStickX, "right_x", 1.0), (Axis::RightStickY, "right_y", -1.0)] {
+            for (a, name, flip) in [
+                (Axis::LeftStickX, "left_x", 1.0),
+                (Axis::LeftStickY, "left_y", -1.0),
+                (Axis::RightStickX, "right_x", 1.0),
+                (Axis::RightStickY, "right_y", -1.0),
+            ] {
                 put(name, dead(pad.value(a)) * flip, true);
             }
             for (b, name) in [(Button::LeftTrigger2, "lt"), (Button::RightTrigger2, "rt")] {
-                put(name, pad.button_data(b).map(|d| d.value()).unwrap_or(0.0), false);
+                put(
+                    name,
+                    pad.button_data(b).map(|d| d.value()).unwrap_or(0.0),
+                    false,
+                );
             }
         }
         (keys, axes)
@@ -245,9 +308,19 @@ mod tests {
     fn raw_pads_get_their_own_names() {
         let mut slots = Vec::new();
         // Pad 7 presses A and holds its hat up; pad 3 pushes its left stick right.
-        let pads = [(7, 1 | 1 << 16, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0]), (3, 0, [0.8, 0.05, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0])];
+        let pads = [
+            (7, 1 | 1 << 16, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0]),
+            (3, 0, [0.8, 0.05, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+        ];
         let (keys, axes) = super::raw_pads(&mut slots, &pads);
-        for k in ["pad_a", "pad1_a", "pad1_home", "pad_up", "pad1_up", "pad2_rt"] {
+        for k in [
+            "pad_a",
+            "pad1_a",
+            "pad1_home",
+            "pad_up",
+            "pad1_up",
+            "pad2_rt",
+        ] {
             assert!(keys.contains(k), "{k} in {keys:?}");
         }
         assert!(!keys.contains("pad2_a"));

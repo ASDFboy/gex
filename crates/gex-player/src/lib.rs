@@ -1,14 +1,15 @@
 //! The GEX game player, shared by the editor (`gex --play`) and every platform's player.
 
-pub mod gamepad;
-pub mod gpu_lost;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod game_center;
+pub mod gamepad;
+pub mod gpu_lost;
 pub mod hitch;
 pub mod keys;
 pub mod pack;
 pub mod paint;
 pub mod play;
+pub mod safe_area;
 pub mod text;
 pub mod touch;
 pub mod ui_layer;
@@ -19,13 +20,28 @@ pub const GAME_ICON: &[u8] = include_bytes!("../../gex-editor/assets/game-icon.p
 
 /// A .png as a window icon.
 pub fn png_icon(png: &[u8]) -> Option<eframe::egui::IconData> {
-    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.to_rgba8();
-    Some(eframe::egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() })
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .ok()?
+        .to_rgba8();
+    Some(eframe::egui::IconData {
+        width: img.width(),
+        height: img.height(),
+        rgba: img.into_raw(),
+    })
 }
 
 /// A game's name as a file name (its program, its folder).
 pub fn program_name(name: &str) -> String {
-    let n: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' }).collect();
+    let n: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let n = n.trim().to_string();
     if n.is_empty() {
         "game".into()
@@ -54,8 +70,12 @@ pub fn wgpu_configuration() -> eframe::egui_wgpu::WgpuConfiguration {
         let base = new.device_descriptor.clone();
         new.device_descriptor = std::sync::Arc::new(move |adapter| {
             let mut d = base(adapter);
-            d.required_features |= adapter.features() & eframe::wgpu::Features::TEXTURE_COMPRESSION_BC;
-            d.required_limits = d.required_limits.clone().or_worse_values_from(&adapter.limits());
+            d.required_features |=
+                adapter.features() & eframe::wgpu::Features::TEXTURE_COMPRESSION_BC;
+            d.required_limits = d
+                .required_limits
+                .clone()
+                .or_worse_values_from(&adapter.limits());
             d
         });
     }

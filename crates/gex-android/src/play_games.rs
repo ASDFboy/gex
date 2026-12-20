@@ -70,7 +70,9 @@ unsafe fn text(env: *mut JNIEnv, j: jobject) -> String {
         return String::new();
     }
     let e = &**env;
-    let (Some(get), Some(release)) = (e.GetStringUTFChars, e.ReleaseStringUTFChars) else { return String::new() };
+    let (Some(get), Some(release)) = (e.GetStringUTFChars, e.ReleaseStringUTFChars) else {
+        return String::new();
+    };
     let p = get(env, j as jstring, null_mut());
     if p.is_null() {
         return String::new();
@@ -95,18 +97,31 @@ unsafe fn load_class(env: *mut JNIEnv) -> Result<jclass, String> {
     let method = e.GetMethodID.ok_or("no Java")?;
     let call = e.CallObjectMethodA.ok_or("no Java")?;
     let act_class = get_class(env, activity);
-    let get_loader = method(env, act_class, c"getClassLoader".as_ptr(), c"()Ljava/lang/ClassLoader;".as_ptr());
+    let get_loader = method(
+        env,
+        act_class,
+        c"getClassLoader".as_ptr(),
+        c"()Ljava/lang/ClassLoader;".as_ptr(),
+    );
     caught(env, "getClassLoader")?;
     let loader = call(env, activity, get_loader, std::ptr::null());
     caught(env, "getClassLoader")?;
     let loader_class = get_class(env, loader);
-    let load = method(env, loader_class, c"loadClass".as_ptr(), c"(Ljava/lang/String;)Ljava/lang/Class;".as_ptr());
+    let load = method(
+        env,
+        loader_class,
+        c"loadClass".as_ptr(),
+        c"(Ljava/lang/String;)Ljava/lang/Class;".as_ptr(),
+    );
     caught(env, "loadClass")?;
     let name = jstr(env, "gex.GexPlay")?;
     let args = [jvalue { l: name }];
     let class = call(env, loader, load, args.as_ptr());
     if caught(env, "loading GexPlay").is_err() || class.is_null() {
-        return Err("this app has no Play Games part (export it again with Google Play Games set up)".into());
+        return Err(
+            "this app has no Play Games part (export it again with Google Play Games set up)"
+                .into(),
+        );
     }
     let global = (e.NewGlobalRef.ok_or("no Java")?)(env, class);
     Ok(global as jclass)
@@ -129,17 +144,34 @@ pub fn start() -> Result<Box<dyn Device>, String> {
         let env = env()?;
         let class = load_class(env)?;
         let activity = activity();
-        let r = call(class, c"start", c"(Landroid/app/Activity;)Ljava/lang/String;", &[jvalue { l: activity }])?;
+        let r = call(
+            class,
+            c"start",
+            c"(Landroid/app/Activity;)Ljava/lang/String;",
+            &[jvalue { l: activity }],
+        )?;
         if !r.is_empty() {
             return Err(r);
         }
-        Ok(Box::new(PlayGames { class: class as usize }))
+        Ok(Box::new(PlayGames {
+            class: class as usize,
+        }))
     }
 }
 
 impl PlayGames {
-    fn send(&self, name: &CStr, sig: &CStr, args: impl FnOnce(*mut JNIEnv) -> Result<Vec<jvalue>, String>, done: Done) {
-        let r = unsafe { env().and_then(|env| args(env)).and_then(|a| call(self.class as jclass, name, sig, &a)) };
+    fn send(
+        &self,
+        name: &CStr,
+        sig: &CStr,
+        args: impl FnOnce(*mut JNIEnv) -> Result<Vec<jvalue>, String>,
+        done: Done,
+    ) {
+        let r = unsafe {
+            env()
+                .and_then(|env| args(env))
+                .and_then(|a| call(self.class as jclass, name, sig, &a))
+        };
         done(match r {
             Ok(s) if s.is_empty() => Ok(()),
             Ok(s) | Err(s) => Err(s),
@@ -153,15 +185,44 @@ impl Device for PlayGames {
     }
 
     fn user(&self) -> Option<String> {
-        let n = unsafe { call(self.class as jclass, c"player", c"()Ljava/lang/String;", &[]) }.ok()?;
+        let n = unsafe {
+            call(
+                self.class as jclass,
+                c"player",
+                c"()Ljava/lang/String;",
+                &[],
+            )
+        }
+        .ok()?;
         (!n.is_empty()).then_some(n)
     }
 
     fn unlock(&self, id: &str, done: Done) {
-        self.send(c"unlock", c"(Ljava/lang/String;)Ljava/lang/String;", |env| Ok(vec![jvalue { l: unsafe { jstr(env, id)? } }]), done);
+        self.send(
+            c"unlock",
+            c"(Ljava/lang/String;)Ljava/lang/String;",
+            |env| {
+                Ok(vec![jvalue {
+                    l: unsafe { jstr(env, id)? },
+                }])
+            },
+            done,
+        );
     }
 
     fn submit(&self, board: &str, value: i64, done: Done) {
-        self.send(c"submit", c"(Ljava/lang/String;J)Ljava/lang/String;", |env| Ok(vec![jvalue { l: unsafe { jstr(env, board)? } }, jvalue { j: value }]), done);
+        self.send(
+            c"submit",
+            c"(Ljava/lang/String;J)Ljava/lang/String;",
+            |env| {
+                Ok(vec![
+                    jvalue {
+                        l: unsafe { jstr(env, board)? },
+                    },
+                    jvalue { j: value },
+                ])
+            },
+            done,
+        );
     }
 }

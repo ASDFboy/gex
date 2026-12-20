@@ -16,7 +16,13 @@ pub use crate::{png_icon, program_name, GAME_ICON};
 fn window_icon(p: &gex_core::project::Project) -> Option<egui::IconData> {
     let own = (!p.config.icon.is_empty()).then(|| {
         let vfs = gex_assets::Vfs::new(&p.dir, &p.config);
-        gex_assets::load_image(&vfs, &p.config.icon).ok().map(|img| egui::IconData { rgba: img.pixels, width: img.width, height: img.height })
+        gex_assets::load_image(&vfs, &p.config.icon)
+            .ok()
+            .map(|img| egui::IconData {
+                rgba: img.pixels,
+                width: img.width,
+                height: img.height,
+            })
     });
     own.flatten().or_else(|| png_icon(GAME_ICON))
 }
@@ -26,14 +32,19 @@ fn window_icon(p: &gex_core::project::Project) -> Option<egui::IconData> {
 pub fn exported_game_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
-    [dir.join("game"), dir.join("../Resources/game")].into_iter().find(|d| d.join(gex_core::project::PROJECT_FILE).fs_is_file())
+    [dir.join("game"), dir.join("../Resources/game")]
+        .into_iter()
+        .find(|d| d.join(gex_core::project::PROJECT_FILE).fs_is_file())
 }
 
 /// The window options every GEX window starts from.
 pub fn options(title: &str, size: [f32; 2]) -> eframe::NativeOptions {
     eframe::NativeOptions {
         wgpu_options: crate::wgpu_configuration(),
-        viewport: egui::ViewportBuilder::default().with_title(title).with_inner_size(size).with_min_inner_size([640.0, 400.0]),
+        viewport: egui::ViewportBuilder::default()
+            .with_title(title)
+            .with_inner_size(size)
+            .with_min_inner_size([640.0, 400.0]),
         renderer: eframe::Renderer::Wgpu,
         // Come back from run_native on errors (instead of eframe quietly exiting), so
         // startup::run can try another graphics API or say what went wrong.
@@ -44,18 +55,29 @@ pub fn options(title: &str, size: [f32; 2]) -> eframe::NativeOptions {
 
 /// True when this program is a game's installer or is asked to uninstall one.
 pub fn is_installer(args: &[String]) -> bool {
-    install::setup_here().is_some() || matches!(args.first().map(|a| a.as_str()), Some("--uninstall" | "--uninstall-quiet"))
+    install::setup_here().is_some()
+        || matches!(
+            args.first().map(|a| a.as_str()),
+            Some("--uninstall" | "--uninstall-quiet")
+        )
 }
 
 /// An exported game's installer (its Setup.exe) and uninstaller at work, when this program is
 /// one: None otherwise.
 pub fn installer(args: &[String]) -> Option<ExitCode> {
     let first = args.first().map(|a| a.as_str());
-    let window = |vp: egui::ViewportBuilder| eframe::NativeOptions { viewport: vp, renderer: eframe::Renderer::Wgpu, ..Default::default() };
+    let window = |vp: egui::ViewportBuilder| eframe::NativeOptions {
+        viewport: vp,
+        renderer: eframe::Renderer::Wgpu,
+        ..Default::default()
+    };
     if let Some(setup) = install::setup_here() {
         if first == Some("--install-quiet") {
             let r = crate::setup::open_setup(&setup).and_then(|(info, _)| {
-                let dir = args.get(1).map(PathBuf::from).unwrap_or_else(|| install::default_dir(&info));
+                let dir = args
+                    .get(1)
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| install::default_dir(&info));
                 install::install(&setup, &dir, false, &mut |_| {})
             });
             return Some(match r {
@@ -72,10 +94,14 @@ pub fn installer(args: &[String]) -> Option<ExitCode> {
         return Some(match install::InstallerApp::new(setup) {
             Ok(app) => {
                 let vp = app.window();
-                startup::run(eframe::run_native("Setup", window(vp), Box::new(move |cc| {
-                    cc.egui_ctx.set_theme(egui::Theme::Dark);
-                    Ok(Box::new(app))
-                })))
+                startup::run(eframe::run_native(
+                    "Setup",
+                    window(vp),
+                    Box::new(move |cc| {
+                        cc.egui_ctx.set_theme(egui::Theme::Dark);
+                        Ok(Box::new(app))
+                    }),
+                ))
             }
             Err(e) => {
                 eprintln!("{}", e);
@@ -98,11 +124,18 @@ pub fn installer(args: &[String]) -> Option<ExitCode> {
             });
         }
         let app = install::UninstallApp::new(dir);
-        let vp = egui::ViewportBuilder::default().with_title("Uninstall").with_inner_size([420.0, 180.0]).with_resizable(false);
-        return Some(startup::run(eframe::run_native("Uninstall", window(vp), Box::new(move |cc| {
-            cc.egui_ctx.set_theme(egui::Theme::Dark);
-            Ok(Box::new(app))
-        }))));
+        let vp = egui::ViewportBuilder::default()
+            .with_title("Uninstall")
+            .with_inner_size([420.0, 180.0])
+            .with_resizable(false);
+        return Some(startup::run(eframe::run_native(
+            "Uninstall",
+            window(vp),
+            Box::new(move |cc| {
+                cc.egui_ctx.set_theme(egui::Theme::Dark);
+                Ok(Box::new(app))
+            }),
+        )));
     }
     None
 }
@@ -122,9 +155,18 @@ pub fn play(mut project: gex_core::project::Project) -> ExitCode {
     // The real size (in screen pixels, inside the screen) is set on the first frame: the
     // screen's scaling isn't known yet. A full-screen window gets no size at all, or the OS
     // shrinks it back to that size.
-    let mut vp = egui::ViewportBuilder::default().with_title(&title).with_min_inner_size([160.0, 90.0]).with_resizable(d.resizable).with_fullscreen(d.fullscreen);
+    let mut vp = egui::ViewportBuilder::default()
+        .with_title(&title)
+        .with_min_inner_size([160.0, 90.0])
+        .with_resizable(d.resizable)
+        .with_fullscreen(d.fullscreen);
     if !d.fullscreen {
-        vp = vp.with_inner_size([d.width as f32 * d.window_scale, d.height as f32 * d.window_scale]).with_clamp_size_to_monitor_size(true);
+        vp = vp
+            .with_inner_size([
+                d.width as f32 * d.window_scale,
+                d.height as f32 * d.window_scale,
+            ])
+            .with_clamp_size_to_monitor_size(true);
     }
     if d.transparent {
         vp = vp.with_transparent(true);
@@ -173,17 +215,26 @@ pub fn game_main(args: &[String]) -> ExitCode {
     };
     let Some(dir) = dir else {
         startup::init("Game", std::env::temp_dir().join("gex-game.log"));
-        startup::message("No game here", "This program plays the game in the \"game\" folder next to it, and there isn't one.");
+        startup::message(
+            "No game here",
+            "This program plays the game in the \"game\" folder next to it, and there isn't one.",
+        );
         return ExitCode::FAILURE;
     };
     match gex_core::project::Project::open(&dir) {
         Ok(p) => {
-            startup::init(&p.config.name, gex_script::extras::save_dir(&p.config.name).join("log.txt"));
+            startup::init(
+                &p.config.name,
+                gex_script::extras::save_dir(&p.config.name).join("log.txt"),
+            );
             play(p)
         }
         Err(e) => {
             startup::init("Game", std::env::temp_dir().join("gex-game.log"));
-            startup::message("The game couldn't open", &format!("{}\n\n{}", dir.display(), e));
+            startup::message(
+                "The game couldn't open",
+                &format!("{}\n\n{}", dir.display(), e),
+            );
             ExitCode::FAILURE
         }
     }

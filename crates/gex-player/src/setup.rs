@@ -45,10 +45,20 @@ pub fn find_setup(file: &Path) -> Option<(u64, u64, u64)> {
 pub fn open_setup(file: &Path) -> Result<(SetupInfo, zip::ZipArchive<Slice>), String> {
     let (_, at, len) = find_setup(file).ok_or("this program isn't an installer")?;
     let f = gex_core::disk::File::open(file).map_err(|e| e.to_string())?;
-    let mut z = zip::ZipArchive::new(Slice { f, start: at, len, pos: 0 }).map_err(|e| e.to_string())?;
+    let mut z = zip::ZipArchive::new(Slice {
+        f,
+        start: at,
+        len,
+        pos: 0,
+    })
+    .map_err(|e| e.to_string())?;
     let info: SetupInfo = {
         let mut s = String::new();
-        std::io::Read::read_to_string(&mut z.by_name("setup.json").map_err(|e| e.to_string())?, &mut s).map_err(|e| e.to_string())?;
+        std::io::Read::read_to_string(
+            &mut z.by_name("setup.json").map_err(|e| e.to_string())?,
+            &mut s,
+        )
+        .map_err(|e| e.to_string())?;
         serde_json::from_str(&s).map_err(|e| e.to_string())?
     };
     Ok((info, z))
@@ -77,7 +87,8 @@ impl std::io::Read for Slice {
         if n == 0 {
             return Ok(0);
         }
-        self.f.seek(std::io::SeekFrom::Start(self.start + self.pos))?;
+        self.f
+            .seek(std::io::SeekFrom::Start(self.start + self.pos))?;
         let got = self.f.read(&mut buf[..n])?;
         self.pos += got as u64;
         Ok(got)
@@ -92,7 +103,10 @@ impl std::io::Seek for Slice {
             std::io::SeekFrom::Current(d) => self.pos as i64 + d,
         };
         if p < 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "before the start"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "before the start",
+            ));
         }
         self.pos = p as u64;
         Ok(self.pos)
@@ -100,11 +114,17 @@ impl std::io::Seek for Slice {
 }
 
 /// Unpacks the installer's game into `dir` (its `game` folder), reporting progress (0..1).
-pub fn unpack_game(z: &mut zip::ZipArchive<Slice>, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), String> {
+pub fn unpack_game(
+    z: &mut zip::ZipArchive<Slice>,
+    dir: &Path,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), String> {
     let n = z.len();
     for i in 0..n {
         let mut f = z.by_index(i).map_err(|e| e.to_string())?;
-        let Some(rel) = f.enclosed_name() else { continue };
+        let Some(rel) = f.enclosed_name() else {
+            continue;
+        };
         if !rel.starts_with("game") || f.is_dir() {
             continue;
         }
@@ -112,7 +132,8 @@ pub fn unpack_game(z: &mut zip::ZipArchive<Slice>, dir: &Path, progress: &mut dy
         if let Some(p) = out.parent() {
             gex_core::disk::create_dir_all(p).map_err(|e| format!("{}: {}", p.display(), e))?;
         }
-        let mut o = gex_core::disk::File::create(&out).map_err(|e| format!("{}: {}", out.display(), e))?;
+        let mut o =
+            gex_core::disk::File::create(&out).map_err(|e| format!("{}: {}", out.display(), e))?;
         std::io::copy(&mut f, &mut o).map_err(|e| format!("{}: {}", out.display(), e))?;
         progress((i + 1) as f32 / n.max(1) as f32);
     }

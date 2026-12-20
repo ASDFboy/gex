@@ -13,7 +13,12 @@ pub use crate::keys::mouse_buttons;
 /// The color of the bars around a scaled game picture.
 pub fn bar_color(d: &gex_core::settings::Display) -> Color32 {
     let c = d.bar_color;
-    Color32::from_rgba_unmultiplied((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, (c[3] * 255.0) as u8)
+    Color32::from_rgba_unmultiplied(
+        (c[0] * 255.0) as u8,
+        (c[1] * 255.0) as u8,
+        (c[2] * 255.0) as u8,
+        (c[3] * 255.0) as u8,
+    )
 }
 
 /// Where UI objects (laid out in the game's resolution) go on screen: a point mapping and
@@ -26,10 +31,18 @@ pub fn ui_visible(d: &gex_core::settings::Display, design: Vec2, view: Rect) -> 
     }
     let size = Vec2::new(view.width(), view.height());
     let f = (size.x / design.x).min(size.y / design.y);
-    if f > 0.0 { size / f } else { design }
+    if f > 0.0 {
+        size / f
+    } else {
+        design
+    }
 }
 
-pub fn ui_mapping(d: &gex_core::settings::Display, design: Vec2, view: Rect) -> (impl Fn(Vec2) -> Pos2, f32) {
+pub fn ui_mapping(
+    d: &gex_core::settings::Display,
+    design: Vec2,
+    view: Rect,
+) -> (impl Fn(Vec2) -> Pos2, f32) {
     let size = Vec2::new(view.width(), view.height());
     let (k, fit) = if d.scale_mode == "expand" {
         // The picture is the window's size: UI keeps its shape, centred and scaled to fit.
@@ -40,20 +53,42 @@ pub fn ui_mapping(d: &gex_core::settings::Display, design: Vec2, view: Rect) -> 
         (k, k.x.min(k.y))
     };
     let center = Vec2::new(view.center().x, view.center().y);
-    (move |p: Vec2| { let s = (p - design / 2.0) * k + center; Pos2::new(s.x, s.y) }, fit)
+    (
+        move |p: Vec2| {
+            let s = (p - design / 2.0) * k + center;
+            Pos2::new(s.x, s.y)
+        },
+        fit,
+    )
 }
 
 /// Draws a render list into `rect` (the picture is drawn at `cams.size` pixels and scaled
 /// to fill the rect; `nearest` keeps scaled pixels sharp).
-pub fn paint_list(ui: &egui::Ui, rs: &egui_wgpu::RenderState, renderer: &mut Option<Renderer>, tex_id: &mut Option<egui::TextureId>, vfs: &gex_assets::Vfs, rect: Rect, list: &RenderList, cams: &Cameras, overlay: &Overlay, nearest: bool) -> Vec<String> {
+pub fn paint_list(
+    ui: &egui::Ui,
+    rs: &egui_wgpu::RenderState,
+    renderer: &mut Option<Renderer>,
+    tex_id: &mut Option<egui::TextureId>,
+    vfs: &gex_assets::Vfs,
+    rect: Rect,
+    list: &RenderList,
+    cams: &Cameras,
+    overlay: &Overlay,
+    nearest: bool,
+) -> Vec<String> {
     let r = renderer.get_or_insert_with(|| Renderer::new(&rs.device, &rs.queue));
     let new_target = r.render(&rs.device, &rs.queue, vfs, cams.size, list, cams, overlay);
     if r.loading() {
         // Pictures loading in the background show as soon as they're ready.
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(16));
     }
     let view = r.target_view().unwrap();
-    let filter = if nearest { wgpu::FilterMode::Nearest } else { wgpu::FilterMode::Linear };
+    let filter = if nearest {
+        wgpu::FilterMode::Nearest
+    } else {
+        wgpu::FilterMode::Linear
+    };
     {
         let mut egui_r = rs.renderer.write();
         match tex_id {
@@ -66,10 +101,20 @@ pub fn paint_list(ui: &egui::Ui, rs: &egui_wgpu::RenderState, renderer: &mut Opt
                 }
             }
         }
-        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(("gex texture filter", tex_id.unwrap())), nearest));
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(
+                egui::Id::new(("gex texture filter", tex_id.unwrap())),
+                nearest,
+            )
+        });
     }
     let painter = ui.painter_at(rect);
-    painter.image(tex_id.unwrap(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+    painter.image(
+        tex_id.unwrap(),
+        rect,
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        Color32::WHITE,
+    );
     // Drawn pixels → points on screen.
     let ky = rect.height() / cams.size[1].max(1) as f32;
     // (2D labels are drawn by the renderer, in layer order with the sprites.)
@@ -84,11 +129,27 @@ pub fn paint_list(ui: &egui::Ui, rs: &egui_wgpu::RenderState, renderer: &mut Opt
             if ndc.x.abs() > 1.2 || ndc.y.abs() > 1.2 || ndc.z > 1.0 {
                 continue;
             }
-            let at = Pos2::new(rect.min.x + (ndc.x * 0.5 + 0.5) * rect.width(), rect.min.y + (0.5 - ndc.y * 0.5) * rect.height());
+            let at = Pos2::new(
+                rect.min.x + (ndc.x * 0.5 + 0.5) * rect.width(),
+                rect.min.y + (0.5 - ndc.y * 0.5) * rect.height(),
+            );
             let cl = l.color;
-            let color = Color32::from_rgba_unmultiplied((cl[0] * 255.0) as u8, (cl[1] * 255.0) as u8, (cl[2] * 255.0) as u8, (cl[3] * 255.0) as u8);
+            let color = Color32::from_rgba_unmultiplied(
+                (cl[0] * 255.0) as u8,
+                (cl[1] * 255.0) as u8,
+                (cl[2] * 255.0) as u8,
+                (cl[3] * 255.0) as u8,
+            );
             let fam = crate::text::family(ui.ctx(), vfs, &l.font);
-            crate::text::paint(&painter, at, egui::Align2::CENTER_BOTTOM, &l.text, egui::FontId::new((l.size * ky).max(4.0), fam), color, ky);
+            crate::text::paint(
+                &painter,
+                at,
+                egui::Align2::CENTER_BOTTOM,
+                &l.text,
+                egui::FontId::new((l.size * ky).max(4.0), fam),
+                color,
+                ky,
+            );
         }
     }
     std::mem::take(&mut r.problems)
@@ -98,14 +159,23 @@ pub fn paint_list(ui: &egui::Ui, rs: &egui_wgpu::RenderState, renderer: &mut Opt
 pub fn paint_fade(ui: &egui::Ui, rect: Rect, c: [f32; 4]) {
     if c[3] > 0.0 {
         let to = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
-        ui.painter().with_clip_rect(rect).rect_filled(rect, 0.0, egui::Color32::from_rgba_unmultiplied(to(c[0]), to(c[1]), to(c[2]), to(c[3])));
+        ui.painter().with_clip_rect(rect).rect_filled(
+            rect,
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(to(c[0]), to(c[1]), to(c[2]), to(c[3])),
+        );
     }
 }
-
 
 /// Whether a picture that came out the same as last frame really stays the same on screen:
 /// not with 3D (its water, sky and shaders move by themselves), custom sprite or full-screen
 /// shaders (they get the time), canvases or videos. idle_fps only slows down then.
 pub fn can_idle(list: &RenderList) -> bool {
-    !list.has_3d() && list.graphics.post_shader.0.is_empty() && list.canvases.is_empty() && !list.sprites.iter().any(|s| !s.shader.is_empty() || s.texture.starts_with(gex_core::video::PREFIX))
+    !list.has_3d()
+        && list.graphics.post_shader.0.is_empty()
+        && list.canvases.is_empty()
+        && !list
+            .sprites
+            .iter()
+            .any(|s| !s.shader.is_empty() || s.texture.starts_with(gex_core::video::PREFIX))
 }

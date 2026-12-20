@@ -38,7 +38,9 @@ fn finish(done: Done) -> RcBlock<dyn Fn(*mut NSError)> {
 unsafe fn present(vc: *mut AnyObject) {
     #[cfg(target_os = "ios")]
     {
-        let Some(app_class) = objc2::runtime::AnyClass::get(c"UIApplication") else { return };
+        let Some(app_class) = objc2::runtime::AnyClass::get(c"UIApplication") else {
+            return;
+        };
         let app: *mut AnyObject = msg_send![app_class, sharedApplication];
         if app.is_null() {
             return;
@@ -56,9 +58,13 @@ unsafe fn present(vc: *mut AnyObject) {
     }
     #[cfg(target_os = "macos")]
     {
-        let Some(dialogs) = objc2::runtime::AnyClass::get(c"GKDialogController") else { return };
+        let Some(dialogs) = objc2::runtime::AnyClass::get(c"GKDialogController") else {
+            return;
+        };
         let d: *mut AnyObject = msg_send![dialogs, sharedDialogController];
-        let Some(app_class) = objc2::runtime::AnyClass::get(c"NSApplication") else { return };
+        let Some(app_class) = objc2::runtime::AnyClass::get(c"NSApplication") else {
+            return;
+        };
         let app: *mut AnyObject = msg_send![app_class, sharedApplication];
         if d.is_null() || app.is_null() {
             return;
@@ -102,7 +108,8 @@ impl Device for GameCenter {
             if !GKLocalPlayer::localPlayer().isAuthenticated() {
                 return done(Err("the player isn't signed in to Game Center".into()));
             }
-            let a: Retained<GKAchievement> = GKAchievement::initWithIdentifier(GKAchievement::alloc(), &NSString::from_str(id));
+            let a: Retained<GKAchievement> =
+                GKAchievement::initWithIdentifier(GKAchievement::alloc(), &NSString::from_str(id));
             a.setPercentComplete(100.0);
             a.setShowsCompletionBanner(true);
             let list = NSArray::from_retained_slice(&[a]);
@@ -119,7 +126,13 @@ impl Device for GameCenter {
             }
             let ids = NSArray::from_retained_slice(&[NSString::from_str(board)]);
             let block = finish(done);
-            GKLeaderboard::submitScore_context_player_leaderboardIDs_completionHandler(value as isize, 0, &player, &ids, &block);
+            GKLeaderboard::submitScore_context_player_leaderboardIDs_completionHandler(
+                value as isize,
+                0,
+                &player,
+                &ids,
+                &block,
+            );
         }
     }
 }

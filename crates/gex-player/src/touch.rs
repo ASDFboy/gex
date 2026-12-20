@@ -38,7 +38,11 @@ impl Fingers {
     /// The fingers for the game's next frame, placed by `place` (window points → world);
     /// lifted ones are let go after this.
     pub fn take(&mut self, place: impl Fn(egui::Pos2) -> [f32; 2]) -> Vec<(u64, [f32; 2])> {
-        let out = self.down.iter().map(|(id, (p, _))| (*id, place(*p))).collect();
+        let out = self
+            .down
+            .iter()
+            .map(|(id, (p, _))| (*id, place(*p)))
+            .collect();
         self.down.retain(|_, f| !f.1);
         out
     }
@@ -50,9 +54,19 @@ mod tests {
 
     #[test]
     fn a_quick_tap_still_reaches_one_frame() {
-        let t = |id: u64, phase, x: f32| Event::Touch { device_id: TouchDeviceId(0), id: TouchId(id), phase, pos: egui::pos2(x, 0.0), force: None };
+        let t = |id: u64, phase, x: f32| Event::Touch {
+            device_id: TouchDeviceId(0),
+            id: TouchId(id),
+            phase,
+            pos: egui::pos2(x, 0.0),
+            force: None,
+        };
         let mut f = super::Fingers::default();
-        f.read(&[t(1, TouchPhase::Start, 5.0), t(2, TouchPhase::Start, 9.0), t(1, TouchPhase::End, 5.0)]);
+        f.read(&[
+            t(1, TouchPhase::Start, 5.0),
+            t(2, TouchPhase::Start, 9.0),
+            t(1, TouchPhase::End, 5.0),
+        ]);
         let place = |p: egui::Pos2| [p.x * 2.0, p.y];
         assert_eq!(f.take(place), vec![(1, [10.0, 0.0]), (2, [18.0, 0.0])]);
         assert_eq!(f.take(place), vec![(2, [18.0, 0.0])]);
