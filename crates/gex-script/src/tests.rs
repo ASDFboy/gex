@@ -2084,6 +2084,27 @@ fn tile_at_follows_the_origin() {
     assert!(logs.iter().any(|l| l == "1,0"), "{:?}", logs);
 }
 
+/// SET_TERRAIN picks the tiles there and around, and solid_tiles by a type's name follow.
+#[test]
+fn autotile_types_change_while_playing() {
+    let cases = (0..16).map(|m| format!("{}:{}", m, m + 20)).collect::<Vec<_>>().join(",");
+    let blueprint = format!(
+        r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://m.jlb"], children: [
+        (name: "map", kind: Some(TileMap2D), props: {{"tiles": Text("22,30,28,5"), "autotile": Text("simple"), "terrains": Text("terrain=wall\ntiles={}"), "solid_tiles": Text("Wall")}}),
+        (name: "plain", kind: Some(TileMap2D), props: {{"tiles": Text("1")}}),
+    ]))"#,
+        cases
+    );
+    let m = "def on_create() {\n\tprint(terrain(\"map\", 1, 0))\n\tprint(terrain(\"map\", 3, 0) == null)\n\tset_terrain(\"map\", 1, 0, null)\n\tset_terrain(\"map\", 0, 1, \"wall\")\n\tout = \"\"\n\tfor c in [0, 1, 2, 3] { out += tile(\"map\", c, 0) + \" \" }\n\tprint(out + tile(\"map\", 0, 1))\n}\ndef on_step(dt) {\n\tset_terrain(\"map\", 0, 0, \"lava\")\n}\n";
+    let pr = project("autotile", &[("main.jblueprint", &blueprint), ("m.jlb", m)]);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    let logs: Vec<String> = g.take_logs().into_iter().map(|l| l.text).collect();
+    assert!(logs.iter().any(|l| l == "wall") && logs.iter().any(|l| l == "TRUE"), "{:?}", logs);
+    assert!(logs.iter().any(|l| l == "24 -1 20 5 21"), "{:?}", logs);
+    assert!(logs.iter().any(|l| l.contains("no autotile type called \"lava\" (it has wall)")), "{:?}", logs);
+}
+
 /// Mouse events: clickable decides, and nothing else. A hidden sprite still gets them; one with
 /// clickable off doesn't (even shown).
 #[test]

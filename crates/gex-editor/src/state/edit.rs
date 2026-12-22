@@ -382,11 +382,15 @@ impl EditorState {
         if p0 == p1 && changed.is_empty() && visible.is_none() {
             return;
         }
+        // Another autotile setup: each map picks its own tiles again, instead of getting the
+        // main one's.
+        let autotile = changed.iter().any(|(k, _)| k == "autotile" || k == "terrains");
         for &o in others {
             if o == main || !self.tree.contains(o) {
                 continue;
             }
             let n = &mut self.tree.objects[o];
+            let old = autotile.then(|| gex_core::autotile::Terrains::of_object(n));
             let mut mine = parts(&n.transform);
             for (i, part) in mine.iter_mut().enumerate() {
                 for c in 0..3 {
@@ -400,10 +404,15 @@ impl EditorState {
             if let Some(v) = visible {
                 n.visible = v;
             }
-            for (k, v) in &changed {
+            for (k, v) in changed.iter().filter(|(k, _)| !autotile || k != "tiles") {
                 if let Some(slot) = n.props.get_mut(k) {
                     *slot = v.clone();
                 }
+            }
+            if let (Some(old), Some(gex_core::Variant::Text(tiles))) = (old, n.props.get("tiles")) {
+                let mut grid = gex_core::tiles::parse(tiles);
+                gex_core::autotile::Terrains::of_object(n).retile_all(&mut grid, &old, None);
+                n.props.insert("tiles".into(), gex_core::Variant::Text(grid.to_text()));
             }
         }
         self.tree.rev += 1;

@@ -289,6 +289,8 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 | `ANIMATIONS(object)` | the names of a Mesh3D model's animations |
 | `TILE(object, col, row)` | a TileMap2D's tile id at a cell (-1 = empty; columns and rows left of and above the origin are below 0) |
 | `SET_TILE(object, col, row, id)` | changes a tile (-1 clears it) |
+| `TERRAIN(object, col, row)` | the autotile type at a cell of a TileMap2D, like `"grass"` (NULL: none) |
+| `SET_TERRAIN(object, col, row, type)` | makes a cell an autotile type (NULL clears it): its tile and those around it follow |
 | `TILE_AT(object, x, y)` | the cell under a world position: [col:, row:] |
 
 ### Saving and remembering

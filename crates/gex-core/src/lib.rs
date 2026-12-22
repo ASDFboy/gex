@@ -1,6 +1,7 @@
 //! gex-core: the parts of the engine everything else shares. No graphics, no scripting
 //! here: just the object tree, blueprint files, projects, input state and render extraction.
 
+pub mod autotile;
 pub mod anim;
 pub mod sfx;
 pub mod fs;

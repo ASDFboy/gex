@@ -14,7 +14,7 @@ use jlb::Value;
 pub fn find_path(tree: &BlueprintTree, map: ObjectId, from: glam::Vec2, to: glam::Vec2) -> Option<Vec<glam::Vec2>> {
     let n = &tree.objects[map];
     let grid = gex_core::tiles::parse(n.text("tiles"));
-    let only = gex_core::tiles::solid_set(n.text("solid_tiles"));
+    let only = gex_core::autotile::tile_list(n, "solid_tiles");
     let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
     // (The tiles as drawn: from the map's origin point.)
     let m = tree.content_matrix(map);

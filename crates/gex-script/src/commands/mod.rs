@@ -111,6 +111,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("ANIMATIONS", "(object)", "the names of a Mesh3D model's animations"),
     ("TILE", "(object, col, row)", "a TileMap2D's tile id at a cell (-1 = empty)"),
     ("SET_TILE", "(object, col, row, id)", "changes a tile (-1 clears it)"),
+    ("TERRAIN", "(object, col, row)", "the autotile type at a cell of a TileMap2D, like \"grass\" (NULL: none)"),
+    ("SET_TERRAIN", "(object, col, row, type)", "makes a cell an autotile type (NULL clears it): its tile and those around it follow"),
     ("TILE_AT", "(object, x, y)", "the cell under a world position: [col:, row:]"),
     ("FIND_PATH", "(tilemap, x1, y1, x2, y2)", "a walkable path through a TileMap2D: a table of [x:, y:] points, or NULL"),
     ("SAVE_DATA", "(name, value)", "keeps a value (a table, number, text...) on disk between runs"),

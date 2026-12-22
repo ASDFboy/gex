@@ -43,7 +43,7 @@ on top. `layer` adds to z, for drawing order that scripts change without moving 
 | `Canvas2D` | a picture scripts draw into, kept from frame to frame (Scratch's pen layer) | `width`, `height` (its pixels), `solid` and `solid_shape` (a wall its own size, as for sprites), `clear_color` (what it starts as; see-through by default), `color`, `opacity`, `layer`. Draw into it with any `DRAW_*` and `target: "<its name>"`; `CLEAR_CANVAS` empties it |
 | `Collider2D` | an area that reports overlaps (pickups, triggers) with other colliders and bodies | `shape` (box / circle / capsule / polygon), `width`, `height`, `radius`, `points`, `layer`, `mask` |
 | `Body2D` | a physics object | `body` (dynamic / kinematic / static), `shape` (box / circle), `width`, `height`, `radius`, `friction`, `bounce`, `density`, `gravity_scale`, `fixed_rotation`, `one_way` (a platform solid only from above), `joint` (hinge / spring / rope / weld to a point in the world or to `joint_to`'s body, at `joint_x`, `joint_y` from its middle; `joint_length`, `joint_stiffness`, `joint_damping`); live: `vx`, `vy`, `on_floor` |
-| `TileMap2D` | a grid of tiles from one tileset picture | `tileset`, `tile_width`, `tile_height`, `solid`, `solid_tiles`, `ramps_up`, `ramps_down` |
+| `TileMap2D` | a grid of tiles from one tileset picture | `tileset`, `tile_width`, `tile_height`, `autotile`, `solid`, `solid_tiles`, `ramps_up`, `ramps_down` |
 | `Particles2D` | sparks, smoke, dust, trails | `emitting`, `rate` (per second), `lifetime`, `direction` (degrees, -90 = up), `spread`, `speed`, `speed_random`, `gravity`, `size` → `size_end`, `color` → `color_end`, `spin`, `area` (radius they start in) or `area_width`/`area_height` (a rectangle), `texture` (a soft dot if empty); also `three_colors` with `color_mid`, `size_random`, `aspect`, `lifetime_random`, `acceleration`, `damping`, `gravity_direction`, `direction_wiggle`, `start_rotation` and `start_rotation_random`, `align` (face the way they fly), and animated textures: `hframes`, `vframes`, `frame_count`, `anim_fps` (0: once over their life), `frame_random` |
 
 **Sprite animation.** A sprite sheet is one picture cut into `hframes` × `vframes` cells; `frame`
@@ -125,6 +125,30 @@ with a line like `@-3,-2`: the first cell's column and row). Solid tiles collide
 ramps, solid only below the slant (going up or down to the right), so bodies walk and slide on
 them. Tiles in `one_way_tiles` are platforms: solid only to what lands on them from above, so
 bodies (and `MOVE`) jump up through them. `FIND_PATH` walks around the solid tiles.
+
+**Autotiling.** A TileMap2D's `autotile` (under Tiles in Properties) makes tiles pick themselves by what's around them, so
+edges and corners come out right as you paint:
+
+- `off`: every tile is the one you painted.
+- `simple`: one type of tile, which looks at its 4 sides (16 tiles).
+- `complex`: as many types as you like (walls, grass, sand...). Each looks at 4 sides or at 8 (the
+  corners too: 47 tiles), and you say what it does where it touches each other type: an edge, no
+  edge (it goes on as if they were one), or tiles of its own (grass running into sand).
+
+To set it up, pick a type and open "Set up": every case is a little picture
+of where the type goes on. Click a case, then its tile in the tileset; the next empty case is
+picked for you. If the tileset is laid out like the pictures (4 across and 4 down, or the 12 by 4
+layout Godot's 3x3 template uses for 8 sides), "Fill from a block" and a click on its top left tile
+sets them all. Cases without a tile use the nearest one that has, so a few tiles are enough to
+start. Tiles made for touching another type are used for the whole cell, so keep such a type at least
+two cells wide. A tile belongs to one type; giving it to another moves it.
+
+Then pick a type and paint. The tiles around what you paint or erase follow, and Fill goes by type.
+A single tile picked from the tileset is put down exactly as it is, and stays until something next to it
+changes. Changing the setup redoes the whole map, in one undo step. `solid_tiles`, the ramps and
+`one_way_tiles` take types by name (`"wall, 40-42"`). In scripts, `SET_TERRAIN` changes a cell's
+type (NULL digs it out) and `TERRAIN` says which it is. The game itself only sees ordinary tiles,
+so autotiling costs nothing while it runs.
 
 ## UI
 

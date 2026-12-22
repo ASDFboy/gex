@@ -275,6 +275,8 @@ impl ObjectKind {
                 ("tile_width", Num(32.0)),
                 ("tile_height", Num(32.0)),
                 ("tiles", Text(String::new())),
+                ("autotile", Text("off".into())),
+                ("terrains", Text(String::new())),
                 ("solid", Bool(true)),
                 ("solid_tiles", Text(String::new())),
                 ("ramps_up", Text(String::new())),

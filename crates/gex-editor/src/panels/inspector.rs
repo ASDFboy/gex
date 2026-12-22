@@ -825,6 +825,8 @@ fn inspector_one(ui: &mut egui::Ui, st: &mut EditorState) {
         if group == "Joint" {
             in_group.retain(|k| joint_setting_used(st.tree.objects[id].text("joint"), k));
         }
+        // (Set up under Tiles.)
+        in_group.retain(|k| kind != ObjectKind::TileMap2D || !matches!(k.as_str(), "autotile" | "terrains"));
         // Faces of their own are a cube's.
         if in_group.is_empty() || (group == "Advanced texture settings" && st.tree.objects[id].text("mesh") != "cube") {
             continue;

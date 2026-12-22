@@ -232,7 +232,7 @@ fn kind_doc(k: ObjectKind) -> &'static str {
         Camera2D => "What the player sees of the 2D world. The blueprint's first Camera2D is used; with none, the view sits at the top-left.",
         Collider2D => "A shape that notices touching: a box, circle, capsule or polygon (shape). It speaks for its parent: the parent's scripts get on_collide_start(other), or on_collide_start(other, part) to know which child touched (part is its name). It doesn't push things; a Body2D does.",
         Body2D => "A physics body in 2D: `dynamic` falls and bounces, `static` never moves (floors, walls), `kinematic` is moved by your script and pushes others.",
-        TileMap2D => "A grid of tiles painted from one tileset picture. Select it and pick a tile in Properties to paint in the blueprint view.",
+        TileMap2D => "A grid of tiles painted from one tileset picture. Select it and pick a tile in Properties to paint in the blueprint view. Its autotile setting makes edges and corners pick themselves.",
         Particles2D => "Many small pictures emitted over time: smoke, sparks, rain.",
         Canvas2D => "A picture scripts paint into: DRAW_* calls with target: \"<its name>\" draw into it, and what's drawn stays until CLEAR_CANVAS (like Scratch's pen). Shown where it's placed.",
         Light2D => "A light in a 2D blueprint. Sprites with `lit` on are lit by it.",

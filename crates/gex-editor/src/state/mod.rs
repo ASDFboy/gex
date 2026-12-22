@@ -221,6 +221,10 @@ pub struct EditorState {
     pub animate_particles: bool,
     /// Painting tiles into the selected TileMap2D with this tile (-1 erases).
     pub tile_brush: Option<i32>,
+    /// Painting an autotile type (by name) instead: tile_brush is then only its icon.
+    pub tile_type: Option<String>,
+    /// Setting up an autotile type: what the next click on the tileset gives a tile to.
+    pub tile_case: Option<crate::panels::TileCase>,
     /// How tiles are painted: Pen, Box (drag a rectangle), Fill (bucket), Pick (take the tile
     /// under the pointer as the brush).
     pub tile_tool: TileTool,
@@ -338,6 +342,8 @@ impl EditorState {
             collider_color: crate::view_tools::COLLIDER_COLOR,
             animate_particles: true,
             tile_brush: None,
+            tile_type: None,
+            tile_case: None,
             tile_tool: TileTool::Pen,
             frame_selected: false,
             ui_images: Default::default(),

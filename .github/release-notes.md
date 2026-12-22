@@ -1,5 +1,14 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.12:
+Autotiling: a TileMap2D's tiles can pick themselves by what's around them, so edges and corners come out right as you paint.
+- Under Tiles in Properties, Autotile is Off (as before), Simple (one type of tile that looks at its 4 sides) or Complex.
+- Complex has as many types as you like, such as walls, grass and sand. Each looks at 4 or 8 sides (8 has tiles for inner corners), and you choose what it does where it touches each other type: an edge, no edge, or tiles of its own, like grass running into sand.
+- Setting up a type: every case is a small picture. Click one, then its tile. A tileset laid out the usual way is set up with one click (Fill from a block). Cases without a tile use the nearest one.
+- Paint, Box, Fill, erase and Pick work with types, and the tiles around follow.
+- Solid tiles, ramps and one way tiles take a type's name, like wall.
+- Scripts: SET_TERRAIN changes a cell's type while playing (NULL digs it out), TERRAIN says which type a cell is.
+
 New in 0.9.11:
 A big round of bug fixes from a search through all of GEX.
 Your work:

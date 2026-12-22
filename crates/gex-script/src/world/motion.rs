@@ -286,7 +286,7 @@ pub(crate) fn tile_statics(st: &mut WorldState) {
         let key = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (n.text("tiles"), n.text("solid_tiles"), n.text("ramps_up"), n.text("ramps_down"), n.text("one_way_tiles")).hash(&mut h);
+            (n.text("tiles"), n.text("solid_tiles"), n.text("ramps_up"), n.text("ramps_down"), n.text("one_way_tiles"), n.text("terrains")).hash(&mut h);
             format!("{:x}|{:?}|{:?}|{:?}", h.finish(), n.props.get("tile_width"), n.props.get("tile_height"), m)
         };
         if let Some((k, b)) = st.tile_boxes.get(&id) {
@@ -297,13 +297,13 @@ pub(crate) fn tile_statics(st: &mut WorldState) {
         }
         let first = boxes.len();
         let grid = gex_core::tiles::parse(n.text("tiles"));
-        let only = gex_core::tiles::solid_set(n.text("solid_tiles"));
+        let only = gex_core::autotile::tile_list(n, "solid_tiles");
         let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
         // Ramps: solid below a slant that goes up to the right, or down to the right.
-        let (up, down) = (gex_core::tiles::solid_set(n.text("ramps_up")).unwrap_or_default(), gex_core::tiles::solid_set(n.text("ramps_down")).unwrap_or_default());
+        let (up, down) = (gex_core::autotile::tile_list(n, "ramps_up").unwrap_or_default(), gex_core::autotile::tile_list(n, "ramps_down").unwrap_or_default());
         let ramp = |t: i32| if t < 0 { 0 } else if up.contains(&t) { 1 } else if down.contains(&t) { -1 } else { 0 };
         // One-way tiles: platforms, solid only from above.
-        let platform = gex_core::tiles::solid_set(n.text("one_way_tiles")).unwrap_or_default();
+        let platform = gex_core::autotile::tile_list(n, "one_way_tiles").unwrap_or_default();
         // 0: open, 1: wall, 2: platform (runs join tiles of one kind).
         let solid = |t: i32| if t < 0 || ramp(t) != 0 { 0 } else if platform.contains(&t) { 2 } else if only.as_ref().is_none_or(|o| o.contains(&t)) { 1 } else { 0 };
         let (sx, sy) = (m.x_axis.truncate().length(), m.y_axis.truncate().length());

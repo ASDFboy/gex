@@ -20,6 +20,40 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             st.tree.objects[id].props.insert("tiles".into(), gex_core::Variant::Text(grid.to_text()));
             Ok(Value::Null)
         }
+        "TERRAIN" | "SET_TERRAIN" => {
+            let id = target(st, a.first())?;
+            let n = &st.tree.objects[id];
+            if n.kind != gex_core::ObjectKind::TileMap2D {
+                return err(format!("{} isn't a TileMap2D", n.name));
+            }
+            let types = gex_core::autotile::Terrains::of_object(n);
+            if types.0.is_empty() {
+                return err(format!("{} has no autotile types: set its autotile to simple or complex and make them under Tiles in Properties", n.name));
+            }
+            let (c, r) = (num_arg(a, 1, 0.0).floor() as i32, num_arg(a, 2, 0.0).floor() as i32);
+            let mut grid = gex_core::tiles::parse(n.text("tiles"));
+            if name == "TERRAIN" {
+                return Ok(types.kinds().get(&grid.get(c, r)).map_or(Value::Null, |k| Value::text(&types.0[*k].name)));
+            }
+            let tile = match a.get(3) {
+                None | Some(Value::Null) => -1,
+                Some(_) => {
+                    let want = text_arg(name, a, 3)?;
+                    let Some(t) = types.find(&want).map(|i| &types.0[i]) else {
+                        let names = types.0.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", ");
+                        return err(format!("{} has no autotile type called \"{}\" (it has {})", n.name, want, names));
+                    };
+                    match t.icon() {
+                        Some(i) => i,
+                        None => return err(format!("the autotile type {} has no tiles yet", t.name)),
+                    }
+                }
+            };
+            grid.set(c, r, tile);
+            types.changed(&mut grid, &[(c, r)], None);
+            st.tree.objects[id].props.insert("tiles".into(), gex_core::Variant::Text(grid.to_text()));
+            Ok(Value::Null)
+        }
         "TILE_AT" => {
             let id = target(st, a.first())?;
             let n = &st.tree.objects[id];

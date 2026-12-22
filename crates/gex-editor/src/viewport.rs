@@ -386,8 +386,18 @@ fn paint_tiles(ui: &egui::Ui, st: &mut EditorState, resp: &egui::Response, at: O
         ((local.x / tw).floor() as i32, (local.y / th).floor() as i32)
     });
     let over = resp.hovered() || resp.dragged();
-    let brush = if shift { -1 } else { st.tile_brush.unwrap_or(-1) };
+    // Autotile: painting a type, and the tiles around what's painted follow.
+    let types = gex_core::autotile::Terrains::of_object(n);
+    let ty = if shift { None } else { st.tile_type.as_deref().and_then(|t| types.find(t)) };
+    let brush = match ty.map(|t| types.0[t].icon()) {
+        _ if shift => -1,
+        Some(Some(icon)) => icon,
+        Some(None) => return, // (The type has no tiles yet.)
+        None => st.tile_brush.unwrap_or(-1),
+    };
+    let kinds = types.kinds();
     let mut grid = gex_core::tiles::parse(n.text("tiles"));
+    let before = if types.0.is_empty() { None } else { Some(grid.clone()) };
     let tool = if alt { TileTool::Pick } else { st.tile_tool };
     let mut changed = false;
     match (tool, cell) {
@@ -395,13 +405,30 @@ fn paint_tiles(ui: &egui::Ui, st: &mut EditorState, resp: &egui::Response, at: O
             // From where the pointer was last frame: a quick move paints every cell it crossed.
             let from = if pressed { None } else { ui.data(|d| d.get_temp::<(i32, i32)>(pen_id)) };
             let (c0, r0) = from.unwrap_or((c, r));
-            changed = grid.line(c0, r0, c, r, brush);
+            changed = (ty.is_none() || from != Some((c, r))) && grid.line(c0, r0, c, r, brush);
             ui.data_mut(|d| d.insert_temp(pen_id, (c, r)));
         }
         (TileTool::Pick, Some((c, r))) if pressed && over => {
-            st.tile_brush = Some(grid.get(c, r).max(-1));
+            let t = grid.get(c, r).max(-1);
+            st.tile_brush = Some(t);
+            st.tile_type = kinds.get(&t).map(|k| types.0[*k].name.clone());
             if st.tile_tool == TileTool::Pick {
                 st.tile_tool = TileTool::Pen;
+            }
+        }
+        (TileTool::Fill, Some((c, r))) if pressed && over && before.is_some() => {
+            // The joined cells of the same type, whichever tile of it each one shows.
+            const TYPE: i32 = 1 << 30;
+            let mut as_types = grid.clone();
+            for (c, r, t) in grid.cells() {
+                if let Some(k) = kinds.get(&t) {
+                    as_types.set(c, r, TYPE + *k as i32);
+                }
+            }
+            let was = as_types.clone();
+            changed = as_types.flood(c, r, ty.map_or(brush, |t| TYPE + t as i32), 100_000) > 0;
+            for (c, r) in gex_core::autotile::differing(&was, &as_types) {
+                grid.set(c, r, brush);
             }
         }
         (TileTool::Fill, Some((c, r))) if pressed && over => changed = grid.flood(c, r, brush, 100_000) > 0,
@@ -428,6 +455,11 @@ fn paint_tiles(ui: &egui::Ui, st: &mut EditorState, resp: &egui::Response, at: O
         ui.data_mut(|d| d.remove::<(i32, i32)>(start_id));
     }
     if changed {
+        if let Some(before) = before {
+            // (A single tile put down by hand stays; those around it follow.)
+            let cells = gex_core::autotile::differing(&before, &grid);
+            types.changed(&mut grid, &cells, if ty.is_some() { None } else { Some(brush) });
+        }
         let text = grid.to_text();
         if text != st.tree.objects[id].text("tiles") {
             st.will_change(&format!("paint {:?}", id));
@@ -1351,6 +1383,63 @@ mod tests {
         frame(&mut st, vec![egui::Event::PointerMoved(egui::pos2(500.0, 500.0)), button(false)], None);
         frame(&mut st, vec![egui::Event::PointerMoved(egui::pos2(200.0, 200.0))], Some(Vec2::new(200.0, 200.0)));
         assert_eq!(st.tree.objects[map].text("tiles"), "", "nothing painted");
+        let _ = gex_core::disk::remove_dir_all(&dir);
+    }
+
+    /// Painting an autotile type: its tiles pick themselves, Fill goes by type, a tile painted by
+    /// hand stays, and Alt picks the type.
+    #[test]
+    fn painting_a_type() {
+        use crate::state::TileTool;
+        let dir = std::env::temp_dir().join(format!("gex-painttype-{}", std::process::id()));
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        crate::templates::create_demo(&dir).unwrap();
+        let mut st = EditorState::new(gex_core::project::Project::open(&dir).unwrap());
+        let root = st.tree.root;
+        let map = st.tree.add(root, gex_core::object::Object::new("Map", gex_core::object::ObjectKind::TileMap2D));
+        st.selected = Some(map);
+        let cases = |from: i32| (0..16).map(|m| format!("{}:{}", m, m + from)).collect::<Vec<_>>().join(",");
+        let props = &mut st.tree.objects[map].props;
+        props.insert("autotile".into(), Variant::Text("complex".into()));
+        props.insert("terrains".into(), Variant::Text(format!("terrain=wall\ntiles={}\nterrain=sand\ntiles={}", cases(0), cases(100))));
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 400.0));
+        let frame = |st: &mut EditorState, x: f32, y: f32, down: Option<bool>, alt: bool| {
+            let modifiers = egui::Modifiers { alt, ..Default::default() };
+            let mut events = vec![egui::Event::ModifiersChanged(modifiers), egui::Event::PointerMoved(egui::pos2(x, y))];
+            events.extend(down.map(|pressed| egui::Event::PointerButton { pos: egui::pos2(x, y), button: egui::PointerButton::Primary, pressed, modifiers }));
+            let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| {
+                let resp = ui.interact(screen, egui::Id::new("view"), egui::Sense::click_and_drag());
+                paint_tiles(ui, st, &resp, Some(Vec2::new(x, y)), &mut None);
+            });
+        };
+        let drag = |st: &mut EditorState, a: (i32, i32), b: (i32, i32), alt: bool| {
+            let at = |c: (i32, i32)| (c.0 as f32 * 32.0 + 16.0, c.1 as f32 * 32.0 + 16.0);
+            frame(st, at(a).0, at(a).1, None, alt);
+            frame(st, at(a).0, at(a).1, Some(true), alt);
+            frame(st, at(b).0, at(b).1, None, alt);
+            frame(st, at(b).0, at(b).1, Some(false), alt);
+        };
+        let tiles = |st: &EditorState| st.tree.objects[map].text("tiles").to_string();
+        st.tile_brush = Some(15);
+        st.tile_type = Some("wall".into());
+        drag(&mut st, (0, 0), (2, 0), false);
+        assert_eq!(tiles(&st), "2,10,8");
+        st.tile_tool = TileTool::Box;
+        drag(&mut st, (0, 0), (2, 1), false);
+        assert_eq!(tiles(&st), "6,14,12\n3,11,9");
+        // Fill: all of the wall, whatever tile each cell shows.
+        st.tile_tool = TileTool::Fill;
+        st.tile_type = Some("sand".into());
+        drag(&mut st, (1, 1), (1, 1), false);
+        assert_eq!(tiles(&st), "106,114,112\n103,111,109");
+        // A tile by hand: it stays, the sand around it gets an edge.
+        st.tile_tool = TileTool::Pen;
+        (st.tile_type, st.tile_brush) = (None, Some(50));
+        drag(&mut st, (1, 0), (1, 0), false);
+        assert_eq!(tiles(&st), "104,50,104\n103,110,109");
+        drag(&mut st, (2, 1), (2, 1), true);
+        assert_eq!((st.tile_type.as_deref(), st.tile_brush), (Some("sand"), Some(109)));
         let _ = gex_core::disk::remove_dir_all(&dir);
     }
 

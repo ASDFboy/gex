@@ -17,6 +17,8 @@ mod events;
 pub(crate) use events::*;
 mod assets;
 pub(crate) use assets::*;
+mod tiles;
+pub(crate) use tiles::*;
 mod console;
 pub(crate) use console::*;
 
@@ -182,67 +184,3 @@ fn script_vars_of(ui: &egui::Ui, st: &EditorState, res: &str) -> Vec<String> {
     ui.data_mut(|d| d.insert_temp(id, (now, v.clone())));
     v
 }
-
-/// Picking a tile to paint with, from the TileMap2D's tileset image.
-fn tile_palette(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId) {
-    let n = &st.tree.objects[id];
-    let path = n.text("tileset").to_string();
-    let (tw, th) = (n.num("tile_width", 32.0) as f32, n.num("tile_height", 32.0) as f32);
-    ui.horizontal(|ui| {
-        let painting = st.tile_brush.is_some();
-        if ui.selectable_label(painting, "Paint tiles").tip("LMB paints in the blueprint view, Shift+LMB erases").clicked() {
-            st.tile_brush = if painting { None } else { Some(0) };
-        }
-        if ui.selectable_label(st.tile_brush == Some(-1), "Eraser").clicked() {
-            st.tile_brush = Some(-1);
-        }
-    });
-    if st.tile_brush.is_some() {
-        use crate::state::TileTool;
-        ui.horizontal(|ui| {
-            for (tool, name, tip) in [
-                (TileTool::Pen, "Pen", "Paints the cells the pointer goes over"),
-                (TileTool::Box, "Box", "Drag a rectangle: every cell in it"),
-                (TileTool::Fill, "Fill", "Click: the joined cells holding the same tile"),
-                (TileTool::Pick, "Pick", "Click a tile in the view to paint with it (Alt+click does this with any tool)"),
-            ] {
-                if ui.selectable_label(st.tile_tool == tool, name).tip(tip).clicked() {
-                    st.tile_tool = tool;
-                }
-            }
-        });
-    }
-    if path.is_empty() {
-        ui.label(RichText::new("Set a tileset image to pick tiles from.").color(theme::text_dim()));
-        return;
-    }
-    let tex = st.ui_texture(ui.ctx(), &path);
-    let size = tex.size_vec2();
-    let cols = (size.x / tw).floor().max(1.0) as i32;
-    let rows = (size.y / th).floor().max(1.0) as i32;
-    let scale = (ui.available_width() / size.x).clamp(0.25, 3.0);
-    let (rect, resp) = ui.allocate_exact_size(size * scale, egui::Sense::click());
-    ui.painter().image(tex.id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
-    for c in 0..=cols {
-        let x = rect.min.x + c as f32 * tw * scale;
-        ui.painter().line_segment([egui::pos2(x, rect.min.y), egui::pos2(x, rect.min.y + rows as f32 * th * scale)], egui::Stroke::new(1.0, Color32::from_black_alpha(120)));
-    }
-    for r in 0..=rows {
-        let y = rect.min.y + r as f32 * th * scale;
-        ui.painter().line_segment([egui::pos2(rect.min.x, y), egui::pos2(rect.min.x + cols as f32 * tw * scale, y)], egui::Stroke::new(1.0, Color32::from_black_alpha(120)));
-    }
-    if let Some(b) = st.tile_brush.filter(|b| *b >= 0) {
-        let (c, r) = ((b % cols) as f32, (b / cols) as f32);
-        let r0 = egui::Rect::from_min_size(rect.min + egui::vec2(c * tw * scale, r * th * scale), egui::vec2(tw * scale, th * scale));
-        ui.painter().rect_stroke(r0, 0.0, egui::Stroke::new(2.0, theme::accent()), egui::StrokeKind::Inside);
-    }
-    if let Some(p) = resp.interact_pointer_pos().filter(|_| resp.clicked()) {
-        let local = (p - rect.min) / scale;
-        let (c, r) = ((local.x / tw).floor() as i32, (local.y / th).floor() as i32);
-        if c < cols && r < rows {
-            st.tile_brush = Some(r * cols + c);
-        }
-    }
-    ui.label(RichText::new(format!("tile {}", st.tile_brush.unwrap_or(-1))).small().color(theme::text_dim()));
-}
-
