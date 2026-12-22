@@ -1,5 +1,15 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.10:
+Fixes for games exported to Linux, the web and Android. Export your game again to get them.
+- Linux: a game could be made with an old copy of the player left in a "players" folder next to GEX, and then stop with "TOUCHES isn't a command .jlb knows" or similar. GEX now only uses the player of its own version, on every system.
+- Linux: games now start on older systems too (Ubuntu 20.04, Debian 11, Mint 20 and newer). Before, they needed one from 2024.
+- Web: scripts that IMPORT or LOAD other files work (the game was a black screen), and so do EXISTS, tasks (START, WAIT, AWAIT) and functions that call themselves many times.
+- Web: what a game PRINTs and its script errors show in the browser's console (F12), and a game that stops says so on the page.
+- Linux, web and Android: a file is found even when its name is written with different capitals than the file has, as on Windows.
+- Android: games can use the internet (multiplayer and score boards couldn't), Google Play takes the .aab again (it wants Android 16 as the target now), and an updated game always gets its new files.
+- The browser editor can export games again.
+
 New in 0.9.9:
 - A game no longer flashes its blueprint as saved before its scripts start. The window shows only the background until the game's first frame is ready, so a start screen made in on_create is the first thing you see (in exported games and with Play in the editor).
 

@@ -30,6 +30,11 @@ The same from the command line (for scripts):
 Games from projects that mount other games' files (`hl2://`) don't include those files; Export
 warns about the scripts and blueprints that use them.
 
+## File names
+
+Windows doesn't care about capitals in file names; Linux, Android and the web do. GEX finds the
+file anyway (`res://Art/Hero.png` for `art/hero.png`), so a game that works on Windows works there.
+
 ## Fonts look the same everywhere
 
 A font asked for by its name (`font: "Times New Roman"`) is a font installed on your computer.
@@ -68,6 +73,9 @@ command (`name`) to start it. The software manager (or `sudo apt remove name`) r
 **Portable:** unzip anywhere and run the program; nothing is installed. Unzipped with a zip
 tool, the program keeps its "runnable" mark (even when the zip was made on Windows).
 
+Games run on 64-bit Linux from 2020 on (glibc 2.31: Ubuntu 20.04, Debian 11, Mint 20, Fedora 32,
+SteamOS and newer).
+
 ## Web
 
 The zip holds `index.html`, the player (`gex_web.js`, `gex_web_bg.wasm`) and your game packed
@@ -88,6 +96,9 @@ Saves (SAVE_DATA, display settings) are kept in the browser's storage for that s
 Edge show an Install button in the address bar, and Safari offers Add to Dock / Add to Home
 Screen; installed, it opens in a window of its own with its icon, and plays without the
 internet. It needs to be on https (itch.io and GitHub Pages are).
+
+**When something goes wrong**, everything the game PRINTs and every script error is in the
+browser's console (F12), and a game that stops says so on the page.
 
 **Videos** play through the browser's own decoder (any .mp4 the browser plays).
 
@@ -118,6 +129,8 @@ signed with your *upload key*, an RSA key GEX makes once (`android-upload-key.pe
 settings folder): the first upload registers it, so keep it too. A Google Play developer account
 is a one-time paid sign-up with Google; GEX doesn't need one for anything else.
 
+A game may use the internet (multiplayer, score boards) without asking the player anything.
+
 On phones, a touch acts as the mouse (MOUSE_X/Y, mouse clicks), and saves go in the app's own
 storage.
 
@@ -134,7 +147,8 @@ encode it that way.
 The players are built by GitHub (`.github/workflows/players.yml`) for every release:
 `gex-web.zip` (`cargo build -p gex-web --target wasm32-unknown-unknown`, then `wasm-bindgen --target web`),
 `gex-android.zip` (`-p gex-android` with the Android NDK, for `aarch64-linux-android` and
-`x86_64-linux-android`, 16 KB pages, with the NDK's `libc++_shared.so` beside it). The same workflow exports a check game (`.github/ci/check-game`: a
+`x86_64-linux-android`, 16 KB pages, with the NDK's `libc++_shared.so` beside it), and `gex-game-linux` (built on
+Ubuntu 20.04, so it starts on older systems too). The same workflow exports a check game (`.github/ci/check-game`: a
 video, and text in a font the export bundles) every way and runs it: in Chromium (as a page, as
 an installed web app offline, and joining a multiplayer host), an Android emulator (the .apk,
 and the .aab through Google's bundletool) and Linux (installed from the .deb); `windows.yml` installs, plays and uninstalls it on Windows.

@@ -123,6 +123,31 @@ unsafe fn call(class: jclass, name: &CStr, sig: &CStr, args: &[jvalue]) -> Resul
     Ok(text(env, r))
 }
 
+/// Opens a web page in the phone's browser (a score board's sign-in page).
+pub fn open_page(url: &str) {
+    let go = || unsafe {
+        let env = env()?;
+        let e = &**env;
+        let class = (e.FindClass.ok_or("no Java")?)(env, c"android/content/Intent".as_ptr());
+        caught(env, "Intent")?;
+        let parse = (e.GetStaticMethodID.ok_or("no Java")?)(env, class, c"parseUri".as_ptr(), c"(Ljava/lang/String;I)Landroid/content/Intent;".as_ptr());
+        caught(env, "parseUri")?;
+        let args = [jvalue { l: jstr(env, url)? }, jvalue { i: 0 }];
+        let intent = (e.CallStaticObjectMethodA.ok_or("no Java")?)(env, class, parse, args.as_ptr());
+        caught(env, "parseUri")?;
+        let act = activity();
+        let act_class = (e.GetObjectClass.ok_or("no Java")?)(env, act);
+        let start = (e.GetMethodID.ok_or("no Java")?)(env, act_class, c"startActivity".as_ptr(), c"(Landroid/content/Intent;)V".as_ptr());
+        caught(env, "startActivity")?;
+        (e.CallVoidMethodA.ok_or("no Java")?)(env, act, start, [jvalue { l: intent }].as_ptr());
+        caught(env, "startActivity")
+    };
+    let r: Result<(), String> = go();
+    if let Err(e) = r {
+        log::error!("couldn't open {}: {}", url, e);
+    }
+}
+
 /// Starts Play Games (set as the online module's device: see lib.rs).
 pub fn start() -> Result<Box<dyn Device>, String> {
     unsafe {

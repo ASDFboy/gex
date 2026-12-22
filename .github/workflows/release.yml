@@ -2,7 +2,8 @@
 # - GEX.zip, gex-windows.exe: GEX itself, for Windows only (gex-windows.exe is what GEX
 #   downloads when it updates itself; the editor isn't built for Linux or macOS any more);
 # - gex-game-windows.exe, gex-game-linux: a game's own program (the player
-#   alone), what Export puts desktop games in;
+#   alone), what Export puts desktop games in
+#   (the Linux one is built by players.yml, on an old Linux so it runs on older systems too);
 # - gex-web.zip, gex-android.zip: the players for web pages and Android, which Export downloads
 #   the first time they're needed (no macOS or iOS ones: those exports were dropped);
 # - SHA256SUMS, which GEX checks every download against.
@@ -16,6 +17,7 @@ on:
     branches: [main, release]
 permissions:
   contents: write
+  actions: write
 jobs:
   version:
     runs-on: ubuntu-24.04
@@ -51,8 +53,6 @@ jobs:
         run: |
           cargo build --release --target x86_64-pc-windows-gnu -p gex-editor
           cargo build --profile game --target x86_64-pc-windows-gnu -p gex-game
-      - name: Build the Linux game program
-        run: cargo build --profile game -p gex-game
       - name: Package
         run: |
           mkdir dist
@@ -62,7 +62,6 @@ jobs:
           zip -9 dist/GEX.zip GEX.exe gex-game.exe
           cp GEX.exe dist/gex-windows.exe
           cp gex-game.exe dist/gex-game-windows.exe
-          cp target/game/gex-game dist/gex-game-linux
           ls -l dist
       - uses: actions/upload-artifact@v4
         with:
@@ -90,6 +89,13 @@ jobs:
         run: |
           cd dist
           ls -l
+          # Every player says which version it is (gex_player::BUILD_MARK), and it's this one:
+          # a game in another version's player doesn't know the newest commands.
+          mark="<GEX player ${{ needs.version.outputs.version }}>"
+          mkdir ../unpacked && unzip -q gex-web.zip -d ../unpacked/web && unzip -q gex-android.zip -d ../unpacked/android
+          for f in gex-windows.exe gex-game-windows.exe gex-game-linux ../unpacked/web/gex_web_bg.wasm ../unpacked/android/lib/*/libgex_android.so; do
+            grep -qaF "$mark" "$f" || { echo "$f isn't $mark"; exit 1; }
+          done
           # GEX checks what it downloads against this list.
           sha256sum GEX.zip gex-windows.exe gex-game-windows.exe gex-game-linux gex-web.zip gex-android.zip > SHA256SUMS
       - uses: softprops/action-gh-release@v2
@@ -99,3 +105,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           body_path: .github/release-notes.md
           files: dist/*
+      - name: Give the browser editor these players
+        # (Its own run, from the same push, was over before this release was out: exports from
+        # the browser had no players to download.)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run web-editor.yml -R ${{ github.repository }} --ref main

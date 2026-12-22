@@ -14,6 +14,15 @@ pub mod stage;
 pub mod web;
 pub mod windows;
 
+/// The Android version games are made for: Google Play takes no app or update for an older one
+/// than the year's (36 since 31 August 2026; look at the next one's changes before raising it).
+/// 36 brings a new way Back works, which the native activity doesn't have: the manifest keeps
+/// the old one (enableOnBackInvokedCallback), so Back stays a key the game gets.
+pub const ANDROID_TARGET: u32 = 36;
+/// What an Android game may do: use the internet (multiplayer, score boards). Android gives
+/// this one without asking the player.
+pub const ANDROID_PERMISSIONS: [&str; 1] = ["android.permission.INTERNET"];
+
 /// Every configuration change an Android game handles itself (so Android never restarts its
 /// activity for one), by name and as the manifest's number.
 pub const ANDROID_CONFIG_CHANGES: &str = "mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|grammaticalGender|fontWeightAdjustment|fontScale";

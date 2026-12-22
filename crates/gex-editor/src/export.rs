@@ -6,8 +6,9 @@
 //! A desktop game's program is gex-game, the player alone (a fraction of the editor's size):
 //! for this computer, the one next to GEX (the editor itself when there's none). Players are
 //! also looked for in a `players` folder next to the editor (`gex-game-windows.exe`,
-//! `gex-game-linux`, or the older whole-GEX `gex-windows.exe`...), then among
-//! the ones downloaded before; otherwise they're downloaded once, for this version of GEX, from
+//! `gex-game-linux`), then among the ones downloaded before. Whatever is found next to GEX is
+//! only used when it was built from this same version (`gex_player::built_from`): GEX updates
+//! itself but not those files, and an old player doesn't know the newer commands; otherwise they're downloaded once, for this version of GEX, from
 //! its GitHub release (checked against the release's SHA256SUMS) and kept.
 
 use gex_core::disk::PathExt as _;
@@ -152,28 +153,47 @@ pub fn players_dir() -> PathBuf {
 pub fn local_player(p: Platform) -> Option<PathBuf> {
     // (A browser has no program file: only players downloaded before.)
     let exe = std::env::current_exe().ok();
-    let here = exe.as_deref().and_then(Path::parent);
-    if let (true, Some(here)) = (p == Platform::current(), here) {
-        let game = here.join(if cfg!(windows) { "gex-game.exe" } else { "gex-game" });
-        if game.fs_is_file() {
-            return Some(game);
-        }
-    }
-    if p.is_desktop() {
-        for name in p.game_asset().into_iter().chain([p.asset()]) {
-            let Some(here) = here else { break };
-            let f = here.join("players").join(name);
-            if f.fs_is_file() {
-                return Some(f);
-            }
-        }
-        if let Some(f) = p.game_asset().map(|a| players_dir().join(a)).filter(|f| f.fs_is_file()) {
+    player_among(p, exe.as_deref().and_then(Path::parent), &players_dir())
+}
+
+/// `local_player`, with GEX in `here` and downloaded players in `downloaded`.
+fn player_among(p: Platform, here: Option<&Path>, downloaded: &Path) -> Option<PathBuf> {
+    if let Some(here) = here {
+        let own = (p == Platform::current()).then(|| here.join(if cfg!(windows) { "gex-game.exe" } else { "gex-game" }));
+        let beside = p.game_asset().into_iter().chain(p.is_desktop().then_some(p.asset())).map(|a| here.join("players").join(a));
+        // Only this version's: an update replaces GEX, not these.
+        if let Some(f) = own.into_iter().chain(beside).find(|f| f.fs_is_file() && this_version(f)) {
             return Some(f);
         }
     }
-    let f = players_dir().join(p.asset().trim_end_matches(".zip"));
+    if let Some(f) = p.game_asset().map(|a| downloaded.join(a)).filter(|f| f.fs_is_file()) {
+        return Some(f);
+    }
+    let f = downloaded.join(p.asset().trim_end_matches(".zip"));
     let ready = if p.is_desktop() { f.fs_is_file() } else { f.join(READY).fs_is_file() };
     ready.then_some(f)
+}
+
+/// Whether the player program `f` was built from this version of GEX. (Read once for each file
+/// as it is: the export window asks every frame.)
+fn this_version(f: &Path) -> bool {
+    type Seen = std::collections::HashMap<PathBuf, (u64, Option<std::time::SystemTime>, bool)>;
+    static SEEN: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
+    let Ok(m) = gex_core::disk::metadata(f) else { return false };
+    let is = (m.len(), m.modified().ok());
+    let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let seen = seen.get_or_insert_with(Default::default);
+    if let Some((len, at, ok)) = seen.get(f) {
+        if (*len, *at) == is {
+            return *ok;
+        }
+    }
+    let ok = gex_core::disk::read(f).is_ok_and(|b| gex_player::built_from(&b, crate::update::VERSION));
+    if !ok {
+        log::warn!(target: "gex", "{} is from another version of GEX, so exports don't use it", f.display());
+    }
+    seen.insert(f.to_path_buf(), (is.0, is.1, ok));
+    ok
 }
 
 /// Marks an unpacked player folder as complete.
@@ -273,6 +293,30 @@ mod tests {
         assert_eq!(game, Path::new("/out/game"));
         let (exe, _) = layout(Path::new("/out"), Platform::Windows, "Dash");
         assert_eq!(exe, Path::new("/out/Dash.exe"));
+    }
+
+    #[test]
+    fn a_player_from_another_version_is_never_used() {
+        // (Bug: a 0.9.0 gex-linux in the players folder next to GEX went into every Linux export
+        // after GEX updated itself: "TOUCHES isn't a command .jlb knows".)
+        let dir = std::env::temp_dir().join(format!("gex-players-test-{}", gex_core::disk::pid()));
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        let (here, kept) = (dir.join("gex"), dir.join("kept"));
+        gex_core::disk::create_dir_all(here.join("players")).unwrap();
+        gex_core::disk::create_dir_all(&kept).unwrap();
+        let old = here.join("players/gex-linux");
+        gex_core::disk::write(&old, "a player from before they said their version").unwrap();
+        let next = here.join("players/gex-game-linux");
+        gex_core::disk::write(&next, format!("..{}..", gex_player::build_mark("0.0.1"))).unwrap();
+        assert_eq!(player_among(Platform::Linux, Some(&here), &kept), None, "so the right one gets downloaded");
+        let own = here.join(if cfg!(windows) { "gex-game.exe" } else { "gex-game" });
+        gex_core::disk::write(&own, "old").unwrap();
+        assert_eq!(player_among(Platform::current(), Some(&here), &kept), None);
+        gex_core::disk::write(kept.join("gex-game-linux"), "downloaded for this version").unwrap();
+        assert_eq!(player_among(Platform::Linux, Some(&here), &kept), Some(kept.join("gex-game-linux")));
+        gex_core::disk::write(&next, format!("..{}....", gex_player::build_mark(crate::update::VERSION))).unwrap();
+        assert_eq!(player_among(Platform::Linux, Some(&here), &kept), Some(next));
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 
     /// Downloads this version's web and Android players from its GitHub release (needs the

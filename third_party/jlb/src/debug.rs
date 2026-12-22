@@ -94,7 +94,7 @@ pub fn start() -> (Debugger, Receiver<String>) {
 }
 
 fn canon(p: &str) -> PathBuf {
-    Path::new(p).canonicalize().unwrap_or_else(|_| PathBuf::from(p))
+    crate::files::full_path(Path::new(p)).unwrap_or_else(|_| PathBuf::from(p))
 }
 
 impl Debugger {

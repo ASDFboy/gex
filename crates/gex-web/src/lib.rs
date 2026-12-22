@@ -22,7 +22,9 @@ mod web {
         let key = format!("{}{}", KEY, path.to_string_lossy());
         match bytes {
             Some(b) => {
-                let _ = s.set_item(&key, &String::from_utf8_lossy(b));
+                if s.set_item(&key, &String::from_utf8_lossy(b)).is_err() {
+                    log::warn!(target: "gex", "the browser wouldn't keep {} ({} bytes): its storage for this site is full or off", path.display(), b.len());
+                }
             }
             None => {
                 let _ = s.remove_item(&key);
@@ -56,6 +58,8 @@ mod web {
     #[wasm_bindgen]
     pub async fn start_with(canvas_id: String, bytes: Vec<u8>) -> Result<(), JsValue> {
         let window = web_sys::window().ok_or("no window")?;
+        // What the game prints and what goes wrong shows in the browser's console (F12).
+        let _ = eframe::WebLogger::init(log::LevelFilter::Info);
         let files = gex_player::pack::files(&bytes).map_err(|e| {
             say(&e);
             JsValue::from_str(&e)
@@ -83,7 +87,14 @@ mod web {
         let canvas: web_sys::HtmlCanvasElement = window.document().ok_or("no document")?.get_element_by_id(&canvas_id).ok_or("no canvas")?.dyn_into()?;
         let mut opts = eframe::WebOptions::default();
         opts.wgpu_options = gex_player::wgpu_configuration();
-        let r = eframe::WebRunner::new()
+        let runner = eframe::WebRunner::new();
+        // A crash says so on the page (a page that just stops looks frozen).
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            before(info);
+            say(&format!("The game stopped because of a problem in GEX: {}", info));
+        }));
+        let r = runner
             .start(
                 canvas,
                 opts,

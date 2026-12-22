@@ -79,7 +79,6 @@ pub struct Release {
     url: String,
     size: u64,
     sums_url: String,
-    linux_url: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -397,8 +396,7 @@ fn latest() -> Result<Option<Release>, String> {
         return Err("the release's program has an odd size".into());
     }
     let notes: String = j["body"].as_str().unwrap_or("").chars().filter(|c| !c.is_control() || *c == '\n').take(4000).collect();
-    let linux_url = if cfg!(windows) { find("gex-linux").map(|a| a.0).filter(|u| trusted(u)) } else { None };
-    Ok(Some(Release { version, notes, url, size, sums_url, linux_url }))
+    Ok(Some(Release { version, notes, url, size, sums_url }))
 }
 
 /// The SHA-256 the release lists for a file.
@@ -441,19 +439,6 @@ fn install(rel: &Release, exe: Option<&Path>) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     let _ = gex_core::disk::remove_file(&old);
-    // The Linux player Windows exports with, when it's there.
-    if let (Some(u), Some(want)) = (&rel.linux_url, listed_sum(&sums, "gex-linux")) {
-        let player = exe.with_file_name("players").join("gex-linux");
-        if player.fs_exists() {
-            let tmp = player.with_file_name("gex-linux.part");
-            if download(u, &tmp, 1 << 30).is_ok() && sha256_file(&tmp).ok().as_deref() == Some(want.as_str()) {
-                let _ = gex_core::disk::remove_file(&player);
-                let _ = gex_core::disk::rename(&tmp, &player);
-            } else {
-                let _ = gex_core::disk::remove_file(&tmp);
-            }
-        }
-    }
     Ok(())
 }
 

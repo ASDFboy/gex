@@ -488,7 +488,17 @@ fn launch_arg(name: &str) -> Option<String> {
     }
 }
 
+/// How the device opens a web page, where a program can't start a browser by itself (Android).
+static OPEN_PAGE: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+pub fn set_open_page(open: fn(&str)) {
+    let _ = OPEN_PAGE.set(open);
+}
+
 fn open_url(url: &str) {
+    if let Some(open) = OPEN_PAGE.get() {
+        return open(url);
+    }
     #[cfg(target_arch = "wasm32")]
     if let Some(w) = web_sys::window() {
         let _ = w.open_with_url_and_target(url, "_blank");

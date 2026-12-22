@@ -46,7 +46,14 @@ jobs:
           V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           mkdir -p site/editor/players/v$V
           gh release download v$V -R ${{ github.repository }} -D site/editor/players/v$V -p SHA256SUMS -p gex-web.zip -p gex-android.zip -p 'gex-game-*' \
-            || echo "no release v$V yet: exports in the browser wait for it"
+            || echo "no release v$V yet: the release starts this again when it's out"
+          # Web exports get the web player of this same build (it can be newer than the release).
+          if [ -f site/editor/players/v$V/SHA256SUMS ]; then
+            cp crates/gex-web/page/index.html site/editor/players/index.html
+            cp site/editor/play/gex_web.js site/editor/play/gex_web_bg.wasm site/editor/players/
+            (cd site/editor/players && rm -f v$V/gex-web.zip && zip -9 -q v$V/gex-web.zip gex_web.js gex_web_bg.wasm index.html && rm gex_web.js gex_web_bg.wasm index.html)
+            (cd site/editor/players/v$V && sed -i '/gex-web.zip/d' SHA256SUMS && sha256sum gex-web.zip >> SHA256SUMS)
+          fi
           ls -l site/editor/players/v$V
       - name: Try it in Chromium
         run: |

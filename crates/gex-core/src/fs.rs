@@ -36,7 +36,7 @@ pub struct Meta {
 mod imp {
     use super::*;
     pub fn read(p: &Path) -> io::Result<Vec<u8>> {
-        std::fs::read(p)
+        or_spelled(p, |p| std::fs::read(p))
     }
     pub fn write(p: &Path, b: &[u8]) -> io::Result<()> {
         std::fs::write(p, b)
@@ -51,11 +51,22 @@ mod imp {
         std::fs::remove_file(p)
     }
     pub fn metadata(p: &Path) -> io::Result<Meta> {
-        let m = std::fs::metadata(p)?;
+        let m = or_spelled(p, |p| std::fs::metadata(p))?;
         Ok(Meta { len: m.len(), is_dir: m.is_dir(), modified: m.modified().ok() })
     }
     pub fn read_dir(p: &Path) -> io::Result<Vec<Entry>> {
-        Ok(std::fs::read_dir(p)?.flatten().map(|e| Entry { dir: e.file_type().is_ok_and(|t| t.is_dir()), path: e.path() }).collect())
+        Ok(or_spelled(p, |p| std::fs::read_dir(p))?.flatten().map(|e| Entry { dir: e.file_type().is_ok_and(|t| t.is_dir()), path: e.path() }).collect())
+    }
+    /// The file's one full path, however it was written.
+    pub fn full_path(p: &Path) -> io::Result<PathBuf> {
+        or_spelled(p, |p| p.canonicalize())
+    }
+    pub(super) fn names_has(p: &Path) -> bool {
+        std::fs::symlink_metadata(p).is_ok()
+    }
+    /// The names in a folder.
+    pub(super) fn names(d: &Path) -> Vec<std::ffi::OsString> {
+        std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.file_name()).collect()
     }
 }
 
@@ -100,7 +111,21 @@ mod imp {
         io::Error::new(io::ErrorKind::NotFound, format!("{} isn't there", p.display()))
     }
     pub fn read(p: &Path) -> io::Result<Vec<u8>> {
-        FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&norm(p)).cloned().ok_or_else(|| missing(p))
+        or_spelled(p, read_exact)
+    }
+    fn read_exact(p: &Path) -> io::Result<Vec<u8>> {
+        lock(&FILES).get(&norm(p)).cloned().ok_or_else(|| missing(p))
+    }
+    /// The file's one full path, however it was written.
+    pub fn full_path(p: &Path) -> io::Result<PathBuf> {
+        or_spelled(p, |p| metadata_exact(p).map(|_| norm(p)))
+    }
+    pub(super) fn names_has(p: &Path) -> bool {
+        metadata_exact(p).is_ok()
+    }
+    /// The names in a folder.
+    pub(super) fn names(d: &Path) -> Vec<std::ffi::OsString> {
+        read_dir_exact(d).into_iter().flatten().map(|e| e.file_name()).collect()
     }
     pub fn write(p: &Path, b: &[u8]) -> io::Result<()> {
         FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(norm(p), b.to_vec());
@@ -147,6 +172,9 @@ mod imp {
         Ok(())
     }
     pub fn metadata(p: &Path) -> io::Result<Meta> {
+        or_spelled(p, metadata_exact)
+    }
+    fn metadata_exact(p: &Path) -> io::Result<Meta> {
         let p = norm(p);
         let files = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(b) = files.get(&p) {
@@ -159,6 +187,9 @@ mod imp {
         Err(missing(&p))
     }
     pub fn read_dir(p: &Path) -> io::Result<Vec<Entry>> {
+        or_spelled(p, read_dir_exact)
+    }
+    fn read_dir_exact(p: &Path) -> io::Result<Vec<Entry>> {
         let p = norm(p);
         let files = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut seen = std::collections::BTreeSet::new();
@@ -208,6 +239,47 @@ mod imp {
 
 pub use imp::*;
 
+/// Does `f` with a path; when there's no such file, with the file whose name differs only in
+/// capital letters (or that was written with "\\"). Windows doesn't mind either, so a game made
+/// there may say "art/Hero.png" for "Art/hero.png": it has to find it on Linux, phones and the
+/// web too. (Costs nothing until something is missing.)
+fn or_spelled<T>(p: &Path, f: impl Fn(&Path) -> io::Result<T>) -> io::Result<T> {
+    let r = f(p);
+    match &r {
+        Err(e) if !cfg!(windows) && matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => match as_spelled(p) {
+            Some(q) => f(&q),
+            None => r,
+        },
+        _ => r,
+    }
+}
+
+/// The path of the file on disk that `p` names, but for capitals and "\\" (None: there's none,
+/// or it's `p` itself).
+fn as_spelled(p: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let text = p.to_str()?.replace('\\', "/");
+    let mut at = PathBuf::new();
+    for c in Path::new(&text).components() {
+        let Component::Normal(name) = c else {
+            at.push(c);
+            continue;
+        };
+        let here = if at.as_os_str().is_empty() { Path::new(".") } else { at.as_path() };
+        let next = at.join(name);
+        // (The exact name first: two files may differ only in capitals.)
+        if imp::names_has(&next) {
+            at = next;
+            continue;
+        }
+        let want = name.to_str()?.to_lowercase();
+        let mut same: Vec<_> = imp::names(here).into_iter().filter(|n| n.to_str().is_some_and(|n| n.to_lowercase() == want)).collect();
+        same.sort();
+        at.push(same.into_iter().next()?);
+    }
+    (at != p).then_some(at)
+}
+
 pub fn read_to_string(p: impl AsRef<Path>) -> io::Result<String> {
     String::from_utf8(read(p.as_ref())?).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
@@ -224,6 +296,33 @@ pub fn is_dir(p: impl AsRef<Path>) -> bool {
 /// their way in, zips on their way out) are only for now.
 pub fn worth_keeping(p: &Path) -> bool {
     !p.starts_with("/tmp")
+}
+
+#[cfg(test)]
+mod spelling_tests {
+    use super::*;
+
+    #[test]
+    fn files_are_found_whatever_their_capitals() {
+        // (Bug: a game made on Windows that said "art/Hero.png" for Art/hero.png lost the picture
+        // on Linux, Android and the web.)
+        let dir = std::env::temp_dir().join(format!("gex-spelling-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Art/Big")).unwrap();
+        std::fs::write(dir.join("Art/Big/hero.png"), "h").unwrap();
+        std::fs::write(dir.join("a.txt"), "small").unwrap();
+        assert_eq!(read(&dir.join("art/big/Hero.PNG")).unwrap(), b"h");
+        assert_eq!(read(&dir.join("Art\\Big\\hero.png")).unwrap(), b"h");
+        assert!(is_file(dir.join("ART/BIG/HERO.PNG")) && is_dir(dir.join("art/BIG")));
+        assert_eq!(read_dir(&dir.join("art/big")).unwrap().len(), 1);
+        assert_eq!(full_path(&dir.join("art/big/HERO.png")).unwrap(), full_path(&dir.join("Art/Big/hero.png")).unwrap());
+        assert!(read(&dir.join("art/villain.png")).is_err() && !is_file(dir.join("a.txt/b")));
+        if !cfg!(any(windows, target_os = "macos")) {
+            std::fs::write(dir.join("A.txt"), "big").unwrap();
+            assert_eq!((read(&dir.join("a.txt")).unwrap(), read(&dir.join("A.txt")).unwrap()), (b"small".to_vec(), b"big".to_vec()), "the exact name wins");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

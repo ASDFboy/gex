@@ -1,0 +1,29 @@
+>> Functions calling themselves deep down, in the program's own code and in a task.
+FUNC sink(n) {
+	IF n == 0 { RETURN 0 }
+	RETURN 1 + sink(n - 1)
+}
+FUNC loops(n) {
+	FOR i IN 1 TO 2 {
+		TRY {
+			IF i == 1 & n > 0 { RETURN 1 + loops(n - 1) }
+		} FAIL p { ERROR(p.message) }
+	}
+	RETURN 0
+}
+FUNC forever(n) { RETURN forever(n + 1) }
+FUNC slow(n) {
+	IF n == 0 { WAIT(0.001); RETURN 0 }
+	RETURN 1 + slow(n - 1)
+}
+FUNC job(name) {
+	PRINT(name, sink(2000), loops(700))
+	TRY { forever(1) } FAIL p { PRINT(p.message) }
+	RETURN slow(1000)
+}
+job("own")
+PRINT(AWAIT(START job("task")))
+PRINT(AWAIT([START slow(5), START slow(1500)]))
+t = START slow(300)
+CANCEL(t)
+PRINT(DONE(t))

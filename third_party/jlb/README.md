@@ -126,7 +126,7 @@ The full language reference is in [**docs/**](docs/README.md):
 | `src/interp.rs` | runs the program: variables, scope, loops, functions, GOTO, errors, IMPORT/LOAD |
 | `src/ops.rs` | every operator: math, text and table tricks, comparisons, truth rules |
 | `src/builtins.rs` | the ALL-CAPS built-in commands |
-| `src/tasks.rs` | tasks (`START`, `AWAIT`, `DONE`, `CANCEL`): each on its own thread, taking turns |
+| `src/tasks.rs` | tasks (`START`, `AWAIT`, `DONE`, `CANCEL`): each on its own thread, taking turns (in a browser: pausable code made by `build.rs`) |
 | `src/graphics.rs` | the graphics commands (`WINDOW`, `SHOW`, shapes, text, images, input), calling the C core |
 | `native/gfx/` | the graphics core: a copy of jlb-c's `src/gfx` (update it with `scripts/sync-gfx.sh`), built by `build.rs`, so both interpreters draw exactly the same pixels |
 | `src/value.rs` | values, tables, copy-on-write, crash reports, number formatting |

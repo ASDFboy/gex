@@ -70,6 +70,15 @@ pub struct Interp {
     /// Tasks (see tasks.rs): empty until the first START. Task 0 is the program itself.
     pub tasks: Vec<crate::tasks::TaskRec>,
     pub baton: Option<std::sync::Arc<crate::tasks::Baton>>,
+    /// Tasks run on this thread, a piece at a time, instead of on their own (see tasks.rs).
+    pub(crate) inline_tasks: bool,
+    /// For inline tasks and deep calls: see "Pausable code" in tasks.rs.
+    #[cfg_attr(not(any(target_arch = "wasm32", feature = "inline-tasks")), allow(dead_code))]
+    pub(crate) hop: Option<crate::tasks::Step>,
+    #[cfg_attr(not(any(target_arch = "wasm32", feature = "inline-tasks")), allow(dead_code))]
+    pub(crate) can_pause: bool,
+    #[cfg_attr(not(any(target_arch = "wasm32", feature = "inline-tasks")), allow(dead_code))]
+    pub(crate) nest: u32,
     /// Which task is running, and how many statements it has run this turn.
     pub current: usize,
     pub steps: u32,
@@ -419,6 +428,10 @@ impl Interp {
             parsed: HashMap::new(),
             tasks: Vec::new(),
             baton: None,
+            inline_tasks: crate::tasks::inline_wanted(),
+            hop: None,
+            can_pause: false,
+            nest: 0,
             current: 0,
             steps: 0,
             task_fault: None,
@@ -443,7 +456,7 @@ impl Interp {
 
     pub fn run_main(&mut self, path: &Path) -> i32 {
         let env: Env = Rc::new(RefCell::new(OrdMap::new()));
-        if let Ok(c) = path.canonicalize() {
+        if let Ok(c) = crate::files::full_path(path) {
             self.imported.insert((Rc::as_ptr(&env) as usize, c), Rc::downgrade(&env));
         }
         // When the program's own code ends, the tasks it started get to finish.
@@ -564,7 +577,7 @@ impl Interp {
         };
         let toks = lexer::lex(&text).map_err(|e| syntax(e.msg, e.line))?;
         let prog = Parser::new(toks).program().map_err(|e| syntax(e.msg, e.line))?;
-        let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let canon = crate::files::full_path(path).unwrap_or_else(|_| path.to_path_buf());
         Ok((prog, Rc::new(Source { name: name.clone(), dir, canon })))
     }
 
@@ -589,7 +602,7 @@ impl Interp {
             (Some(rest), Some(root)) => root.join(rest),
             _ => self.frame().src.dir.join(p),
         };
-        path.canonicalize().map_err(|_| {
+        crate::files::full_path(&path).map_err(|_| {
             if p.starts_with("res://") && self.res_root.is_none() {
                 fault(format!("couldn't find the file {} (res:// paths work in GEX projects)", p))
             } else {
@@ -1681,33 +1694,34 @@ impl Interp {
         }
     }
 
+    fn truth_of(&mut self, e: &Expr) -> R<bool> {
+        let v = self.eval(e)?;
+        truth(&v)
+    }
+
     fn binary(&mut self, op: &str, a: &Expr, b: &Expr) -> R<Value> {
-        let t = |me: &mut Self, e: &Expr| -> R<bool> {
-            let v = me.eval(e)?;
-            truth(&v)
-        };
         let res = match op {
             "&" | "!&" => {
-                let r = t(self, a)? && t(self, b)?;
+                let r = self.truth_of(a)? && self.truth_of(b)?;
                 if op == "!&" { !r } else { r }
             }
             "&&" | "!&&" => {
-                let l = t(self, a)?;
-                let r = t(self, b)?;
+                let l = self.truth_of(a)?;
+                let r = self.truth_of(b)?;
                 if op == "!&&" { !(l && r) } else { l && r }
             }
             "|" | "!|" => {
-                let r = t(self, a)? || t(self, b)?;
+                let r = self.truth_of(a)? || self.truth_of(b)?;
                 if op == "!|" { !r } else { r }
             }
             "||" | "!||" => {
-                let l = t(self, a)?;
-                let r = t(self, b)?;
+                let l = self.truth_of(a)?;
+                let r = self.truth_of(b)?;
                 if op == "!||" { !(l || r) } else { l || r }
             }
             "~" | "!~" => {
-                let l = t(self, a)?;
-                let r = t(self, b)?;
+                let l = self.truth_of(a)?;
+                let r = self.truth_of(b)?;
                 if op == "!~" { l == r } else { l != r }
             }
             "==" | "!==" | "===" | "!===" | "<" | ">" | "<=" | ">=" | "<==" | ">==" => {
@@ -1821,7 +1835,7 @@ impl Interp {
             line,
             src: func.src.clone(),
         });
-        let r = self.run_call(&func, &decl, vals);
+        let r = self.call_body(&func, &decl, vals);
         self.frames.pop();
         r
     }
@@ -1884,10 +1898,13 @@ impl Interp {
 
     pub fn run_call(&mut self, func: &Rc<Function>, decl: &FuncDecl, vals: Vec<Slot>) -> R<Value> {
         let mut typed_for_call: Vec<Slot> = Vec::new();
-        let r = self.bind_inputs(func, decl, vals, &mut typed_for_call).and_then(|_| {
-            let body = decl.body.clone();
-            self.exec_block(&body)
-        });
+        let r = match self.bind_inputs(func, decl, vals, &mut typed_for_call) {
+            Ok(()) => {
+                let body = decl.body.clone();
+                self.exec_block(&body)
+            }
+            Err(e) => Err(e),
+        };
         for s in typed_for_call {
             s.set_ty(None);
         }
@@ -1970,4 +1987,12 @@ fn undefined(n: &str) -> String {
         return format!("{} isn't defined (did you mean {}?)", n, up);
     }
     format!("{} isn't defined", n)
+}
+
+/// The functions that run a program's own code once more, able to stop at a WAIT and go on
+/// later: tasks where there are no threads (made from the ones above by build.rs).
+#[cfg(any(target_arch = "wasm32", feature = "inline-tasks"))]
+mod pausable {
+    use super::*;
+    include!(concat!(env!("OUT_DIR"), "/pausable.rs"));
 }

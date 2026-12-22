@@ -19,15 +19,23 @@
 // interpreter's values use Rc, which isn't meant to cross threads; that's sound here
 // because the baton (a mutex and condition variable) means only one thread ever uses
 // them at a time, with each hand-over ordering everything before it.
+//
+// A browser has no threads. There (`Interp::inline_tasks`) a task is a future instead, made of
+// the same interpreter code turned into async functions (build.rs): each turn polls it until
+// it WAITs, AWAITs or has run a slice. The one difference: a function that a host's command
+// calls (GEX's EMIT, say) can't WAIT there, since the command itself can't stop halfway.
 
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use crate::ast::FuncDecl;
 use crate::interp::{Frame, Interp};
 use crate::value::*;
 
 const HOST_WAIT: &str = "WAIT and AWAIT can't pause an event (the whole game would stop): put the waiting part in its own function and run it with START, e.g. START intro()";
+
+const NESTED_WAIT: &str = "WAIT and AWAIT can't pause a function that a command called (in a browser): run it with START instead";
 
 /// Statements a task runs before the next one gets a turn.
 pub const SLICE: u32 = 1000;
@@ -60,12 +68,37 @@ pub struct TaskRec {
     /// A number the embedding program gives the tasks an event starts (the engine: which
     /// node they belong to). Tasks started by tasks inherit it.
     pub tag: u64,
+    /// The task itself, when tasks are inline and this isn't its turn.
+    run: Option<Inline>,
 }
 
 impl TaskRec {
     fn new(name: Rc<str>) -> Self {
-        TaskRec { name, state: State::Ready, cancelled: false, result: Value::Null, frames: Vec::new(), try_depth: 0, error: None, tag: 0 }
+        TaskRec { name, state: State::Ready, cancelled: false, result: Value::Null, frames: Vec::new(), try_depth: 0, error: None, tag: 0, run: None }
     }
+}
+
+/// A piece of pausable code: one function call's body.
+pub(crate) type Step = std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>;
+
+/// A call running as pausable code: the bodies of the calls inside each other, the innermost
+/// last, and where the outermost one's result goes.
+struct Inline {
+    calls: Vec<Step>,
+    #[cfg_attr(not(any(target_arch = "wasm32", feature = "inline-tasks")), allow(dead_code))]
+    result: Rc<std::cell::RefCell<Option<R<Value>>>>,
+}
+
+impl Drop for Inline {
+    fn drop(&mut self) {
+        // The innermost first.
+        while self.calls.pop().is_some() {}
+    }
+}
+
+/// Whether tasks run on the interpreter's own thread.
+pub(crate) fn inline_wanted() -> bool {
+    cfg!(target_arch = "wasm32") || (cfg!(feature = "inline-tasks") && std::env::var_os("JLB_INLINE_TASKS").is_some())
 }
 
 /// Whose turn it is.
@@ -105,6 +138,12 @@ impl Interp {
         // The task's first call, ready to go.
         rec.frames.push(Frame { func: Some(func.clone()), scopes: vec![OrdMap::new()], env: func.env.clone(), line, src: func.src.clone() });
         self.tasks.push(rec);
+        #[cfg(any(target_arch = "wasm32", feature = "inline-tasks"))]
+        if self.inline_tasks {
+            let decl = func.decl.clone();
+            self.tasks[id].run = Some(self.inline_call(&func, &decl, vals));
+            return Ok(Value::Task(Rc::new(TaskHandle { id, name })));
+        }
         let baton = self.baton.clone().unwrap();
         let job = SendIt((self as *mut Interp, func, vals));
         let spawned = std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(move || {
@@ -134,6 +173,19 @@ impl Interp {
     /// A task's function has ended: keep its result (an error or END goes to the
     /// program's own code, see the top), then hand over for good.
     fn task_finished(&mut self, id: usize, r: R<Value>) {
+        self.keep_result(id, r);
+        let next = match self.pick_next(id) {
+            Ok(n) => n,
+            Err(f) => {
+                // Every other task is stuck: the program's code gets the error.
+                self.task_fault.get_or_insert(f);
+                0
+            }
+        };
+        self.hand_over(id, next);
+    }
+
+    fn keep_result(&mut self, id: usize, r: R<Value>) {
         match r {
             Ok(v) => self.tasks[id].result = v,
             Err(Fault::Cancelled) => {}
@@ -149,25 +201,58 @@ impl Interp {
         }
         self.tasks[id].state = State::Finished;
         self.frames.clear();
-        let next = match self.pick_next(id) {
-            Ok(n) => n,
-            Err(f) => {
-                // Every other task is stuck: the program's code gets the error.
+    }
+
+    /// Gives an inline task one turn: until it WAITs, AWAITs, has run a slice or ends.
+    fn turn(&mut self, id: usize) {
+        let Some(mut run) = self.tasks[id].run.take() else { return };
+        let from = self.current;
+        self.hand_over(from, id);
+        let r = match self.tasks[id].cancelled {
+            // (Whatever it was in the middle of ends here.)
+            true => Some(Err(Fault::Cancelled)),
+            false => self.go_on(&mut run, true),
+        };
+        match r {
+            Some(r) => {
+                drop(run);
+                self.try_depth = 0;
+                self.keep_result(id, r);
+            }
+            None => self.tasks[id].run = Some(run),
+        }
+        self.hand_over(id, from);
+    }
+
+    /// `take_turns` for the program's own code when tasks are inline: a turn for each task
+    /// that's ready, until it's the program's again.
+    fn inline_turns(&mut self) -> R<()> {
+        let mut next = self.pick_next(0)?;
+        while next != 0 {
+            self.turn(next);
+            next = self.pick_next(next).unwrap_or_else(|f| {
                 self.task_fault.get_or_insert(f);
                 0
-            }
-        };
-        self.hand_over(id, next);
+            });
+        }
+        Ok(())
     }
 
     /// Lets the other tasks have a turn; comes back when it's this task's turn again.
     pub fn take_turns(&mut self) -> R<()> {
         let me = self.current;
-        let next = self.pick_next(me)?;
-        if next != me {
-            self.hand_over(me, next);
-            self.baton.clone().unwrap().wait_for(me);
-            // Whoever handed back loaded this task's calls (see hand_over).
+        if self.inline_tasks {
+            if me != 0 {
+                return err(NESTED_WAIT);
+            }
+            self.inline_turns()?;
+        } else {
+            let next = self.pick_next(me)?;
+            if next != me {
+                self.hand_over(me, next);
+                self.baton.clone().unwrap().wait_for(me);
+                // Whoever handed back loaded this task's calls (see hand_over).
+            }
         }
         self.steps = 0;
         if self.tasks[me].cancelled {
@@ -229,7 +314,7 @@ impl Interp {
                 Some(w) => {
                     use std::io::Write;
                     let _ = self.out.flush();
-                    std::thread::sleep(Duration::from_secs_f64((w - now).clamp(0.0, 1e9)));
+                    crate::time::sleep(Duration::from_secs_f64((w - now).clamp(0.0, 1e9)));
                 }
                 None => return err("every task is waiting for another one to finish (AWAIT), so none of them can go on"),
             }
@@ -247,6 +332,11 @@ impl Interp {
             return Ok(());
         }
         if self.steps >= SLICE {
+            // (An inline task inside a command's call can't stop here: it goes on.)
+            if self.inline_tasks && self.current != 0 {
+                self.steps = 0;
+                return Ok(());
+            }
             self.take_turns()?;
         }
         Ok(())
@@ -313,6 +403,12 @@ impl Interp {
         if self.tasks[id].state != State::Finished {
             self.tasks[id].cancelled = true;
             // Let it stop now, so it's DONE when CANCEL comes back.
+            if self.inline_tasks {
+                // (At most one turn: it ends as soon as it goes on. A task that is itself in the
+                // middle of a turn ends when that comes back.)
+                self.turn(id);
+                return Ok(());
+            }
             self.await_tasks(v)?;
         }
         Ok(())
@@ -390,4 +486,169 @@ impl Interp {
         self.cancel_all_tasks();
         self.shutting_down = false;
     }
+}
+
+#[cfg(not(any(target_arch = "wasm32", feature = "inline-tasks")))]
+impl Interp {
+    #[inline(always)]
+    pub(crate) fn call_body(&mut self, func: &Rc<Function>, decl: &Rc<FuncDecl>, vals: Vec<Slot>) -> R<Value> {
+        self.run_call(func, decl, vals)
+    }
+    fn go_on(&mut self, _: &mut Inline, _: bool) -> Option<R<Value>> {
+        None
+    }
+}
+
+/// Calls inside each other before the next ones run as pausable code.
+#[cfg(any(target_arch = "wasm32", feature = "inline-tasks"))]
+const NEST: u32 = 80;
+
+/// Pausable code: what inline tasks run, and calls too deep inside each other for a browser's
+/// small stack (about 600 of them filled it, and that ends the whole page). Each call's body is
+/// a future of its own on a list (`Inline`), not on the stack: a body that calls a function
+/// leaves the new body in `hop` and stops; `go_on` runs that one, then goes on with the caller.
+#[cfg(any(target_arch = "wasm32", feature = "inline-tasks"))]
+impl Interp {
+    fn inline_call(&mut self, func: &Rc<Function>, decl: &Rc<FuncDecl>, vals: Vec<Slot>) -> Inline {
+        let result = Rc::new(std::cell::RefCell::new(None));
+        let (ptr, func, decl, out) = (self as *mut Interp, func.clone(), decl.clone(), result.clone());
+        let body = async move {
+            // SAFETY: only `go_on` polls this, and it doesn't touch the interpreter until the
+            // poll comes back. The interpreter outlives it (a task lives inside it, a deep
+            // call ends before `call_body` does).
+            let it = unsafe { &mut *ptr };
+            let r = it.run_call_t(&func, &decl, vals).await;
+            *out.borrow_mut() = Some(r);
+        };
+        Inline { calls: vec![Box::pin(body)], result }
+    }
+
+    /// Runs pausable code until it ends (its result) or stops at a WAIT (None; only with
+    /// `can_pause`).
+    fn go_on(&mut self, run: &mut Inline, can_pause: bool) -> Option<R<Value>> {
+        let before = std::mem::replace(&mut self.can_pause, can_pause);
+        while let Some(call) = run.calls.last_mut() {
+            // (The code about to run changes this interpreter through its own pointer: without
+            // this the compiler takes it that nothing here changes, and `hop` reads as empty.)
+            std::hint::black_box(self as *mut Interp);
+            match call.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+                std::task::Poll::Ready(()) => {
+                    run.calls.pop();
+                }
+                std::task::Poll::Pending => match self.hop.take() {
+                    Some(inner) => run.calls.push(inner),
+                    None => {
+                        self.can_pause = before;
+                        return None;
+                    }
+                },
+            }
+        }
+        self.can_pause = before;
+        run.result.borrow_mut().take()
+    }
+
+    /// Runs a call's body: on the stack, or as pausable code when that's getting full.
+    pub(crate) fn call_body(&mut self, func: &Rc<Function>, decl: &Rc<FuncDecl>, vals: Vec<Slot>) -> R<Value> {
+        self.nest += 1;
+        let r = match self.nest {
+            n if n < NEST || !self.inline_tasks => self.run_call(func, decl, vals),
+            // (Commands calling functions that use commands...: these do fill the stack.)
+            n if n > NEST + 20 => err("too many function calls inside each other (is a function calling itself forever?)"),
+            _ => {
+                let mut run = self.inline_call(func, decl, vals);
+                self.go_on(&mut run, false).unwrap_or(Ok(Value::Null))
+            }
+        };
+        self.nest -= 1;
+        r
+    }
+
+    /// `call_body` in pausable code.
+    pub(crate) async fn call_body_t(&mut self, func: &Rc<Function>, decl: &Rc<FuncDecl>, vals: Vec<Slot>) -> R<Value> {
+        let mut inner = self.inline_call(func, decl, vals);
+        self.hop = inner.calls.pop();
+        stop_once().await;
+        let r = inner.result.borrow_mut().take();
+        r.unwrap_or(Ok(Value::Null))
+    }
+
+    /// `take_turns` inside an inline task: stops here until its next turn.
+    async fn pause_t(&mut self) -> R<()> {
+        stop_once().await;
+        self.steps = 0;
+        match self.tasks[self.current].cancelled {
+            true => Err(Fault::Cancelled),
+            false => Ok(()),
+        }
+    }
+
+    /// `tick` in an inline task.
+    pub(crate) async fn tick_t(&mut self) -> R<()> {
+        self.steps += 1;
+        if self.steps < SLICE {
+            return Ok(());
+        }
+        match self.can_pause {
+            true => self.pause_t().await,
+            // (A deep call in the program's own code.)
+            false => self.tick(),
+        }
+    }
+
+    /// Runs a built-in command in an inline task: the ones that wait stop it here.
+    pub(crate) async fn builtin_t(&mut self, name: &'static str, a: Vec<Value>) -> R<Value> {
+        let me = self.current;
+        match (name, a.as_slice()) {
+            _ if !self.can_pause => crate::builtins::call(self, name, a),
+            ("WAIT", [Value::Num(secs)]) => {
+                use std::io::Write;
+                let _ = self.out.flush();
+                self.tasks[me].state = State::Sleeping(self.task_clock() + secs.to_f64().clamp(0.0, 1e9));
+                let r = self.pause_t().await;
+                self.tasks[me].state = State::Ready;
+                r.map(|_| Value::Null)
+            }
+            ("AWAIT", [v]) => Box::pin(self.await_t(v)).await,
+            _ => crate::builtins::call(self, name, a),
+        }
+    }
+
+    /// `await_tasks` in an inline task.
+    async fn await_t(&mut self, v: &Value) -> R<Value> {
+        if let Value::Table(t, _) = v {
+            let mut out = Vec::new();
+            for s in &t.items {
+                let one = s.borrow().clone();
+                out.push(Box::pin(self.await_t(&one)).await?);
+            }
+            return Ok(Value::new_table(Table::from_values(out)));
+        }
+        let id = self.task_id(v, "AWAIT")?;
+        let me = self.current;
+        if id == me {
+            return err("a task can't AWAIT itself (it would wait forever)");
+        }
+        while self.tasks[id].state != State::Finished {
+            self.tasks[me].state = State::Awaiting(id);
+            let r = self.pause_t().await;
+            self.tasks[me].state = State::Ready;
+            r?;
+        }
+        if let Some(f) = self.tasks[me].error.take() {
+            return Err(f);
+        }
+        Ok(self.tasks[id].result.clone())
+    }
+}
+
+/// Stops pausable code here once.
+#[cfg(any(target_arch = "wasm32", feature = "inline-tasks"))]
+async fn stop_once() {
+    let mut stopped = false;
+    std::future::poll_fn(|_| match std::mem::replace(&mut stopped, true) {
+        false => std::task::Poll::Pending,
+        true => std::task::Poll::Ready(()),
+    })
+    .await
 }

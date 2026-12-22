@@ -116,7 +116,7 @@ fn manifest(id: &str, label: &str, version_code: u32, version_name: &str, landsc
         false,
     );
     let mut children = vec![activity];
-    let mut top = Vec::new();
+    let mut top: Vec<_> = crate::ANDROID_PERMISSIONS.iter().map(|p| element("uses-permission", vec![a(0x0101_0003, "name", p, V::Str(p))], vec![], false)).collect();
     // Google Play Games: what it needs in the manifest (as android.rs puts in the .apk).
     if let Some(pg) = play {
         let meta = |n: &str, t: &str, v: V| element("meta-data", vec![a(0x0101_0003, "name", n, V::Str(n)), a(0x0101_0024, "value", t, v)], vec![], false);
@@ -147,12 +147,15 @@ fn manifest(id: &str, label: &str, version_code: u32, version_name: &str, landsc
             a(0x0101_0002, "icon", "@mipmap/icon", V::Ref(ICON_ID, "mipmap/icon")),
             a(0x0101_000c, "hasCode", code_text, V::Bool(play.is_some())),
             a(0x0101_04ea, "extractNativeLibs", "false", V::Bool(false)),
+            a(0x0101_0545, "appCategory", "game", V::Int(0)),
+            a(0x0101_066c, "enableOnBackInvokedCallback", "false", V::Bool(false)),
         ],
         children,
         false,
     );
     let code = version_code.to_string();
-    let uses_sdk = element("uses-sdk", vec![a(0x0101_020c, "minSdkVersion", "26", V::Int(26)), a(0x0101_0270, "targetSdkVersion", "35", V::Int(35))], vec![], false);
+    let target = crate::ANDROID_TARGET.to_string();
+    let uses_sdk = element("uses-sdk", vec![a(0x0101_020c, "minSdkVersion", "26", V::Int(26)), a(0x0101_0270, "targetSdkVersion", &target, V::Int(crate::ANDROID_TARGET as i32))], vec![], false);
     element(
         "manifest",
         vec![a(0x0101_021b, "versionCode", &code, V::Int(version_code as i32)), a(0x0101_021c, "versionName", version_name, V::Str(version_name)), attr(None, "package", id, V::Str(id))],
@@ -263,6 +266,8 @@ mod tests {
         for n in ["BundleConfig.pb", "base/manifest/AndroidManifest.xml", "base/resources.pb", "base/res/mipmap/icon.png", "base/assets/game.gexpack", "base/lib/arm64-v8a/libgex_android.so", "META-INF/MANIFEST.MF"] {
             assert!(names.contains(&n), "{} in {:?}", n, names);
         }
+        let m = String::from_utf8_lossy(&super::manifest("a.b", "T", 1, "1", true, None)).into_owned();
+        assert!(m.contains("android.permission.INTERNET") && m.contains("enableOnBackInvokedCallback"));
         assert!(names.iter().any(|n| n.ends_with(".RSA")), "{:?}", names);
         let _ = gex_core::disk::remove_dir_all(&dir);
     }

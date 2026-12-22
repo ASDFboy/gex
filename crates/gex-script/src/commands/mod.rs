@@ -232,6 +232,9 @@ pub fn register() {
             let t = None;
             Some((t, m.len))
         },
+        full_path: gex_core::fs::full_path,
+        is_folder: |p| gex_core::fs::metadata(p).ok().map(|m| m.is_dir),
+        remove: gex_core::fs::remove_file,
     });
 }
 

@@ -21,16 +21,6 @@ mod app {
         Ok(b)
     }
 
-    /// A short fingerprint of the pack: when it changes (a new version of the game was
-    /// installed), the game's files are unpacked again. Saves are kept apart and stay.
-    fn fingerprint(b: &[u8]) -> String {
-        let mut h: u64 = 0xcbf29ce484222325;
-        for x in b.iter().step_by((b.len() / 65536).max(1)) {
-            h = (h ^ *x as u64).wrapping_mul(0x100000001b3);
-        }
-        format!("{}-{:016x}", b.len(), h)
-    }
-
     fn start(app: AndroidApp) -> Result<(), String> {
         let data = app.internal_data_path().ok_or("the app has no storage")?;
         // Saves and settings go in the app's storage (gex_core::user_data_dir reads this).
@@ -38,7 +28,7 @@ mod app {
         let game = data.join("game");
         let pack = read_pack(&app)?;
         let stamp = data.join("game.stamp");
-        let fp = fingerprint(&pack);
+        let fp = gex_player::pack::fingerprint(&pack);
         if std::fs::read_to_string(&stamp).ok().as_deref() != Some(fp.as_str()) {
             let _ = std::fs::remove_dir_all(&game);
             gex_player::pack::unpack_to(&pack, &game)?;
@@ -89,6 +79,7 @@ mod app {
         android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("gex"));
         crate::play_games::set_activity(app.activity_as_ptr());
         gex_script::online::set_device(crate::play_games::start);
+        gex_script::online::set_open_page(crate::play_games::open_page);
         if let Err(e) = start(app) {
             log::error!("the game couldn't start: {}", e);
         }

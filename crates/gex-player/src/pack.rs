@@ -64,6 +64,16 @@ pub fn files(pack: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(out)
 }
 
+/// A short fingerprint of a pack: when it changes (a new version of the game was installed), an
+/// Android app unpacks the game's files again. (Saves are kept apart and stay.) The end of a
+/// pack lists every file with its checksum, so a change of one letter shows there; a sample of
+/// the rest missed those.
+pub fn fingerprint(pack: &[u8]) -> String {
+    let end = &pack[pack.len().saturating_sub(4 << 20)..];
+    let h = end.iter().fold(0xcbf29ce484222325u64, |h, x| (h ^ *x as u64).wrapping_mul(0x100000001b3));
+    format!("{}-{:016x}", pack.len(), h)
+}
+
 /// Unpacks into a folder on disk (an Android app, the first time it runs this version).
 pub fn unpack_to(pack: &[u8], dir: &Path) -> Result<(), String> {
     for (name, bytes) in files(pack)? {
@@ -78,6 +88,25 @@ pub fn unpack_to(pack: &[u8], dir: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_changed_letter_changes_the_fingerprint() {
+        use std::io::Write as _;
+        // (Files kept as they are, and more of them than the part that's looked at.)
+        let pack = |letter: u8| {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            let mut script = vec![b'a'; 1000];
+            script[777] = letter;
+            z.start_file("main.jlb", o).unwrap();
+            z.write_all(&script).unwrap();
+            z.start_file("music.wav", o).unwrap();
+            z.write_all(&vec![7; 5 << 20]).unwrap();
+            z.finish().unwrap().into_inner()
+        };
+        assert_eq!(super::fingerprint(&pack(b'a')), super::fingerprint(&pack(b'a')));
+        assert_ne!(super::fingerprint(&pack(b'a')), super::fingerprint(&pack(b'b')));
+    }
+
     #[test]
     fn packs_and_unpacks_a_project() {
         let dir = std::env::temp_dir().join(format!("gex-pack-{}", gex_core::disk::pid()));

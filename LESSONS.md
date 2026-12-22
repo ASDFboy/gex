@@ -48,3 +48,8 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 ## Network
 - curl with only `--max-time` sits on a stalled connection until that time runs out (15 min for updates), and `%{http_code}` is `000` when nothing answered: every curl GEX runs gets `--connect-timeout`/`--speed-limit`/`--speed-time` (update.rs `STALL`), downloads retry with `-C -`.
 - Never run `cargo fmt` here: the code isn't rustfmt-formatted (long lines), it rewrites whole crates.
+
+## Exports
+- A program built on a new Linux needs that Linux's glibc: `objdump -T prog | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1` says which.
+- Playwright's phone emulation (`deviceScaleFactor` on a context) doesn't scale the canvas's device pixels, so touches seem off: launch with `--force-device-scale-factor` and `viewport: null` instead.
+- Two `&mut` paths to one struct (pausable code polled by a method of the thing it changes): the compiler assumes the other didn't write, even when it "works" in debug. `Interp::go_on` hides the pointer with `black_box`.

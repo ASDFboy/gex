@@ -34,6 +34,12 @@
       status.textContent = "The game couldn't start: " + e;
     }
   }, { once: true });
+  // A crash in the game's code: say so (the picture just stops otherwise).
+  addEventListener("error", e => {
+    if (!status.textContent && (e.error instanceof WebAssembly.RuntimeError || e.error instanceof RangeError)) {
+      status.textContent = "The game stopped: " + e.message;
+    }
+  });
   if (location.protocol === "file:") {
     status.textContent = "Open this page from a web server (itch.io, GitHub Pages, or python -m http.server): browsers don't run games straight from files.";
   }

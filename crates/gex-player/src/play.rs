@@ -101,6 +101,7 @@ pub(crate) fn first_list(tree: &gex_core::BlueprintTree, project: &Project) -> g
 
 impl PlayerApp {
     pub fn new(project: Project) -> Result<PlayerApp, String> {
+        crate::log_version();
         gex_script::commands::register();
         gex_script::world::STANDALONE.store(true, std::sync::atomic::Ordering::Relaxed);
         #[cfg(any(target_os = "ios", target_os = "macos"))]
@@ -259,7 +260,7 @@ impl PlayerApp {
                     let (width, height) = rgba.dimensions();
                     ctx.send_viewport_cmd(V::Icon(Some(std::sync::Arc::new(egui::IconData { rgba: rgba.into_raw(), width, height }))));
                 }
-                None => eprintln!("WINDOW_ICON: couldn't read the picture {}", path),
+                None => print_line(true, &format!("WINDOW_ICON: couldn't read the picture {}", path)),
             }
         }
         self.applied_window = w;
@@ -455,7 +456,7 @@ impl eframe::App for PlayerApp {
             let nearest = d.scale_filter == "pixel" && d.scale_mode != "expand";
             let probs = viewport::paint_list(ui, rs, &mut self.renderer, &mut self.tex, &self.vfs, view, &self.list, &cams, &gex_render::Overlay::default(), nearest);
             for p in probs {
-                eprintln!("ERROR: {}", p);
+                print_line(true, &p);
             }
             if self.hitch.wants_gpu() {
                 self.hitch.set_gpu(&rs.adapter.get_info());
@@ -535,23 +536,28 @@ impl PlayerApp {
     }
 }
 
-/// What the game printed, on stderr: the editor's Build reads it back into its console
-/// (errors marked so they show as errors there).
+/// What the game printed and what went wrong: see `print_line`.
 fn print_logs(logs: Vec<gex_script::LogLine>) {
     for l in logs {
-        // A phone has no console: its system log (adb logcat, Xcode's console) shows them.
-        if cfg!(any(target_os = "android", target_os = "ios")) {
-            match l.kind {
-                gex_script::LogKind::Error => log::error!(target: "gex", "{}", l.text),
-                _ => log::info!(target: "gex", "{}", l.text),
-            }
-            continue;
+        print_line(l.kind == gex_script::LogKind::Error, &l.text);
+    }
+}
+
+/// One thing the game says, on stderr: the editor's Build reads it back into its console
+/// (errors marked so they show as errors there). A phone or a web page has no stderr: its
+/// system log (adb logcat, Xcode's console) or the browser's console shows it.
+fn print_line(error: bool, text: &str) {
+    if cfg!(any(target_arch = "wasm32", target_os = "android", target_os = "ios")) {
+        match error {
+            true => log::error!(target: "gex", "{}", text),
+            false => log::info!(target: "gex", "{}", text),
         }
-        match l.kind {
-            // (Later lines of an error carry on the one before: "ERROR| ".)
-            gex_script::LogKind::Error => eprintln!("ERROR: {}", l.text.replace('\n', "\nERROR| ")),
-            _ => eprintln!("{}", l.text),
-        }
+        return;
+    }
+    match error {
+        // (Later lines of an error carry on the one before: "ERROR| ".)
+        true => eprintln!("ERROR: {}", text.replace('\n', "\nERROR| ")),
+        false => eprintln!("{}", text),
     }
 }
 

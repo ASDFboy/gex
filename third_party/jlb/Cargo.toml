@@ -14,6 +14,11 @@ path = "src/lib.rs"
 name = "jlb"
 path = "src/main.rs"
 
+[features]
+# Also builds the tasks a browser uses (see src/tasks.rs), and runs them with JLB_INLINE_TASKS=1:
+# for tests.
+inline-tasks = []
+
 [dependencies]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

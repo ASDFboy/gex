@@ -404,18 +404,18 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
         "DELETE" => {
             count(name, &a, 1, 1)?;
             let p = display(&a[0]);
-            match std::fs::metadata(&p) {
-                Err(_) => err(format!("couldn't delete {}: there's no such file", p)),
-                Ok(m) if m.is_dir() => err(format!("couldn't delete {}: it's a folder, and DELETE only removes files", p)),
-                Ok(_) => {
-                    std::fs::remove_file(&p).map_err(|e| fault(format!("couldn't delete the file {}: {}", p, e)))?;
+            match crate::files::is_folder(std::path::Path::new(&p)) {
+                None => err(format!("couldn't delete {}: there's no such file", p)),
+                Some(true) => err(format!("couldn't delete {}: it's a folder, and DELETE only removes files", p)),
+                Some(false) => {
+                    crate::files::remove(std::path::Path::new(&p)).map_err(|e| fault(format!("couldn't delete the file {}: {}", p, e)))?;
                     Ok(Value::Null)
                 }
             }
         }
         "EXISTS" => {
             count(name, &a, 1, 1)?;
-            Ok(Value::Bool(std::path::Path::new(&display(&a[0])).exists()))
+            Ok(Value::Bool(crate::files::is_folder(std::path::Path::new(&display(&a[0]))).is_some()))
         }
         "TYPE" => {
             count(name, &a, 1, 1)?;
@@ -456,7 +456,7 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
                 // With tasks running, the others get to run meanwhile.
                 it.task_sleep(s)?;
             } else if s > 0.0 {
-                std::thread::sleep(Duration::from_secs_f64(s.min(1e9)));
+                crate::time::sleep(Duration::from_secs_f64(s.min(1e9)));
             }
             Ok(Value::Null)
         }

@@ -22,6 +22,7 @@ eframe.workspace = true
 wgpu = { version = "30", features = ["webgl"] }
 # Sound through the browser.
 rodio = { workspace = true, features = ["wasm-bindgen"] }
+log = "0.4"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"

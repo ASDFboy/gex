@@ -1,6 +1,6 @@
 # Builds the GEX players for the web and Android (what the editor's Export puts a game into; no
-# macOS or iOS players: the owner dropped those exports), and with tests (pushes and pull requests; the release, which calls this, only
-# builds), tries every kind of export: the check game (.github/ci/check-game: a looping video,
+# macOS or iOS players: the owner dropped those exports) and the Linux game program. With tests
+# (pushes and pull requests; the release, which calls this, only builds), tries every kind of export: the check game (.github/ci/check-game: a looping video,
 # and text in a font the export bundles) exported and run in headless Chromium (as a page and as
 # an installable web app, offline too; and joining a multiplayer host), an Android emulator (the .apk, and the .aab through
 # Google's bundletool) and
@@ -222,8 +222,35 @@ jobs:
             android*.png
             android*.txt
 
+  # The Linux game program, built on an old Linux (glibc 2.31): a program built on a new one
+  # doesn't start on older systems ("version GLIBC_2.39 not found" on Mint 21, Debian 12...).
+  linux-player:
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    steps:
+      - name: Tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git gcc g++ binutils pkg-config libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: |
+          cargo build --profile game -p gex-game
+          cp target/game/gex-game gex-game-linux
+          newest=$(objdump -T gex-game-linux | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          echo "needs $newest"
+          [ "$(printf '%s\nGLIBC_2.31\n' "$newest" | sort -V | tail -1)" = GLIBC_2.31 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-linux
+          path: gex-game-linux
+
   # Installs the check game from its .deb and runs it on a virtual screen (software drawing).
   linux:
+    needs: linux-player
     if: github.workflow != 'Release'
     runs-on: ubuntu-24.04
     steps:
@@ -234,9 +261,15 @@ jobs:
           sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config zip fonts-dejavu-core xvfb mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0 x11-apps imagemagick
           rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: player-linux
+          path: player
       - name: Install and run
         run: |
-          cargo build --release -p gex-editor -p gex-game
+          cargo build --release -p gex-editor
+          # (Export takes the game program from beside GEX.)
+          install -m 755 player/gex-game-linux target/release/gex-game
           ./target/release/gex --export .github/ci/check-game linux installer out
           ./target/release/gex --export .github/ci/check-game linux portable out
           ls -l out
@@ -257,6 +290,18 @@ jobs:
           ! cmp -s linux.png linux-2.png || { echo "the video isn't moving"; exit 1; }
           sudo apt-get remove -y gex-check
           test ! -e /opt/gex-check/game
+          # The portable one, on older and other systems: it has to start there (no screen in a
+          # container, so it gets as far as opening a window).
+          unzip -q "out/GEX Check (Linux).zip" -d portable
+          for sys in "ubuntu:22.04 apt" "debian:12 apt" "fedora:41 dnf"; do
+            set -- $sys
+            case $2 in
+              apt) get="apt-get update -q >/dev/null; apt-get install -y -q libasound2 libudev1 libstdc++6 libxkbcommon0 >/dev/null" ;;
+              dnf) get="dnf install -y -q alsa-lib systemd-libs libstdc++ libxkbcommon >/dev/null" ;;
+            esac
+            docker run --rm -v "$PWD/portable:/game:ro" "$1" sh -c "$get; '/game/GEX Check/GEX Check' 2>&1 || true" | tee old.txt
+            grep -q "GEX Check" old.txt || { echo "it doesn't start on $1"; exit 1; }
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

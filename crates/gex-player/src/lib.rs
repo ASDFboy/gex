@@ -14,6 +14,27 @@ pub mod text;
 pub mod touch;
 pub mod ui_layer;
 
+/// The GEX version a player was built from, as text inside every player (the program, the .wasm,
+/// the .so): Export reads it (`built_from`), so a game never goes into another version's player.
+#[used]
+static BUILD_MARK: &str = concat!("<GEX player ", env!("CARGO_PKG_VERSION"), ">");
+
+/// What `BUILD_MARK` says in a player of this version. (Written in two parts, so the text looked
+/// for isn't itself in the program.)
+pub fn build_mark(version: &str) -> String {
+    ["<GEX", " player ", version, ">"].concat()
+}
+
+/// Whether a player's bytes were built from this version of GEX.
+pub fn built_from(player: &[u8], version: &str) -> bool {
+    memchr::memmem::find(player, build_mark(version).as_bytes()).is_some()
+}
+
+/// Logs which GEX runs the game (and keeps the mark in the program).
+pub fn log_version() {
+    log::info!(target: "gex", "{}", std::hint::black_box(BUILD_MARK));
+}
+
 // (Shared by the desktop programs, the editor and its exports, also in a browser.)
 /// A game's window when its project has no icon of its own.
 pub const GAME_ICON: &[u8] = include_bytes!("../../gex-editor/assets/game-icon.png");

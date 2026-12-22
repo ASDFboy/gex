@@ -30,6 +30,12 @@
       status.textContent = "The game couldn't start: " + x;
     }
   }, { once: true });
+  // A crash in the game's code: say so (the picture just stops otherwise).
+  addEventListener("error", e => {
+    if (!status.textContent && (e.error instanceof WebAssembly.RuntimeError || e.error instanceof RangeError)) {
+      status.textContent = "The game stopped: " + e.message;
+    }
+  });
   if (opener) opener.postMessage("gex-ready", location.origin);
   else status.textContent = "Open this from GEX's Build button.";
 </script>

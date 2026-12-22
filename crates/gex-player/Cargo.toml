@@ -14,6 +14,8 @@ gex-render.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true
 image.workspace = true
+# Finding a player's version in its bytes.
+memchr = "2"
 # A game's files packed into one (web and Android players read it).
 zip = { version = "2", default-features = false, features = ["deflate"] }
 serde.workspace = true

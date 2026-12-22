@@ -12,7 +12,15 @@ pub fn export(dest: &Path, libs: &[(String, std::path::PathBuf)], game: &crate::
     let lib: LibraryName = "gex_android".parse().map_err(text)?;
     let mut app = ApkBuilder::native_activity(id, lib);
     let code = VersionCode::try_new(crate::build_number()).map_err(text)?;
-    app.label(game.name.clone()).version(code, game.version_name()).min_sdk(ApiLevel::try_new(26).map_err(text)?).target_sdk(ApiLevel::try_new(35).map_err(text)?);
+    app.label(game.name.clone()).version(code, game.version_name()).min_sdk(ApiLevel::try_new(26).map_err(text)?).target_sdk(ApiLevel::try_new(crate::ANDROID_TARGET).map_err(text)?);
+    for p in crate::ANDROID_PERMISSIONS {
+        app.permission(p.parse().map_err(text)?);
+    }
+    let application = app.manifest_mut().application_mut();
+    if let Ok(v) = attr::APP_CATEGORY.parse("game") {
+        application.set_attr(attr::APP_CATEGORY, v);
+    }
+    application.set_attr(attr::ENABLE_ON_BACK_INVOKED_CALLBACK, false);
     // Turned the way the game is shaped; full screen, and the activity keeps running when the
     // phone turns (the game just gets a new size).
     if let Some(activity) = app.manifest_mut().application_mut().element_mut("activity") {
@@ -177,6 +185,10 @@ mod tests {
         let mut a = apk::Apk::open(&apk).unwrap();
         let m = a.manifest().unwrap().to_string();
         assert!(m.contains("gex.game.testgame"), "{}", m);
+        // Multiplayer and score boards need the internet; Google Play takes nothing older.
+        for want in ["android.permission.INTERNET", "appCategory", "enableOnBackInvokedCallback", "targetSdkVersion=\"36\""] {
+            assert!(m.contains(want), "{} in {}", want, m);
+        }
         assert!(a.read("assets/game.gexpack").is_ok());
         let _ = gex_core::disk::remove_dir_all(&dir);
     }

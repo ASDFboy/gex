@@ -8,6 +8,18 @@ use std::process::{Command, Stdio};
 
 #[test]
 fn shared_cases() {
+    run_cases(false);
+}
+
+/// The same, with tasks run the way a browser runs them:
+/// `cargo test --release --features inline-tasks`.
+#[cfg(feature = "inline-tasks")]
+#[test]
+fn shared_cases_with_inline_tasks() {
+    run_cases(true);
+}
+
+fn run_cases(inline: bool) {
     let cases = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/cases");
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_jlb"));
     let mut files: Vec<PathBuf> = std::fs::read_dir(&cases)
@@ -18,12 +30,16 @@ fn shared_cases() {
     files.sort();
     let mut failures = Vec::new();
     for path in &files {
-        let tmp = std::env::temp_dir().join(format!("jlb-test-{}-{}", std::process::id(), path.file_stem().unwrap().to_string_lossy()));
+        let tmp = std::env::temp_dir().join(format!("jlb-test-{}{}-{}", std::process::id(), if inline { "i" } else { "" }, path.file_stem().unwrap().to_string_lossy()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let expected = std::fs::read_to_string(path.with_extension("out")).unwrap_or_default();
         let input = std::fs::read_to_string(path.with_extension("in")).unwrap_or_default();
-        let mut child = Command::new(&exe)
+        let mut run = Command::new(&exe);
+        if inline {
+            run.env("JLB_INLINE_TASKS", "1");
+        }
+        let mut child = run
             .arg(path)
             .current_dir(&tmp)
             .stdin(Stdio::piped())
