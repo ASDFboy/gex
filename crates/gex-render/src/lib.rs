@@ -300,6 +300,16 @@ struct CanvasJob {
     lines: std::ops::Range<u32>,
 }
 
+/// Draws into a canvas that used a picture still being loaded, kept until it is. A canvas is
+/// drawn into once (it keeps what it has), so what's skipped would be missing for good.
+struct CanvasWait {
+    /// The frame it started waiting in (it isn't waited for longer than CANVAS_WAIT frames).
+    since: u64,
+    draws: Vec<gex_core::render::CanvasDraw>,
+}
+
+const CANVAS_WAIT: u64 = 600;
+
 fn is_canvas(key: &str) -> bool {
     key.starts_with("@canvas:") || key.starts_with("@surface:")
 }
@@ -340,6 +350,7 @@ struct Draw3 {
 
 pub struct Renderer {
     canvases: HashMap<String, Canvas>,
+    canvas_wait: HashMap<String, CanvasWait>,
     /// Full-screen shaders (graphics.post_shader), built once each.
     post_custom: HashMap<String, Result<wgpu::RenderPipeline, String>>,
     light2d_pipe: wgpu::RenderPipeline,
@@ -484,6 +495,7 @@ impl Renderer {
         self.let_go_of_pictures();
         for k in &list.canvases_freed {
             self.canvases.remove(k);
+            self.canvas_wait.remove(k);
         }
         for c in &list.canvases {
             self.ensure_canvas(device, &c.key, c.size);
@@ -788,9 +800,7 @@ impl Renderer {
         // ---- lights, shadows, globals ----
         let mut lights = [LightU { pos: [0.0; 4], dir: [0.0; 4], color: [0.0; 4], extra: [0.0; 4] }; MAX_LIGHTS];
         let max_lights = (gs.max_lights as usize).min(MAX_LIGHTS);
-        let mut ls: Vec<&gex_core::render::LightDraw> = list.lights.iter().collect();
-        // The shadow-casting sun goes first (the shader shadows light 0).
-        ls.sort_by_key(|l| !(l.kind == LightKind::Directional && l.shadows));
+        let ls = lights_in_order(&list.lights, cams.eye, max_lights);
         let mut n = 0;
         for l in ls.iter().take(max_lights) {
             let kind = match l.kind {
@@ -1058,13 +1068,12 @@ impl Renderer {
         // ---- what's drawn into canvases, in their own pixels ----
         let mut canvas_jobs: Vec<CanvasJob> = Vec::new();
         let mut canvas_lines: Vec<(usize, Vec<([f32; 2], [f32; 2], [f32; 4])>)> = Vec::new();
-        for c in &list.canvases {
+        let canvas_draws = self.canvas_draws(device, queue, vfs, &list.canvases, sprite_pixel);
+        for (c, last_try) in &canvas_draws {
             let Some(cv) = self.canvases.get(&c.key) else { continue };
-            let busy = !c.sprites.is_empty() || !c.labels.is_empty() || !c.lines.is_empty();
-            if !busy && !c.clear && !cv.fresh {
-                continue;
-            }
             let clear = (c.clear || cv.fresh).then_some(c.clear_color);
+            // What's not loaded yet (see CanvasWait).
+            let (inst_from, mut missing) = (inst.len(), false);
             let mut cg = g;
             cg.vp2 = Mat4::orthographic_rh(0.0, cv.size[0] as f32, cv.size[1] as f32, 0.0, -1000.0, 1000.0).to_cols_array_2d();
             queue.write_buffer(&cv.globals, 0, bytemuck::bytes_of(&cg));
@@ -1080,7 +1089,11 @@ impl Renderer {
             for s in all {
                 let pixel = s.pixel.unwrap_or(sprite_pixel);
                 self.request_texture(device, queue, vfs, &s.texture, pixel, true);
-                if !self.texture_ready(&s.texture, pixel) || s.texture == c.key {
+                if s.texture == c.key {
+                    continue;
+                }
+                if !self.texture_ready(&s.texture, pixel) {
+                    missing |= !s.texture.starts_with(gex_core::video::PREFIX);
                     continue;
                 }
                 let (tsize, k) = { let t = self.tex(&s.texture, pixel); (t.size, t.uv_k) };
@@ -1105,6 +1118,17 @@ impl Renderer {
                 match batches.last_mut() {
                     Some(b) if b.0 == s.texture && b.1 == pixel && b.2 == s.blend && b.5 == s.shader => b.4 += 1,
                     _ => batches.push((s.texture.clone(), pixel, s.blend, start, 1, s.shader.clone())),
+                }
+            }
+            if missing && !last_try {
+                // Drawn again, from its clear, once everything is loaded. Without a clear it's
+                // left for then, so nothing is drawn twice or in the wrong order.
+                let mut again = c.clone().into_owned();
+                again.clear = clear.is_some();
+                self.canvas_wait.insert(c.key.clone(), CanvasWait { since: now, draws: vec![again] });
+                if clear.is_none() {
+                    inst.truncate(inst_from);
+                    continue;
                 }
             }
             canvas_lines.push((canvas_jobs.len(), c.lines.clone()));
@@ -1480,9 +1504,38 @@ impl Renderer {
     }
 }
 
+/// The lights, those to use first when there are more than `most`.
+fn lights_in_order(lights: &[gex_core::render::LightDraw], eye: Vec3, most: usize) -> Vec<&gex_core::render::LightDraw> {
+    let mut ls: Vec<_> = lights.iter().collect();
+    let sun = |l: &gex_core::render::LightDraw| l.kind == LightKind::Directional;
+    // The shadow-casting sun goes first (the shader shadows light 0).
+    ls.sort_by_key(|l| !(sun(l) && l.shadows));
+    // More than can be used at once: the suns, then those that reach nearest the camera.
+    if ls.len() > most {
+        let far = |l: &gex_core::render::LightDraw| if sun(l) { f32::NEG_INFINITY } else { l.pos.distance(eye) - l.range };
+        ls.sort_by(|a, b| (!(sun(a) && a.shadows)).cmp(&!(sun(b) && b.shadows)).then(far(a).total_cmp(&far(b))));
+    }
+    ls
+}
+
 #[cfg(test)]
 mod tests {
     use egui_wgpu::wgpu;
+
+    /// More lights than can be used: the sun and the ones nearest the camera are.
+    #[test]
+    fn the_nearest_lights_are_used() {
+        use gex_core::render::{LightDraw, LightKind};
+        let light = |kind, x: f32, shadows| LightDraw { kind, pos: super::Vec3::new(x, 0.0, 0.0), dir: super::Vec3::NEG_Y, color: [1.0; 3], range: 5.0, angle: 30.0, shadows, softness: 0.0, falloff: 2.0, specular: 1.0, shadow_strength: 1.0, shadow_bias: -1.0 };
+        let mut all: Vec<_> = (0..40).map(|i| light(LightKind::Point, i as f32 * 10.0, false)).collect();
+        all.push(light(LightKind::Directional, 0.0, true));
+        let xs = |eye: f32, most: usize| super::lights_in_order(&all, super::Vec3::new(eye, 0.0, 0.0), most).iter().take(most.min(4)).map(|l| (l.kind, l.pos.x)).collect::<Vec<_>>();
+        let (sun, at) = ((LightKind::Directional, 0.0), |x: f32| (LightKind::Point, x));
+        assert_eq!(xs(391.0, 4), [sun, at(390.0), at(380.0), at(370.0)]);
+        assert_eq!(xs(0.0, 4), [sun, at(0.0), at(10.0), at(20.0)]);
+        assert_eq!(xs(391.0, 64), [sun, at(0.0), at(10.0), at(20.0)], "all fit: as they are");
+    }
+
     /// The shaders parse and validate (a bad shader would otherwise only show when drawing).
     #[test]
     fn shaders_are_valid() {

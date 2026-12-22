@@ -672,9 +672,17 @@ fn inspector_one(ui: &mut egui::Ui, st: &mut EditorState) {
         });
         let mut name = st.tree.objects[id].name.clone();
         let renamable = !st.tree.objects[id].from_instance;
-        if ui.add_enabled(renamable, egui::TextEdit::singleline(&mut name).desired_width(160.0)).named("Name", "The object's name: what shows in Instances and what scripts find it by, as in OBJECT(\"../Player\"). Names inside an instance belong to its blueprint.").changed() && !name.is_empty() && !name.contains('/') {
+        let r = ui.add_enabled(renamable, egui::TextEdit::singleline(&mut name).desired_width(160.0));
+        let (typing, naming) = (r.has_focus(), egui::Id::new("object being named"));
+        if r.named("Name", "The object's name: what shows in Instances and what scripts find it by, as in OBJECT(\"../Player\"). Names inside an instance belong to its blueprint.").changed() && !name.is_empty() && !name.contains('/') {
             st.will_change(&format!("name {:?}", id));
             st.tree.objects[id].name = name;
+            ui.data_mut(|d| d.insert_temp(naming, id));
+        }
+        // Typed: it gets a name of its own (not while typing: "Box1" on the way to "Box12").
+        if let Some(n) = ui.data(|d| d.get_temp::<ObjectId>(naming)).filter(|n| !typing || *n != id) {
+            ui.data_mut(|d| d.remove::<ObjectId>(naming));
+            st.own_name(n);
         }
         let mut vis = st.tree.objects[id].visible;
         if ui.checkbox(&mut vis, "Visible").tip("Whether it's drawn. Hiding an object hides everything inside it too. Scripts: self.visible.").changed() {
@@ -892,13 +900,33 @@ fn inspector_one(ui: &mut egui::Ui, st: &mut EditorState) {
     }
     let h = egui::CollapsingHeader::new("Groups").id_salt(("insp", &okey, "Groups")).default_open(st.inspector_mem.is_open(&okey, "Groups")).show(ui, |ui| {
         crate::docs::mark(ui, ui.available_rect_before_wrap(), "ui:groups");
-        let mut groups = st.tree.objects[id].groups.join(", ");
-        if ui.add(egui::TextEdit::singleline(&mut groups).hint_text("enemies, pickups").desired_width(f32::INFINITY)).changed() {
-            st.will_change("groups");
-            st.tree.objects[id].groups = groups.split(',').map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect();
-        }
+        groups_box(ui, st, id);
     });
     remember(st, &okey, "Groups", h.openness, now);
+}
+
+/// The Groups box: "enemies, pickups". What's typed stays as typed while the box is in use (the
+/// comma and space on the way to a second group too); the object's groups follow it.
+pub(crate) fn groups_box(ui: &mut egui::Ui, st: &mut EditorState, id: ObjectId) {
+    let list = |t: &str| t.split(',').map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect::<Vec<_>>();
+    let key = egui::Id::new(("groups box", id));
+    let now = &st.tree.objects[id].groups;
+    // (Typed text that no longer says what the object has, as after Undo, is dropped.)
+    let typed: Option<String> = ui.data(|d| d.get_temp(key)).filter(|t: &String| list(t) == *now);
+    let mut groups = typed.unwrap_or_else(|| now.join(", "));
+    let r = ui.add(egui::TextEdit::singleline(&mut groups).id_salt(key).hint_text("enemies, pickups").desired_width(f32::INFINITY));
+    if r.changed() {
+        let new = list(&groups);
+        if new != st.tree.objects[id].groups {
+            st.will_change("groups");
+            st.tree.objects[id].groups = new;
+        }
+    }
+    if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(key, groups));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(key));
+    }
 }
 
 /// The name the Properties panel remembers an object under: its blueprint and its path in it

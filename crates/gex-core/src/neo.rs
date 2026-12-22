@@ -124,6 +124,8 @@ pub const TRIGGERS: &[(&str, &str, &str)] = &[
     ("on_press_space", "Key pressed: space", "change the key in its name: on_press_a, on_press_left..."),
     ("on_mouse_pressed", "Mouse pressed", "a mouse button went down (button, x, y)"),
     ("on_clicked", "Clicked", "this 2D object was clicked (button)"),
+    ("on_click_held", "Held down", "every frame while a mouse button is held over this 2D object (button)"),
+    ("on_click_released", "Click released", "a mouse button came up over this 2D object (button)"),
     ("on_mouse_enter", "Mouse over", "the mouse went over this 2D object"),
     ("on_mouse_leave", "Mouse off", "the mouse went off this 2D object"),
     ("on_collide_start", "Starts touching", "this collider or body started touching another (other)"),
@@ -133,6 +135,7 @@ pub const TRIGGERS: &[(&str, &str, &str)] = &[
     ("on_pressed", "Button pressed", "on a Button: it was clicked"),
     ("on_tween_end", "Tween done", "a TWEEN on this object finished (property)"),
     ("on_animation_end", "Animation done", "a non-looping animation finished (name)"),
+    ("on_clip_end", "Clip done", "a clip of an Animator here finished (clip)"),
     ("on_achievement", "Achievement", "an achievement was unlocked (name)"),
     ("on_online", "Online reply", "an online service answered (service, what, ok, message)"),
 ];
@@ -179,6 +182,16 @@ pub fn to_jlb(sheet: &Sheet) -> (String, LineMap) {
     }
     for t in triggers {
         out.line(0, &format!("DEF {}({}) {{", t, trigger_inputs(t).join(", ")), None);
+        // The sheet's own variables its rows change, shared into the event (JLB would
+        // make new ones inside it).
+        let mut changed = Vec::new();
+        for e in sheet.events.iter().filter(|e| e.trigger.trim() == t) {
+            sets(e, sheet, &mut changed);
+        }
+        changed.retain(|n| !trigger_inputs(t).contains(&n.as_str()));
+        for n in &changed {
+            out.line(1, &format!("{} @= {} >> the script's own {}", n, n, n), None);
+        }
         for (i, e) in sheet.events.iter().enumerate() {
             if e.trigger.trim() == t {
                 event(&mut out, e, &[i], 1);
@@ -187,6 +200,24 @@ pub fn to_jlb(sheet: &Sheet) -> (String, LineMap) {
         out.line(0, "}", None);
     }
     (out.text, out.map)
+}
+
+/// The sheet's variables a row (and its sub-events) sets, each once.
+fn sets(e: &Event, sheet: &Sheet, out: &mut Vec<String>) {
+    if e.off {
+        return;
+    }
+    for a in &e.actions {
+        // (Typed lines follow JLB's own rules: GLOBAL hp += 1.)
+        let Act::Set { target, .. } = a else { continue };
+        let name = target.trim();
+        if sheet.variables.iter().any(|(v, _)| v.trim() == name) && !out.iter().any(|o| o == name) {
+            out.push(name.to_string());
+        }
+    }
+    for c in &e.children {
+        sets(c, sheet, out);
+    }
 }
 
 struct Out {
@@ -222,6 +253,8 @@ fn args(a: &[String]) -> String {
 pub fn cond_expr(c: &Cond) -> String {
     let e = match &c.kind {
         CondKind::Compare { left, op, right } => format!("{} {} {}", or_null(left), if op.trim().is_empty() { "==" } else { op.trim() }, or_null(right)),
+        // (A list of what's touched: true when there's anything in it.)
+        CondKind::Check { command, args: a } if command.trim() == "COLLIDING" => format!("LEN(COLLIDING({})) > 0", args(a)),
         CondKind::Check { command, args: a } => format!("{}({})", command.trim(), args(a)),
         CondKind::Code(x) => or_null(x).to_string(),
     };
@@ -346,6 +379,16 @@ DEF on_create() {
         assert_eq!(map.len(), jlb.lines().count());
         assert_eq!(map[6], Some(vec![0, 0]), "PRINT(\"far\") is the first row's sub-event");
         assert_eq!(map[14], Some(vec![1]));
+        // A row that changes the sheet's variable changes that one, not a new one in the event.
+        let mut sets = sheet.clone();
+        sets.events[0].children[0].actions.push(Act::Set { target: "speed".into(), op: "-=".into(), value: "1".into() });
+        let (jlb, map) = to_jlb(&sets);
+        assert!(jlb.contains("DEF on_step(dt) {\n\tspeed @= speed"), "{}", jlb);
+        assert_eq!(jlb.matches("@=").count(), 1);
+        assert_eq!(map.len(), jlb.lines().count());
+        // COLLIDING gives a list: a condition asks whether there's anything in it.
+        let c = Cond { kind: CondKind::Check { command: "COLLIDING".into(), args: vec!["".into()] }, not: true };
+        assert_eq!(cond_expr(&c), "!(LEN(COLLIDING()) > 0)");
         // Kept as text and read back the same.
         assert_eq!(parse(&to_text(&sheet)).unwrap(), sheet);
         assert!(source("res://a.neo", to_text(&sheet)).contains("DEF on_create()"));

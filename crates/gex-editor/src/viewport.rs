@@ -249,6 +249,14 @@ fn editor_overlay(st: &EditorState, list: &RenderList, cams: &Cameras) -> Overla
     o
 }
 
+/// The 3D objects that draw nothing of their own (lights, cameras, empty objects, bodies,
+/// colliders...) and where they are. Not the blueprint's root.
+fn marked_3d(tree: &gex_core::BlueprintTree) -> Vec<(ObjectId, Vec3)> {
+    use ObjectKind as K;
+    let mark = |k: K| matches!(k, K::Camera3D | K::Light3D | K::Object3D | K::Body3D | K::Collider3D | K::Particles3D);
+    tree.walk().into_iter().filter(|id| Some(*id) != tree.root && mark(tree.objects[*id].kind)).map(|id| (id, tree.pivot(id))).collect()
+}
+
 /// The object under a point in the view.
 fn pick(st: &EditorState, list: &RenderList, cams: &Cameras, screen: Vec2) -> Option<ObjectId> {
     let tree = &st.tree;
@@ -263,6 +271,14 @@ fn pick(st: &EditorState, list: &RenderList, cams: &Cameras, screen: Vec2) -> Op
                 if best.is_none_or(|b| t < b.0) {
                     best = Some((t, m.object));
                 }
+            }
+        }
+        // Objects with nothing of their own to see are picked by their marker (or their middle),
+        // when nothing is in front of it.
+        for (id, p) in marked_3d(tree) {
+            let t = (p - o).dot(d.normalize_or_zero()) / d.length().max(1e-6);
+            if t > 0.0 && best.is_none_or(|b| t < b.0) && free(id) && cams.world_3d_to_screen(p).is_some_and(|s| s.distance(screen) < 10.0) {
+                best = Some((t, id));
             }
         }
         return best.map(|b| b.1);
@@ -448,6 +464,9 @@ fn pick_box(st: &EditorState, list: &RenderList, cams: &Cameras, a: Vec2, b: Vec
                 })
                 .collect();
             take(m.object, &pts);
+        }
+        for (id, p) in marked_3d(&st.tree) {
+            take(id, &cams.world_3d_to_screen(p).into_iter().collect::<Vec<_>>());
         }
     } else {
         let s2 = |p: Vec2| cams.world_2d_to_screen(p);
@@ -1172,14 +1191,14 @@ fn drop_asset(st: &mut EditorState, path: &str, at: Vec3) {
             st.set_blueprint_3d(true);
         }
         place(st, id);
-        st.selected = Some(id);
+        st.select(Some(id));
         st.mode_3d = true;
     } else if gex_assets::formats::is_audio(&lower) {
         st.will_change("drop");
         let mut n = Object::new("Sound", ObjectKind::Sound);
         n.props.insert("stream".into(), Variant::Res(path.to_string()));
         let id = st.tree.add(st.tree.root, n);
-        st.selected = Some(id);
+        st.select(Some(id));
     } else if gex_assets::image_load::is_image(&lower) {
         st.will_change("drop");
         let name: String = path.rsplit('/').next().unwrap_or("Sprite").split('.').next().unwrap_or("Sprite").to_string();
@@ -1195,7 +1214,7 @@ fn drop_asset(st: &mut EditorState, path: &str, at: Vec3) {
             id
         };
         place(st, id);
-        st.selected = Some(id);
+        st.select(Some(id));
     } else {
         st.status = format!("{} can't be placed in a blueprint yet", path);
     }
@@ -1332,6 +1351,37 @@ mod tests {
         frame(&mut st, vec![egui::Event::PointerMoved(egui::pos2(500.0, 500.0)), button(false)], None);
         frame(&mut st, vec![egui::Event::PointerMoved(egui::pos2(200.0, 200.0))], Some(Vec2::new(200.0, 200.0)));
         assert_eq!(st.tree.objects[map].text("tiles"), "", "nothing painted");
+        let _ = gex_core::disk::remove_dir_all(&dir);
+    }
+
+    /// Lights and other objects that draw nothing are picked by their marker, unless something
+    /// is in front of them.
+    #[test]
+    fn lights_and_empty_objects_are_picked_in_3d() {
+        use gex_core::ObjectKind as K;
+        let dir = std::env::temp_dir().join(format!("gex-pick3d-{}", gex_core::disk::pid()));
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        crate::templates::create_demo(&dir).unwrap();
+        let mut st = crate::state::EditorState::new(gex_core::project::Project::open(&dir).unwrap());
+        st.new_blueprint_file("res://blueprints", K::Object3D).unwrap();
+        st.mode_3d = true;
+        let root = st.tree.root;
+        let cams = Cameras::for_editor(true, &st.cam2, &st.cam3, [800, 600]);
+        let at = |st: &crate::state::EditorState, p: Vec2| pick(st, &gex_core::render::extract(&st.tree), &cams, p);
+        let (o, d) = cams.ray(Vec2::new(200.0, 150.0));
+        for k in [K::Light3D, K::Object3D, K::Body3D] {
+            let id = st.add_child(root, k);
+            st.tree.objects[id].transform.position = o + d.normalize() * 5.0;
+            assert_eq!(at(&st, Vec2::new(204.0, 150.0)), Some(id), "{:?}", k);
+            assert_eq!(at(&st, Vec2::new(300.0, 150.0)), None);
+            let wall = st.add_child(root, K::Mesh3D);
+            st.tree.objects[wall].transform.position = o + d.normalize() * 3.0;
+            assert_eq!(at(&st, Vec2::new(200.0, 150.0)), Some(wall), "what's in front");
+            for i in [id, wall] {
+                st.select(Some(i));
+                st.delete_selected();
+            }
+        }
         let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

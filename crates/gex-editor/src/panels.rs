@@ -65,11 +65,7 @@ pub fn add_picked(st: &mut EditorState, pick: ObjectPick, parent: Option<ObjectI
         ObjectPick::Custom(ref res) => {
             // Where + Object puts things: under `parent`, or at the top of the blueprint.
             let before = st.selected;
-            st.selected = parent.or(st.tree.root);
-            let id = st.instance_blueprint(res);
-            if id.is_none() {
-                st.selected = before;
-            }
+            let id = st.instance_blueprint_in(res, parent);
             return id.or(before).or(st.tree.root).unwrap_or_default();
         }
     };

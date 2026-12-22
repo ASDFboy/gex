@@ -396,6 +396,7 @@ impl Renderer {
             texts: HashMap::new(),
             frame_no: 0,
             canvases: HashMap::new(),
+            canvas_wait: HashMap::new(),
             post_custom: HashMap::new(),
         }
     }

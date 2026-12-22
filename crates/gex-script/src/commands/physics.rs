@@ -44,14 +44,35 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
                 None | Some(Value::Null) => None,
                 v => Some(target(st, v)?),
             };
+            // Before the first physics step (in on_create) the bodies are only just being made.
+            if !st.physics.stepped && st.physics.early_wanted(st.tree.rev) {
+                crate::world::tile_statics(st);
+                st.physics.look_early(&st.tree);
+            }
+            let physics = st.physics.seen();
             let mask = match a.get(ign_i + 1) {
-                Some(Value::Text(t)) => st.physics.layers.bits(t, u32::MAX),
+                Some(Value::Text(t)) => physics.layers.bits(t, u32::MAX),
                 _ => u32::MAX,
             };
             let hit = if three {
-                st.physics.raycast_3d(glam::Vec3::new(n(0), n(1), n(2)), glam::Vec3::new(n(3), n(4), n(5)), max, ignore, mask)
+                physics.raycast_3d(glam::Vec3::new(n(0), n(1), n(2)), glam::Vec3::new(n(3), n(4), n(5)), max, ignore, mask)
             } else {
-                st.physics.raycast_2d(glam::Vec2::new(n(0), n(1)), glam::Vec2::new(n(2), n(3)), max, ignore, mask)
+                physics.raycast_2d(glam::Vec2::new(n(0), n(1)), glam::Vec2::new(n(2), n(3)), max, ignore, mask)
+            };
+            // Asked for: Collider2Ds / Collider3Ds too, whichever is nearer.
+            let hit = if truthy(a.get(ign_i + 2), false) {
+                let (from, dir) = if three { (glam::Vec3::new(n(0), n(1), n(2)), glam::Vec3::new(n(3), n(4), n(5))) } else { (glam::Vec3::new(n(0), n(1), 0.0), glam::Vec3::new(n(2), n(3), 0.0)) };
+                let mask = match a.get(ign_i + 1) {
+                    Some(Value::Text(t)) => st.physics.layers.bits(t, u32::MAX),
+                    _ => u32::MAX,
+                };
+                let area = crate::world::raycast_colliders(st, from, dir, max, ignore, mask, three);
+                match (hit, area) {
+                    (Some(h), Some(a)) => Some(if a.distance < h.distance { a } else { h }),
+                    (h, a) => h.or(a),
+                }
+            } else {
+                hit
             };
             Ok(match hit {
                 None => Value::Null,

@@ -335,37 +335,37 @@ impl Runner {
                 let next = game.st.borrow_mut().change_blueprint.take();
                 if let Some(res) = next {
                     let mut logs = game.take_logs();
-                    // Settings scripts changed last for the whole run, across blueprints.
-                    let (fade, title, graphics, display, physics, actions) = {
-                        let st = game.st.borrow();
-                        (st.fade.clone(), (st.window_title.clone(), st.window.clone()), st.project.config.graphics.clone(), st.project.config.display.clone(), st.physics.settings.clone(), st.input.actions.clone())
-                    };
-                    // Achievements and online sign-ins carry on too.
-                    let online = game.st.borrow_mut().online.take();
-                    // A multiplayer game carries on in the next blueprint.
-                    let net = {
-                        let mut st = game.st.borrow_mut();
-                        let old = st.blueprint.clone();
-                        st.net.take().map(|mut n| {
-                            n.change_level(&old);
-                            n
-                        })
-                    };
                     match project.read_text(&res).and_then(|t| blueprint::load(&t, &|p: &str| project.read_text(p)).map_err(|e| e.0)) {
                         Ok(t) => {
+                            // Settings scripts changed last for the whole run, across blueprints
+                            // (but not PAUSE and TIME_SCALE: each blueprint starts running).
+                            let (fade, title, graphics, display, physics) = {
+                                let st = game.st.borrow();
+                                (st.fade.clone(), (st.window_title.clone(), st.window.clone()), st.project.config.graphics.clone(), st.project.config.display.clone(), st.physics.settings.clone())
+                            };
+                            // Achievements and online sign-ins carry on too.
+                            let online = game.st.borrow_mut().online.take();
+                            // A multiplayer game carries on in the next blueprint.
+                            let net = {
+                                let mut st = game.st.borrow_mut();
+                                let old = st.blueprint.clone();
+                                st.net.take().map(|mut n| {
+                                    n.change_level(&old);
+                                    n
+                                })
+                            };
                             let mut next = Game::new(project.clone(), t, Some(cancel.clone()));
                             next.carry_over(game);
                             *game = next;
                             if let Some((bp, debug)) = &self.debugging {
                                 let st = game.st.clone();
-            game.set_pause_hook(pause_hook(st, bp.clone(), tx.clone(), debug.clone(), cancel.clone()));
+                                game.set_pause_hook(pause_hook(st, bp.clone(), tx.clone(), debug.clone(), cancel.clone()));
                             }
                             let mut st = game.st.borrow_mut();
                             (st.window_title, st.window) = title;
                             st.project.config.graphics = graphics;
                             st.project.config.display = display;
                             st.physics.settings = physics;
-                            st.input.actions = actions;
                             st.blueprint = res.clone();
                             st.net = net;
                             if online.is_some() {
@@ -374,7 +374,13 @@ impl Runner {
                             // The fade comes back in from its color.
                             st.fade = fade.map(|f| crate::world::Fade { to_blueprint: None, time: 0.0, ..f });
                         }
-                        Err(e) => logs.push(LogLine { kind: LogKind::Error, text: format!("CHANGE_BLUEPRINT {}: {}", res, e), file: None, line: 0, details: String::new() }),
+                        Err(e) => {
+                            logs.push(LogLine { kind: LogKind::Error, text: format!("CHANGE_BLUEPRINT {}: {}", res, e), file: None, line: 0, details: String::new() });
+                            // Nothing to go to: the game carries on where it is, and the screen
+                            // comes back from the fade.
+                            let mut st = game.st.borrow_mut();
+                            st.fade = st.fade.take().map(|f| crate::world::Fade { to_blueprint: None, time: 0.0, ..f });
+                        }
                     }
                     game.st.borrow_mut().logs.extend(logs);
                 }

@@ -199,7 +199,7 @@ pub fn search(ui: &mut egui::Ui, st: &mut EditorState) {
                 // The object the line belongs to is selected.
                 if let Some(name) = text.split("name: \"").nth(1).and_then(|r| r.split('"').next()) {
                     if let Some(id) = st.tree.find_named(name) {
-                        st.selected = Some(id);
+                        st.select(Some(id));
                     }
                 }
             }

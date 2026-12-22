@@ -120,6 +120,40 @@ impl EditorState {
         self.game_breakpoints.set_watches(self.watches.clone());
     }
 
+    /// A script's text changed from `old` to `new`: breakpoints below the change stay on their
+    /// lines of code (lines added or removed above move them).
+    pub fn move_breakpoints(&mut self, res: &str, old: &str, new: &str) {
+        let Some(lines) = self.breakpoints.get(res).filter(|b| !b.is_empty()) else { return };
+        let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+        if a.len() == b.len() {
+            return;
+        }
+        let same = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+        let after = a[same..].iter().rev().zip(b[same..].iter().rev()).take_while(|(x, y)| x == y).count();
+        // Lines (from 1) of the old text: up to `same` stay, the last `after` move along, those in
+        // the changed part stay by their place in it, as long as it has one.
+        let (end, by) = (a.len() - after, b.len() as isize - a.len() as isize);
+        // (Breaking a line at its start pushes it down: nothing of the old text was changed.)
+        let place = |l: usize| -> usize {
+            if l > end {
+                (l as isize + by).max(1) as usize
+            } else {
+                l.min((b.len() - after).max(1))
+            }
+        };
+        let moved: std::collections::BTreeSet<usize> = lines.iter().map(|l| place(*l)).collect();
+        if moved == *lines {
+            return;
+        }
+        let conds: Vec<(usize, String)> = self.bp_conditions.iter().filter(|((r, _), _)| r == res).map(|((_, l), c)| (*l, c.clone())).collect();
+        self.bp_conditions.retain(|(r, _), _| r != res);
+        for (l, c) in conds {
+            self.bp_conditions.insert((res.to_string(), place(l)), c);
+        }
+        self.breakpoints.insert(res.to_string(), moved);
+        self.sync_breakpoints();
+    }
+
     /// The text of a script: the open buffer if it's open, else the file.
     pub fn script_text(&self, res: &str) -> String {
         match self.scripts.get(res) {
@@ -151,15 +185,24 @@ impl EditorState {
         let kept = self.project.dir.join(".trash").join(stamp.to_string()).join(res.trim_start_matches("res://"));
         let _ = gex_core::disk::create_dir_all(kept.parent().unwrap());
         gex_core::disk::write(&kept, &text).map_err(|e| e.to_string())?;
-        let jlb = gex_core::neo::source(res, text);
+        let jlb = gex_core::neo::source(res, text.clone());
         let jlb = jlb.replacen(">> Made from a neoScript: change the sheet, not this.", &format!(">> Made from the neoScript {}.", gex_core::neo::script_name(res)), 1);
         let dir = res.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_else(|| "res:/".into());
-        let dir = if dir.ends_with(':') { format!("{}/", dir) } else { dir };
+        let dir = if dir.ends_with(":/") { format!("{}/", dir) } else { dir };
         let name = crate::files::free_name(&self.project, &dir, &format!("{}.jlb", gex_core::neo::script_name(res))).ok_or("no free name")?;
         let new_name = name.rsplit('/').next().unwrap_or(&name).to_string();
         gex_core::disk::write(&path, jlb).map_err(|e| e.to_string())?;
         self.scripts.remove(res);
-        let new = self.rename_asset(res, &new_name)?;
+        let new = match self.rename_asset(res, &new_name) {
+            Ok(n) => n,
+            Err(e) => {
+                let _ = gex_core::disk::write(&path, &text);
+                return Err(e);
+            }
+        };
+        // (Undo takes the renaming and the new text back together.)
+        self.file_undo.pop();
+        self.file_undo.push(FileOp::Converted { old: res.to_string(), new: new.clone(), text });
         self.open_script(&new, None);
         Ok(new)
     }

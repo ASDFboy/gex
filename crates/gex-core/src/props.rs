@@ -346,7 +346,7 @@ pub fn info(kind: ObjectKind, k: &str) -> PropInfo {
         (Sound, "pan") => p(&[], Some((-1.0, 1.0)), "Left (-1) or right (1) speaker, 0 both."),
         (Sound, "spatial") => p(&[], None, "Quieter the further it is from the camera (or listener), and in the speaker on its side."),
         (Sound, "range") => p(&[], None, "With spatial on: how far away it can still be heard (0: 1000 pixels in 2D, 25 metres in 3D)."),
-        (Sound, "echo") => p(&[], Some((0.0, 1.0)), "An echo this loud (0: none), for caves and halls."),
+        (Sound, "echo") => p(&[], Some((0.0, 1.0)), "An echo this loud (0: none), for caves and halls. Set before the sound starts."),
         (Sound, "echo_delay") => p(&[], Some((0.02, 1.0)), "Seconds before the echo comes back."),
         (Animator, "clips") => p(&[], None, "The clips file (.janim) with its animations, made in the Timeline."),
         (Animator, "speed") => p(&[], Some((0.0, 4.0)), "How fast its clips play: 1 as made."),

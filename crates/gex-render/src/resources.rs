@@ -528,6 +528,46 @@ impl Renderer {
         key
     }
 
+    /// What's drawn into canvases this frame, in order: this frame's drawing, and before it what
+    /// waited for a picture that has loaded since (see CanvasWait). True: drawn with whatever is
+    /// loaded, however much that is.
+    pub(crate) fn canvas_draws<'a>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vfs: &Vfs, now: &'a [gex_core::render::CanvasDraw], sprite_pixel: bool) -> Vec<(std::borrow::Cow<'a, gex_core::render::CanvasDraw>, bool)> {
+        use std::borrow::Cow;
+        let mut out = Vec::new();
+        for c in now {
+            let Some(cv) = self.canvases.get(&c.key) else { continue };
+            let fresh = cv.fresh;
+            let busy = !c.sprites.is_empty() || !c.labels.is_empty() || !c.lines.is_empty();
+            if !self.canvas_wait.is_empty() {
+                if c.clear || fresh {
+                    // Cleared since: what waited would be gone anyway.
+                    self.canvas_wait.remove(&c.key);
+                } else if let Some(mut w) = self.canvas_wait.remove(&c.key) {
+                    if busy {
+                        w.draws.push(c.clone());
+                    }
+                    let late = self.frame_no - w.since > CANVAS_WAIT;
+                    let mut ready = true;
+                    for s in w.draws.iter().flat_map(|d| &d.sprites) {
+                        let pixel = s.pixel.unwrap_or(sprite_pixel);
+                        self.request_texture(device, queue, vfs, &s.texture, pixel, true);
+                        ready &= self.texture_ready(&s.texture, pixel) || s.texture.starts_with(gex_core::video::PREFIX);
+                    }
+                    if ready || late {
+                        out.extend(w.draws.into_iter().map(|d| (Cow::Owned(d), true)));
+                    } else {
+                        self.canvas_wait.insert(c.key.clone(), w);
+                    }
+                    continue;
+                }
+            }
+            if busy || c.clear || fresh {
+                out.push((Cow::Borrowed(c), false));
+            }
+        }
+        out
+    }
+
     /// Makes (or remakes, at a new size) a canvas.
     pub(crate) fn ensure_canvas(&mut self, device: &wgpu::Device, key: &str, size: [u32; 2]) {
         let size = [size[0].clamp(1, 8192), size[1].clamp(1, 8192)];

@@ -1297,8 +1297,7 @@ pub fn extract(tree: &BlueprintTree) -> RenderList {
             ObjectKind::Canvas2D => {
                 let (w, h) = (n.num("width", 256.0).clamp(1.0, 8192.0) as u32, n.num("height", 256.0).clamp(1.0, 8192.0) as u32);
                 let key = canvas_key(id);
-                let mut c = tint(n, tint_down, n.color("color"));
-                c[3] *= n.num("opacity", 1.0) as f32;
+                let c = tint(n, tint_down, n.color("color"));
                 out.sprites.push(Sprite {
                     object: id,
                     model,

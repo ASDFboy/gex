@@ -12,6 +12,12 @@ impl Game {
     /// One frame of the game.
     pub fn step(&mut self, input: FrameInput) {
         self.profile = input.profile.then(HashMap::new);
+        {
+            // (Before on_create runs: what it draws into canvases is kept.)
+            let mut st = self.st.borrow_mut();
+            st.canvas_draws.clear();
+            st.canvas_clear.clear();
+        }
         self.start();
         let real_dt = input.dt.clamp(0.0, 0.25);
         let moved;
@@ -33,13 +39,12 @@ impl Game {
             // While paused, the objects that still run see real time; the rest is frozen.
             dt = if paused { real_dt } else { real_dt * st.time_scale.max(0.0) };
             st.dt = dt;
+            st.real_time += real_dt;
             if !paused {
                 st.time += dt;
             }
             st.draws.clear();
             st.draws_screen.clear();
-            st.canvas_draws.clear();
-            st.canvas_clear.clear();
         }
         // The frame, in the project's order (Assets → Sequence; the default is gex_core::sequence::FRAME).
         let frame = self.st.borrow().project.config.sequence.frame();
@@ -65,12 +70,8 @@ impl Game {
                 Slot::Engine(Engine::Videos) => self.videos(),
                 Slot::Script(Stage::Tweens) => self.tweens_stage(dt),
                 Slot::Engine(Engine::Clips) => self.play_clips(dt as f32),
-                Slot::Script(Stage::Waits) => {
-                    if !self.st.borrow().paused {
-                        self.run_tasks();
-                    }
-                }
-                Slot::Engine(Engine::CameraSound) => self.camera_sound_stage(dt),
+                Slot::Script(Stage::Waits) => self.run_tasks(dt),
+                Slot::Engine(Engine::CameraSound) => self.camera_sound_stage(dt, real_dt),
                 Slot::Script(Stage::Conditions) => self.conditions(),
                 Slot::Engine(Engine::Queue) => self.drain(),
             }
@@ -178,8 +179,8 @@ impl Game {
         }
     }
 
-    fn camera_sound_stage(&mut self, dt: f64) {
-        self.camera_and_fade(dt as f32);
+    fn camera_sound_stage(&mut self, dt: f64, real_dt: f64) {
+        self.camera_and_fade(dt as f32, real_dt as f32);
         {
             // Sound objects report whether they're still playing.
             let mut st = self.st.borrow_mut();
@@ -225,6 +226,7 @@ impl Game {
                     }
                     if let Some(id) = st.audio.by_object.get(&i).copied() {
                         st.audio.set_volume(id, vol);
+                        st.audio.set_pitch(id, n.num("pitch", 1.0) as f32);
                     }
                 }
                 st.tree.objects[i].props.insert("playing".into(), Variant::Bool(p));

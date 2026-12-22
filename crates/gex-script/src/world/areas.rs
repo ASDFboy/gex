@@ -334,6 +334,14 @@ pub(super) fn area_of(tree: &BlueprintTree, layers: &crate::physics::Layers, has
                 AreaShape::exact3(at(), p3::shape::SharedShape::cylinder(h / 2.0, r))
             } else {
                 let half = glam::Vec3::new(n.num("width", 1.0) as f32, n.num("height", 1.0) as f32, n.num("depth", 1.0) as f32) / 2.0;
+                // Turned: its own box, checked exactly. (Straight, or by quarter turns, the box
+                // around it is the same box and quicker.)
+                let r3 = glam::Mat3::from_quat(rot);
+                let straight = [r3.x_axis, r3.y_axis, r3.z_axis].iter().all(|a| a.abs().max_element() > 0.99999);
+                if !straight {
+                    let h = half * scale.abs();
+                    return Some(Area { owner, src: id, body, solid: false, groups, shape: AreaShape::exact3(at(), p3::shape::SharedShape::cuboid(h.x, h.y, h.z)) });
+                }
                 let (mut lo, mut hi) = (glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN));
                 for k in 0..8 {
                     let c = glam::Vec3::new(if k & 1 == 0 { -half.x } else { half.x }, if k & 2 == 0 { -half.y } else { half.y }, if k & 4 == 0 { -half.z } else { half.z });
@@ -529,4 +537,36 @@ pub fn aabb(tree: &BlueprintTree, id: ObjectId) -> [f32; 4] {
         r[3] = r[3].max(p.y);
     }
     r
+}
+
+/// The first Collider2D (or Collider3D, `three`) along a line, for RAYCAST when a script asks
+/// for colliders. As with touches, a collider without scripts speaks for its parent.
+pub(crate) fn raycast_colliders(st: &WorldState, from: glam::Vec3, dir: glam::Vec3, max: f32, ignore: Option<ObjectId>, mask: u32, three: bool) -> Option<crate::physics::RayHit> {
+    let dir = dir.normalize_or_zero();
+    if dir == glam::Vec3::ZERO {
+        return None;
+    }
+    let tree = &st.tree;
+    let has_scripts = |o: ObjectId| tree.get(o).is_some_and(|n| !n.scripts.is_empty());
+    let kind = if three { ObjectKind::Collider3D } else { ObjectKind::Collider2D };
+    let mut best: Option<crate::physics::RayHit> = None;
+    for &id in tree.of_kinds(&[kind]).iter() {
+        if tree.objects[id].kind != kind {
+            continue;
+        }
+        let Some(a) = area_of(tree, &st.physics.layers, &has_scripts, id) else { continue };
+        if a.groups.0 & mask == 0 || ignore.is_some_and(|i| i == a.owner || i == a.src) {
+            continue;
+        }
+        let max = best.as_ref().map_or(max, |b| b.distance);
+        let hit = if three {
+            a.shape.as_parry3().and_then(|(pose, s)| s.cast_ray_and_get_normal(&pose, &p3::query::Ray::new(p3::math::Vector::new(from.x, from.y, from.z), p3::math::Vector::new(dir.x, dir.y, dir.z)), max, true)).map(|h| (h.time_of_impact, glam::Vec3::new(h.normal.x, h.normal.y, h.normal.z)))
+        } else {
+            a.shape.as_parry2().and_then(|(pose, s)| s.cast_ray_and_get_normal(&pose, &p2::query::Ray::new(p2::math::Vector::new(from.x, from.y), p2::math::Vector::new(dir.x, dir.y)), max, true)).map(|h| (h.time_of_impact, glam::Vec3::new(h.normal.x, h.normal.y, 0.0)))
+        };
+        if let Some((distance, normal)) = hit {
+            best = Some(crate::physics::RayHit { object: a.owner, point: from + dir * distance, normal, distance });
+        }
+    }
+    best
 }

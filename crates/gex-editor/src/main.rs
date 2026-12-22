@@ -64,6 +64,8 @@ mod inspector_mem;
 mod color_pick;
 mod outside;
 mod undo_steps;
+#[cfg(test)]
+mod fixed_tests;
 mod bg;
 #[cfg(target_arch = "wasm32")]
 mod web;

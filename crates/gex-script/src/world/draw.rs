@@ -45,7 +45,8 @@ impl Game {
             cam.center += jolt;
         }
         if let Some(cam) = &mut list.camera3d {
-            cam.world = glam::Mat4::from_translation(glam::Vec3::new(jolt.x, jolt.y, 0.0) * 0.01) * cam.world;
+            // (Across what the camera sees, whichever way it looks.)
+            cam.world *= glam::Mat4::from_translation(glam::Vec3::new(jolt.x, jolt.y, 0.0) * 0.01);
         }
         if let Some(f) = &st.fade {
             let mut c = f.color;

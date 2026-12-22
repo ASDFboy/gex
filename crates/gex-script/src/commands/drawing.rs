@@ -49,12 +49,18 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
                 look(&mut s, o);
                 s
             };
+            // An outline's color with the alpha option.
+            let faded = |mut c: [f32; 4]| {
+                c[3] *= opt_num(o, "alpha", 1.0) as f32;
+                c
+            };
             match name {
                 "DRAW_RECT" => {
                     let (x, y, w, h, color) = (n(0), n(1), n(2), n(3), color_arg(a.get(4)));
                     if truthy(a.get(5), true) {
                         out.push(Draw::Sprite(Box::new(shape(x, y, w, h, glam::Vec2::ZERO, color, ""))));
                     } else {
+                        let color = faded(color);
                         let m = place(x, y, rot, sx, sy);
                         let p = [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]].map(|q: [f32; 2]| {
                             let v = m.transform_point3(glam::Vec3::new(q[0], q[1], 0.0));
@@ -70,11 +76,21 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
                     if truthy(a.get(4), true) {
                         out.push(Draw::Sprite(Box::new(shape(x, y, r * 2.0, r * 2.0, glam::Vec2::splat(0.5), color, "@circle"))));
                     } else {
+                        let color = faded(color);
+                        // (Turned and stretched like a filled one.)
+                        let m = (sx != 1.0 || sy != 1.0).then(|| place(x, y, rot, sx, sy));
+                        let at = |t: f32| match &m {
+                            Some(m) => {
+                                let v = m.transform_point3(glam::Vec3::new(r * t.cos(), r * t.sin(), 0.0));
+                                [v.x, v.y]
+                            }
+                            None => [x + r * t.cos(), y + r * t.sin()],
+                        };
                         let k = 32;
                         for i in 0..k {
                             let a0 = i as f32 / k as f32 * std::f32::consts::TAU;
                             let a1 = (i + 1) as f32 / k as f32 * std::f32::consts::TAU;
-                            out.push(Draw::Line { a: [x + r * a0.cos(), y + r * a0.sin()], b: [x + r * a1.cos(), y + r * a1.sin()], color });
+                            out.push(Draw::Line { a: at(a0), b: at(a1), color });
                         }
                     }
                 }

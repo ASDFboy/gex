@@ -2583,3 +2583,236 @@ fn polygon_colliders_touch_polygons_and_circles() {
     logs.sort();
     assert_eq!(logs, ["A B", "B A"], "{:?}", logs);
 }
+
+// ---- fixed bugs that shouldn't come back ----
+
+/// Runs a small game: `frames` at `fps`, `each` before each frame; gives what it printed (and errors).
+fn play(name: &str, files: &[(&str, &str)], fps: f64, frames: usize, mut each: impl FnMut(usize, &mut Game) -> (Vec<&'static str>, Vec<&'static str>)) -> (Game, Vec<String>) {
+    let pr = project(name, files);
+    let mut g = Game::from_blueprint(pr, "res://main.jblueprint", None).unwrap();
+    let mut out = Vec::new();
+    for i in 0..frames {
+        let (keys, buttons) = each(i, &mut g);
+        g.frame(1.0 / fps, keys.into_iter().map(String::from).collect(), [5.0; 2], buttons.into_iter().map(String::from).collect());
+        out.extend(g.take_logs().into_iter().map(|l| l.text));
+    }
+    (g, out)
+}
+
+fn blueprint_of(kids: &str) -> String {
+    format!("(format: 3, root: (name: \"Root\", kind: Some(Object2D), scripts: [\"res://main.jlb\"], children: [{}]))", kids)
+}
+
+fn idle(_: usize, _: &mut Game) -> (Vec<&'static str>, Vec<&'static str>) {
+    Default::default()
+}
+
+/// MOVE in on_step goes as far at every frame rate, and two in one step add up, in 2D and 3D.
+#[test]
+fn moves_add_up_at_any_frame_rate() {
+    for fps in [30.0, 60.0, 144.0, 240.0] {
+        let n = fps as usize;
+        let two_d = blueprint_of("(name: \"K\", kind: Some(Body2D), props: {\"body\": Text(\"kinematic\")}, scripts: [\"res://k.jlb\"])");
+        let (g, log) = play("moves-2d", &[("main.jblueprint", &two_d), ("main.jlb", ""), ("k.jlb", "DEF on_step(dt) {\n MOVE(NULL, 60 * dt, 0)\n MOVE(NULL, 40 * dt, 50 * dt)\n}")], fps, n, idle);
+        let p = g.tree().objects[g.tree().find_path(None, "Root/K").unwrap()].transform.position;
+        assert!((p.x - 100.0).abs() < 4.0 && (p.y - 50.0).abs() < 2.0, "{} fps: {} {:?}", fps, p, log);
+        let three_d = "(format: 3, root: (name: \"Root\", kind: Some(Object3D), children: [(name: \"K\", kind: Some(Body3D), props: {\"body\": Text(\"kinematic\")}, scripts: [\"res://k.jlb\"])]))";
+        let (g, log) = play("moves-3d", &[("main.jblueprint", three_d), ("k.jlb", "DEF on_step(dt) {\n MOVE(NULL, 6 * dt, 0, 0)\n MOVE(NULL, 4 * dt, 0, 0)\n}")], fps, n, idle);
+        let p = g.tree().objects[g.tree().find_path(None, "Root/K").unwrap()].transform.position;
+        assert!((p.x - 10.0).abs() < 0.4, "{} fps in 3D: {} {:?}", fps, p, log);
+    }
+}
+
+/// Paused: clicks stop for what's paused; START tasks go on for what isn't.
+#[test]
+fn pausing_holds_clicks_but_not_the_menus_tasks() {
+    let bp = blueprint_of("(name: \"S\", kind: Some(Sprite2D), props: {\"width\": Num(100.0), \"height\": Num(100.0)}, scripts: [\"res://s.jlb\"]), (name: \"M\", kind: Some(Object2D), groups: [\"while_paused\"], scripts: [\"res://m.jlb\"]), (name: \"W\", kind: Some(Object2D), scripts: [\"res://w.jlb\"])");
+    let task = |w: &str| format!("DEF job() {{\n WAIT(0.1)\n PRINT(\"{} waited\")\n}}\nDEF on_create() {{ START job() }}", w);
+    let files = [("main.jblueprint", bp.as_str()), ("main.jlb", "DEF on_create() { PAUSE(TRUE) }"), ("s.jlb", "DEF on_clicked(b) { PRINT(\"clicked\") }"), ("m.jlb", &task("menu")), ("w.jlb", &task("world"))];
+    let (_, log) = play("paused-things", &files, 60.0, 40, |i, _| (vec![], if i == 5 { vec!["left"] } else { vec![] }));
+    assert_eq!(log, ["menu waited"], "nothing paused ran");
+    // Not paused: clicked, and both tasks.
+    let mut files = files;
+    files[1].1 = "";
+    let (_, log) = play("paused-not", &files, 60.0, 40, |i, _| (vec![], if i == 5 { vec!["left"] } else { vec![] }));
+    for want in ["clicked", "menu waited", "world waited"] {
+        assert!(log.iter().any(|l| l == want), "{} {:?}", want, log);
+    }
+}
+
+/// ANIMATE every frame leaves a finished animation at its end; a negative speed plays it
+/// backwards and ends too.
+#[test]
+fn finished_animations_stay_finished_and_backwards_ones_end() {
+    let bp = |fps: f32| blueprint_of(&format!("(name: \"S\", kind: Some(Sprite2D), props: {{\"animations\": Text(\"die=0-3\"), \"hframes\": Num(4.0), \"animation\": Text(\"die\"), \"anim_loop\": Bool(false), \"anim_fps\": Num({:?})}}, scripts: [\"res://s.jlb\"])", fps));
+    let every = "DEF on_step(dt) { ANIMATE(NULL, \"die\") }\nDEF on_animation_end(a) { PRINT(\"end \" + frame) }";
+    let (_, log) = play("anim-every-frame", &[("main.jblueprint", &bp(20.0)), ("main.jlb", ""), ("s.jlb", every)], 60.0, 90, idle);
+    assert_eq!(log, ["end 3"]);
+    let (_, log) = play("anim-backwards", &[("main.jblueprint", &bp(-20.0)), ("main.jlb", ""), ("s.jlb", "DEF on_animation_end(a) { PRINT(\"end \" + frame) }")], 60.0, 90, idle);
+    assert_eq!(log, ["end 0"]);
+    // Asked again a while later: it plays again.
+    let twice = "t = 0\nDEF on_step(dt) {\n GLOBAL t += 1\n IF t == 1 OR t == 40 { ANIMATE(NULL, \"die\") }\n}\nDEF on_animation_end(a) { PRINT(\"end \" + frame) }";
+    let (_, log) = play("anim-again", &[("main.jblueprint", &bp(20.0)), ("main.jlb", ""), ("s.jlb", twice)], 60.0, 90, idle);
+    assert_eq!(log, ["end 3", "end 3"]);
+}
+
+/// RAYCAST finds bodies in on_create already, and stops at colliders only when asked to
+/// (one without scripts speaks for its parent).
+#[test]
+fn rays_before_the_first_step_and_at_colliders() {
+    let bp = blueprint_of("(name: \"Area\", kind: Some(Collider2D), transform: Some((position: (100.0, 0.0, 0.0)))), (name: \"Wall\", kind: Some(Body2D), transform: Some((position: (300.0, 0.0, 0.0))), props: {\"body\": Text(\"static\")})");
+    let ray = "DEF look(w) {\n h = RAYCAST(0, 0, 1, 0, 1000)\n a = RAYCAST(0, 0, 1, 0, 1000, NULL, NULL, TRUE)\n PRINT(w + NAME_OF(h.object) + \" \" + NAME_OF(a.object))\n}\nDEF on_create() { look(\"create \") }\nn = 0\nDEF on_step(dt) {\n GLOBAL n += 1\n IF n == 5 { look(\"later \") }\n}";
+    let (_, log) = play("rays-early", &[("main.jblueprint", &bp), ("main.jlb", ray)], 60.0, 8, idle);
+    assert_eq!(log, ["create Wall Root", "later Wall Root"]);
+}
+
+/// A 3D area turned 45 degrees is its own box, not the bigger straight one around it.
+#[test]
+fn turned_3d_areas_are_their_own_size() {
+    let bit = |n: &str, x: f32, z: f32| format!("(name: \"{}\", kind: Some(Object3D), transform: Some((position: ({:?}, 0.0, {:?}))), children: [(name: \"C\", kind: Some(Collider3D), props: {{\"width\": Num(0.2), \"height\": Num(0.2), \"depth\": Num(0.2)}})])", n, x, z);
+    let bp = blueprint_of(&format!("(name: \"Wall\", kind: Some(Object3D), transform: Some((rotation: (0.0, 45.0, 0.0))), children: [(name: \"C\", kind: Some(Collider3D), props: {{\"width\": Num(10.0), \"height\": Num(1.0), \"depth\": Num(0.2)}})]), {}, {}", bit("Off", 3.0, 3.0), bit("On", 3.0, -3.0)));
+    let (_, log) = play("areas-turned", &[("main.jblueprint", &bp), ("main.jlb", "n = 0\nDEF on_step(dt) {\n GLOBAL n += 1\n IF n == 3 { PRINT(LEN(COLLIDING(\"Off\")) + \" \" + LEN(COLLIDING(\"On\"))) }\n}")], 60.0, 5, idle);
+    assert_eq!(log, ["0 1"]);
+}
+
+/// Reloading while playing: a script that failed to load comes to life once fixed, a new
+/// $variable is 0, and scripts that IMPORT the changed one are loaded again.
+#[test]
+fn reloading_reaches_every_script_it_should() {
+    let write = |g: &Game, f: &str, t: &str| gex_core::disk::write(g.st.borrow().project.dir.join(f), t).unwrap();
+    let (_, log) = play("reload-broken", &[("main.jblueprint", &blueprint_of("")), ("main.jlb", "hp = nothing_here\nDEF on_step(dt) { }")], 60.0, 20, |i, g| {
+        if i == 10 {
+            write(g, "main.jlb", "$speed\nDEF on_create() { PRINT(\"made\") }\nn = 0\nDEF on_step(dt) {\n GLOBAL n += 1\n IF n == 3 { PRINT(\"runs \" + $speed) }\n}");
+            g.reload_script("res://main.jlb");
+        }
+        Default::default()
+    });
+    assert!(log.contains(&"made".to_string()) && log.contains(&"runs 0".to_string()), "{:?}", log);
+    let (_, log) = play("reload-import", &[("main.jblueprint", &blueprint_of("")), ("main.jlb", "IMPORT \"res://lib.jlb\"\nn = 0\nDEF on_step(dt) {\n GLOBAL n += 1\n IF n % 8 == 0 { PRINT(n + greet()) }\n}"), ("lib.jlb", "DEF greet() { RETURN \" old\" }")], 60.0, 17, |i, g| {
+        if i == 10 {
+            write(g, "lib.jlb", "DEF greet() { RETURN \" new\" }");
+            g.reload_script("res://lib.jlb");
+        }
+        Default::default()
+    });
+    assert!(log.contains(&"8 old".to_string()) && log.contains(&"16 new".to_string()), "{:?}", log);
+    let (_, log) = play("reload-dollar", &[("main.jblueprint", &blueprint_of("")), ("main.jlb", "n = 0\nDEF on_step(dt) { }")], 60.0, 12, |i, g| {
+        if i == 5 {
+            write(g, "main.jlb", "$jump\nn = 0\nDEF on_step(dt) {\n GLOBAL n += 1\n IF n == 3 { PRINT($jump + 1) }\n}");
+            g.reload_script("res://main.jlb");
+        }
+        Default::default()
+    });
+    assert!(log.contains(&"1".to_string()), "{:?}", log);
+}
+
+/// What's drawn into a canvas in on_create is in the first frame, its opacity counts once, and
+/// outlines take their options.
+#[test]
+fn canvases_and_outlines_draw_what_was_asked() {
+    let bp = blueprint_of("(name: \"C\", kind: Some(Canvas2D), props: {\"opacity\": Num(0.5)}, scripts: [\"res://c.jlb\"])");
+    let main = "DEF on_draw() {\n DRAW_CIRCLE(100, 100, 10, \"red\", FALSE, [scale: 3, alpha: 0.5])\n}";
+    let (mut g, log) = play("canvas-create", &[("main.jblueprint", &bp), ("main.jlb", main), ("c.jlb", "DEF on_create() {\n DRAW_RECT(0, 0, 10, 10, \"red\", TRUE, [target: self.id])\n}")], 60.0, 0, idle);
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+    let list = g.render_list();
+    assert!(list.canvases.iter().any(|c| !c.sprites.is_empty()), "{:?} {:?}", log, g.take_logs().iter().map(|l| l.text.clone()).collect::<Vec<_>>());
+    let c = list.sprites.iter().find(|s| s.texture.starts_with('@')).unwrap();
+    assert!((c.color[3] - 0.5).abs() < 1e-6, "{:?}", c.color);
+    let l = list.lines_2d.first().unwrap();
+    assert!((l.0[0] - 130.0).abs() < 0.1 && (l.2[3] - 0.5).abs() < 1e-6, "{:?}", l);
+}
+
+/// neoScript rows change the sheet's own variables, and COLLIDING works as a condition.
+#[test]
+fn neo_rows_change_their_variables() {
+    let neo = "(format: 1, variables: [(\"hp\", \"3\")], events: [(trigger: \"on_step\", conditions: [(kind: Check(command: \"COLLIDING\", args: [\"\"]))], actions: [Set(target: \"hp\", op: \"-=\", value: \"1\"), Call(command: \"PRINT\", args: [\"hp\"])])])";
+    let bp = blueprint_of("(name: \"N\", kind: Some(Collider2D), scripts: [\"res://n.neo\"]), (name: \"B\", kind: Some(Collider2D), transform: Some((position: (5.0, 0.0, 0.0))))");
+    let (_, log) = play("neo-vars", &[("main.jblueprint", &bp), ("main.jlb", ""), ("n.neo", neo)], 60.0, 3, idle);
+    assert_eq!(log[..2], ["2", "1"], "{:?}", log);
+}
+
+/// NET_SPAWN before the join is through: everyone gets the object once it is.
+#[test]
+fn objects_spawned_while_joining_are_shared() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let root = |s: &str| format!("(root: (name: \"Root\", kind: Some(Object2D), scripts: [\"res://{}.jlb\"]))", s);
+    let (hb, cb) = (root("host"), root("client"));
+    let host = format!("DEF on_create() {{ HOST_GAME({}) }}", port);
+    let client = format!("DEF on_create() {{\n JOIN_GAME(\"localhost:{}\")\n NET_SPAWN(\"res://p.jblueprint\", 50, 60)\n}}\nDEF on_connected(id) {{ NET_SPAWN(\"res://p.jblueprint\", 70, 80) }}", port);
+    let pr = project("net-early", &[("h.jblueprint", &hb), ("c.jblueprint", &cb), ("host.jlb", &host), ("client.jlb", &client), ("p.jblueprint", "(root: (name: \"P\", kind: Some(Sprite2D), scripts: [\"res://p.jlb\"]))"), ("p.jlb", "DEF on_step(dt) {\n IF IS_MINE() { x += 60 * dt }\n}")]);
+    let mut h = Game::from_blueprint(pr.clone(), "res://h.jblueprint", None).unwrap();
+    let mut c = Game::from_blueprint(pr, "res://c.jblueprint", None).unwrap();
+    h.st.borrow_mut().blueprint = "res://main.jblueprint".into();
+    c.st.borrow_mut().blueprint = "res://main.jblueprint".into();
+    let ys = |g: &Game| {
+        let t = g.tree();
+        let mut v: Vec<(i32, bool)> = t.walk().into_iter().filter(|i| t.objects[*i].name.starts_with('P')).map(|i| (t.objects[i].transform.position.y as i32, t.objects[i].transform.position.x > 90.0)).collect();
+        v.sort();
+        v
+    };
+    for _ in 0..240 {
+        h.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+        c.frame(1.0 / 60.0, HashSet::new(), [0.0; 2], HashSet::new());
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let errors: Vec<_> = h.take_logs().into_iter().chain(c.take_logs()).map(|l| l.text).collect();
+    assert_eq!((ys(&h), ys(&c)), (vec![(60, true), (80, true)], vec![(60, true), (80, true)]), "{:?}", errors);
+}
+
+/// Runs a game the way the player and editor do (its own thread, changing blueprints): what it
+/// printed, and the last frame's fade.
+fn play_through(name: &str, files: &[(&str, &str)], frames: usize, keys: impl Fn(usize) -> Vec<&'static str>) -> (Vec<String>, f32) {
+    use crate::thread::{FromGame, GameHandle};
+    let p = project(name, files);
+    let tree = gex_core::blueprint::load(&p.read_text("res://main.jblueprint").unwrap(), &|q: &str| p.read_text(q)).unwrap();
+    let mut h = GameHandle::start(p.clone(), tree, "res://main.jblueprint");
+    let (mut out, mut fade) = (Vec::new(), 0.0);
+    for i in 0..frames {
+        h.request_frame(crate::FrameInput { dt: 1.0 / 60.0, keys: keys(i).into_iter().map(String::from).collect(), ..Default::default() });
+        let mut got = false;
+        for _ in 0..20_000 {
+            for m in h.poll() {
+                if let FromGame::Frame { list, logs, .. } = m {
+                    out.extend(logs.into_iter().map(|l| l.text));
+                    fade = list.fade[3];
+                    got = true;
+                }
+            }
+            if got {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_micros(500));
+        }
+        assert!(got, "no frame {} came: {:?}", i, out);
+    }
+    h.stop();
+    (out, fade)
+}
+
+/// CHANGE_BLUEPRINT: a held key isn't pressed again, VOLUME stays, TIME_SCALE is normal again;
+/// it arrives with time stopped; and one that isn't there says so once, with no black screen.
+#[test]
+fn changing_blueprint_carries_on() {
+    let two = "(format: 3, root: (name: \"Two\", kind: Some(Object2D), scripts: [\"res://two.jlb\"]))";
+    let bp = blueprint_of("");
+    let go = |what: &str| format!("n = 0\nDEF on_step(dt) {{\n GLOBAL n += 1\n IF n == 10 {{ {} }}\n}}\nDEF on_press_space() {{ PRINT(\"one space\") }}", what);
+    let in_two = "n = 0\nDEF on_step(dt) {\n GLOBAL n += 1\n IF n == 3 { PRINT(\"two \" + ROUND(VOLUME() * 10) + \" \" + TIME_SCALE()) }\n}\nDEF on_press_space() { PRINT(\"two space\") }";
+    let (log, _) = play_through("change-held", &[("main.jblueprint", &bp), ("two.jblueprint", two), ("two.jlb", in_two), ("main.jlb", &go("VOLUME(0.3)\nTIME_SCALE(0.5)\nCHANGE_BLUEPRINT(\"res://two.jblueprint\")"))], 40, |i| if (4..30).contains(&i) || i > 34 { vec!["space"] } else { vec![] });
+    assert_eq!(log, ["one space", "two 3 1", "two space"]);
+    let (log, fade) = play_through("change-stopped", &[("main.jblueprint", &bp), ("two.jblueprint", two), ("two.jlb", in_two), ("main.jlb", &go("TIME_SCALE(0)\nCHANGE_BLUEPRINT(\"res://two.jblueprint\", 0.1)"))], 60, |_| vec![]);
+    assert_eq!((log, fade), (vec!["two 10 1".to_string()], 0.0));
+    let (log, fade) = play_through("change-missing", &[("main.jblueprint", &bp), ("main.jlb", &go("CHANGE_BLUEPRINT(\"res://typo.jblueprint\", 0.1)"))], 60, |_| vec![]);
+    assert_eq!((log.len(), fade), (1, 0.0), "{:?}", log);
+    assert!(log[0].contains("typo"), "{:?}", log);
+}
+
+/// SHAKE moves a 3D camera across what it sees, whichever way it looks (not into it).
+#[test]
+fn shaking_a_3d_camera_goes_across_its_view() {
+    let bp = "(format: 3, root: (name: \"Root\", kind: Some(Object3D), scripts: [\"res://main.jlb\"], children: [(name: \"Cam\", kind: Some(Camera3D), transform: Some((position: (3.0, 1.0, 2.0), rotation: (0.0, 90.0, 0.0))))]))";
+    let (g, log) = play("shake-3d", &[("main.jblueprint", bp), ("main.jlb", "DEF on_create() { SHAKE(500, 10) }")], 60.0, 5, idle);
+    let cam = g.render_list().camera3d.expect("the camera").world;
+    let off = cam.w_axis.truncate() - gex_core::glam::Vec3::new(3.0, 1.0, 2.0);
+    let ahead = cam.z_axis.truncate().normalize();
+    assert!(off.length() > 0.01 && off.dot(ahead).abs() < 1e-3, "{:?} {:?} {:?}", off, ahead, log);
+}

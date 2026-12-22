@@ -75,6 +75,21 @@ pub struct Tag {
     pub name: String,
     pub from: usize,
     pub to: usize,
+    /// An animation that isn't every frame from `from` to `to` once ("0,2,0,3", "3,1"): its
+    /// frames in order, counted from `from`. It stays that while the tag covers as many frames.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<u32>,
+}
+
+impl Tag {
+    /// Its frames, in the order they play.
+    pub fn frames(&self) -> Vec<u32> {
+        let (a, b) = (self.from.min(self.to) as u32, self.from.max(self.to) as u32);
+        if self.order.iter().max() == Some(&(b - a)) {
+            return self.order.iter().map(|o| a + o).collect();
+        }
+        (a..=b).collect()
+    }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -310,7 +325,7 @@ impl Doc {
         let mut d = Doc::new(a.w, a.h);
         d.layers = a.layers.iter().map(|l| Layer { name: l.name.clone(), visible: l.visible, opacity: l.opacity, blend: l.blend, tiles: l.tiles.clone() }).collect();
         d.cels = a.frames.iter().map(|f| f.cels.iter().map(|c| c.clone().unwrap_or_else(|| vec![0; n])).collect()).collect();
-        d.tags = a.tags.iter().map(|t| Tag { name: t.name.replace([' ', ';', '=', ','], "_"), from: t.from as usize, to: t.to as usize }).collect();
+        d.tags = a.tags.iter().map(|t| Tag { name: t.name.replace([' ', ';', '=', ','], "_"), from: t.from as usize, to: t.to as usize, order: Vec::new() }).collect();
         let ms: Vec<u16> = a.frames.iter().map(|f| f.ms).collect();
         let avg = ms.iter().map(|m| *m as u32).sum::<u32>() / ms.len().max(1) as u32;
         d.fps = if avg > 0 { (1000.0 / avg as f32).clamp(0.5, 60.0) } else { 8.0 };
@@ -353,7 +368,7 @@ impl Doc {
 
     /// The `animations` text a Sprite2D takes ("idle=0-3; run=4-9").
     pub fn animations(&self) -> String {
-        let a: Vec<(String, Vec<u32>)> = self.tags.iter().map(|t| (t.name.clone(), (t.from.min(t.to) as u32..=t.to.max(t.from) as u32).collect())).collect();
+        let a: Vec<(String, Vec<u32>)> = self.tags.iter().map(|t| (t.name.clone(), t.frames())).collect();
         crate::sprites::write(&a)
     }
 

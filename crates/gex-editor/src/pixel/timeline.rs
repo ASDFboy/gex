@@ -73,7 +73,7 @@ pub(super) fn timeline_ui(ui: &mut egui::Ui, ed: &mut Ed) {
         if ui.button("+ Tag").tip(format!("Names frames {}-{} as an animation (Shift+click frame numbers to pick several)", a, b)).clicked() {
             ed.checkpoint();
             let n = ed.doc.tags.len() + 1;
-            ed.doc.tags.push(Tag { name: format!("anim{}", n), from: a, to: b });
+            ed.doc.tags.push(Tag { name: format!("anim{}", n), from: a, to: b, order: Vec::new() });
             ed.tag_edit = Some((ed.doc.tags.len() - 1, format!("anim{}", n)));
             ed.touched();
         }

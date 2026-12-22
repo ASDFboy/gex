@@ -62,13 +62,16 @@ pub(super) fn gif_frames(bytes: &[u8]) -> Option<Doc> {
     Some(d)
 }
 
-/// Tags from a picture's animations ("idle=0-3; run=4-9"): runs of frames only.
+/// Tags from a picture's animations ("idle=0-3; run=4-9").
 pub(super) fn tags_of(animations: &str, frames: usize) -> Vec<Tag> {
     crate::sprites::parse(animations)
         .into_iter()
         .filter_map(|(name, f)| {
-            let (a, b) = (*f.first()? as usize, *f.last()? as usize);
-            (a < frames).then(|| Tag { name, from: a, to: b.min(frames - 1) })
+            let (a, b) = (*f.iter().min()?, *f.iter().max()?);
+            // (A frame past the picture's last: what there is of it.)
+            let plain = f.iter().copied().eq(a..=b) || b as usize >= frames;
+            let order = if plain { Vec::new() } else { f.iter().map(|x| x - a).collect() };
+            ((a as usize) < frames).then(|| Tag { name, from: a as usize, to: (b as usize).min(frames - 1), order })
         })
         .collect()
 }

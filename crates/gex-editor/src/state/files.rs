@@ -101,6 +101,12 @@ impl EditorState {
         if let Some(x) = swap(&self.asset_dir) {
             self.asset_dir = x;
         }
+        // The project's settings in memory (main blueprint, icon, splash...), or the next save
+        // of them would write the old name back.
+        if let Some(cfg) = ron::to_string(&self.project.config).ok().and_then(|t| crate::files::replace_ref(&t, old, &new)).and_then(|t| ron::from_str(&t).ok()) {
+            self.project.config = cfg;
+        }
+        self.base_cache.borrow_mut().clear();
         // A blueprint's main object is named after it, and keeps up with a new name.
         if let (Some(a), Some(b)) = (old.strip_suffix(".jblueprint"), new.strip_suffix(".jblueprint")) {
             let (a, b) = (a.rsplit('/').next().unwrap_or(a).to_string(), b.rsplit('/').next().unwrap_or(b).to_string());
@@ -409,12 +415,23 @@ impl EditorState {
 
     /// Undoes the newest file change from the Assets panel.
     pub fn undo_file_op(&mut self) {
+        if self.playing.is_some() {
+            self.status = "stop the game to undo a file change".into();
+            return;
+        }
         let Some(op) = self.file_undo.pop() else { return };
         let depth = self.file_undo.len();
         let r = match &op {
             FileOp::Renamed { old, new } => {
                 self.rename_asset(new, old).map(|_| ())
             }
+            FileOp::Converted { old, new, text } => self.rename_asset(new, old).and_then(|_| {
+                self.scripts.remove(old);
+                let to = self.project.res_to_path(old).ok_or("not a project path")?;
+                // (The JLB, with what was changed in it since, stays in Earlier versions.)
+                crate::backups::keep(&self.project.dir, old, &to, text.as_bytes());
+                gex_core::disk::write(&to, text).map_err(|e| e.to_string())
+            }),
             FileOp::Trashed { res, at, fixed, open } => match self.project.res_to_path(res) {
                 Some(to) if to.fs_exists() => Err(format!("{} exists again, so it wasn't put back", res)),
                 Some(to) => {

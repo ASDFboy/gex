@@ -36,3 +36,6 @@ paths:
 - Hierarchy: Filter box (names, shows what matches are in), Shift+click range, Ctrl+click toggle; drop on a row's top/bottom edge = before/after, middle = child; the selection moves together. Eye/lock on hover (`editor_hidden`/`editor_locked` props, inherited by children): hidden = not drawn while editing (game unaffected), locked = view clicks/boxes pass through.
 - View: drag on empty space = box select (Ctrl adds); F (`bp.frame`) shows the selection; Local switch (`bp.local`) = Move/Rotate along the object's own axes.
 - Properties with several selected: a change goes to each selected object that has that property (`edit_like`), one undo step.
+- Placing a blueprint with a placed one selected puts it beside it, not inside (`instance_blueprint`; `instance_blueprint_in` for an explicit parent). Anything that adds or finds an object ends with `st.select(...)`, never `st.selected = `.
+- The Timeline's preview is not an edit: `timeline::end_preview` puts the blueprint back before any change, save, tab switch or play. Scrubbing by hand is an edit (its pose is what + Key records).
+- Closing the window with unsaved changes asks (`EditorApp::before_closing`); closing a tab (cross or Ctrl+W) saves it.

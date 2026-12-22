@@ -303,6 +303,8 @@ pub struct Audio {
     /// Each sound's own volume (before `master`), the music's too, so changing the master
     /// volume reaches sounds that are already playing.
     volumes: HashMap<u64, f32>,
+    /// Each playing sound's pitch, when it was given one.
+    pitches: HashMap<u64, f32>,
     /// Each playing sound's balance.
     pans: HashMap<u64, Arc<AtomicU32>>,
     next: u64,
@@ -315,7 +317,7 @@ pub struct Audio {
 
 impl Default for Audio {
     fn default() -> Self {
-        Audio { device: None, tried: false, players: HashMap::new(), by_object: HashMap::new(), music: None, volumes: HashMap::new(), pans: HashMap::new(), next: 1, master: 1.0, cache: HashMap::new(), held: None }
+        Audio { device: None, tried: false, players: HashMap::new(), by_object: HashMap::new(), music: None, volumes: HashMap::new(), pitches: HashMap::new(), pans: HashMap::new(), next: 1, master: 1.0, cache: HashMap::new(), held: None }
     }
 }
 
@@ -389,6 +391,7 @@ impl Audio {
         self.players.insert(id, player);
         self.volumes.insert(id, volume);
         self.pans.insert(id, pan);
+        self.pitches.insert(id, pitch);
         Ok(id)
     }
 
@@ -493,6 +496,30 @@ impl Audio {
         }
     }
 
+    /// A playing sound's pitch (a Sound object's `pitch`, changed while it plays).
+    pub fn set_pitch(&mut self, id: u64, pitch: f32) {
+        let Some(was) = self.pitches.get_mut(&id).filter(|p| **p != pitch) else { return };
+        *was = pitch;
+        if let Some(p) = self.players.get(&id) {
+            p.set_speed(pitch.max(0.01));
+        }
+    }
+
+    /// Moving to the next blueprint: the music plays on, and so do the sounds of the objects
+    /// that come along (`moved`: which object each is now). The rest stop.
+    pub fn next_blueprint(&mut self, moved: &HashMap<gex_core::ObjectId, gex_core::ObjectId>) {
+        self.by_object = std::mem::take(&mut self.by_object).into_iter().filter_map(|(o, s)| Some((*moved.get(&o)?, s))).collect();
+        let kept: std::collections::HashSet<u64> = self.by_object.values().copied().collect();
+        self.players.retain(|id, p| {
+            let keep = kept.contains(id);
+            if !keep {
+                p.stop();
+            }
+            keep
+        });
+        self.tidy();
+    }
+
     /// A sound's own volume (the music's too, by its id); the master volume multiplies it.
     pub fn set_volume(&mut self, id: u64, v: f32) {
         if !self.volumes.contains_key(&id) {
@@ -545,6 +572,7 @@ impl Audio {
         let mut live: std::collections::HashSet<u64> = self.players.keys().copied().collect();
         live.insert(self.music_id());
         self.pans.retain(|k, _| live.contains(k));
+        self.pitches.retain(|k, _| live.contains(k));
         self.volumes.retain(|k, _| live.contains(k));
         self.by_object.retain(|_, id| live.contains(id));
     }
@@ -568,6 +596,28 @@ mod tests {
             a.players.insert(id, p);
         }
         id
+    }
+
+    #[test]
+    fn the_next_blueprint_keeps_the_music_and_the_sounds_that_come_along() {
+        let mut a = Audio::default();
+        a.set_master(0.5);
+        let mut ids = gex_core::BlueprintTree::new();
+        let mut object = || ids.add(None, gex_core::Object::new("S", gex_core::ObjectKind::Sound));
+        let (kept, gone, now) = (object(), object(), object());
+        let (s, t, m) = (fake(&mut a, 0.8, false), fake(&mut a, 0.8, false), fake(&mut a, 0.5, true));
+        for i in [s, t] {
+            a.players[&i].append(rodio::source::Zero::new(2.try_into().unwrap(), 44100.try_into().unwrap())); // (still playing)
+        }
+        a.by_object.insert(kept, s);
+        a.by_object.insert(gone, t);
+        a.next_blueprint(&[(kept, now)].into());
+        assert_eq!((a.players.contains_key(&s), a.players.contains_key(&t), a.music_id(), a.master), (true, false, m, 0.5));
+        assert_eq!(a.by_object.get(&now), Some(&s));
+        // A Sound's pitch, changed while it plays.
+        a.pitches.insert(s, 1.0);
+        a.set_pitch(s, 1.5);
+        assert_eq!(a.players[&s].speed(), 1.5);
     }
 
     #[test]

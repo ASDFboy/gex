@@ -101,6 +101,12 @@ impl Interp {
         }
     }
 
+    /// Reads this file afresh the next time it's loaded, even if it looks unchanged (what a host
+    /// makes of its text can depend on other files).
+    pub fn forget_parsed(&mut self, path: &Path) {
+        self.parsed.remove(path);
+    }
+
     /// The names of a loaded file's functions (its own and those it IMPORTed).
     pub fn env_funcs(env: &Env) -> Vec<Rc<str>> {
         env.borrow().iter().filter(|(_, s)| s.borrow().is_func()).map(|(k, _)| k.clone()).collect()

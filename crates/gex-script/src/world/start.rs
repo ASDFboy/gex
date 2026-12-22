@@ -10,6 +10,7 @@ impl Game {
             tree,
             input: Input { actions: project.config.actions.clone(), ..Default::default() },
             time: 0.0,
+            real_time: 0.0,
             dt: 0.0,
             project: project.clone(),
             logs: Vec::new(),
@@ -47,6 +48,7 @@ impl Game {
             cursor_hidden: false,
             post_values: [0.0; 4],
             anims: HashMap::new(),
+            anim_asked: HashMap::new(),
             anim_blends: HashMap::new(),
             mesh_colliders: HashMap::new(),
             tile_boxes: HashMap::new(),
@@ -91,7 +93,7 @@ impl Game {
                 crate::commands::online(&mut w);
             }
         }
-        Game { stats: FrameStats::default(), profile: None, it, st, scripts: HashMap::default(), physics_acc: 0.0,
+        Game { stats: FrameStats::default(), profile: None, it, st, scripts: HashMap::default(), physics_acc: 0.0, task_clock: 0.0,
             started: false, carried: HashSet::new(), hovered: HashSet::new(), part_names: HashMap::new(), hovered_parts: HashMap::new(), handler_index: HashMap::new(), index_key: (u64::MAX, 0), scripts_rev: 0 }
     }
 
@@ -111,13 +113,26 @@ impl Game {
                 self.it.shared.insert(k, s);
             }
         }
-        self.carry_persistent(old);
+        // The keys and buttons held as the blueprint changed are still held, not pressed again.
+        // (Not where the mouse is: on_mouse_moved tells the new blueprint.)
+        {
+            let ost = old.st.borrow();
+            let mut st = self.st.borrow_mut();
+            st.input = Input { down: ost.input.down.clone(), mouse_down: ost.input.mouse_down.clone(), actions: ost.input.actions.clone(), ..Default::default() };
+            st.nav_stick = ost.nav_stick;
+        }
+        let moved = self.carry_persistent(old);
+        // The music and the volume carry on, and what came along keeps its sounds.
+        let mut audio = std::mem::take(&mut old.st.borrow_mut().audio);
+        audio.next_blueprint(&moved);
+        self.st.borrow_mut().audio = audio;
     }
 
     /// Objects marked `persistent` (like GameMaker's) come along into the new blueprint, under
     /// its root, with their children: their scripts keep their variables and their timers keep
     /// running; on_create doesn't run again.
-    pub(super) fn carry_persistent(&mut self, old: &mut Game) {
+    /// Gives which object each one is now.
+    pub(super) fn carry_persistent(&mut self, old: &mut Game) -> HashMap<ObjectId, ObjectId> {
         let tops: Vec<ObjectId> = {
             let ost = old.st.borrow();
             let t = &ost.tree;
@@ -135,10 +150,10 @@ impl Game {
                 })
                 .collect()
         };
-        if tops.is_empty() {
-            return;
-        }
         let mut map: HashMap<ObjectId, ObjectId> = HashMap::new();
+        if tops.is_empty() {
+            return map;
+        }
         {
             let ost = old.st.borrow();
             let mut st = self.st.borrow_mut();
@@ -163,6 +178,7 @@ impl Game {
             self.carried.insert(*n);
         }
         self.scripts_rev += 1;
+        map
     }
 
     /// Loads a blueprint file as a fresh game.
@@ -237,7 +253,7 @@ impl Game {
             let mut st = self.st.borrow_mut();
             let auto: Vec<(ObjectId, String)> = st.tree.walk().into_iter().filter(|i| st.tree.objects[*i].kind == ObjectKind::Animator && !st.tree.objects[*i].text("autoplay").is_empty()).map(|i| (i, st.tree.objects[i].text("autoplay").to_string())).collect();
             for (id, clip) in auto {
-                st.clips_playing.insert(id, (clip, 0.0));
+                st.clips_playing.insert(id, (clip, CLIP_START));
             }
         }
         let ids = self.st.borrow().tree.walk();
@@ -406,6 +422,37 @@ impl Game {
         }
     }
 
+    /// Loads a script on the objects that have it but where it couldn't be loaded before (a
+    /// mistake in it, now put right): it starts like on a new object, on_create and all.
+    fn attach_missing(&mut self, res: &str) -> usize {
+        if !self.started {
+            return 0;
+        }
+        let missing: Vec<ObjectId> = {
+            let st = self.st.borrow();
+            let count = |id: &ObjectId| self.scripts.get(id).map_or(0, |l| l.iter().filter(|s| s.res == res).count());
+            st.tree.walk().into_iter().filter(|id| st.tree.objects[*id].scripts.iter().filter(|s| *s == res).count() > count(id)).collect()
+        };
+        let mut done = 0;
+        for id in missing {
+            let st = self.st.clone();
+            let Some(inst) = load_script(&st, &mut self.it, id, res) else { continue };
+            let Some(order) = self.st.borrow().tree.get(id).map(|n| n.scripts.clone()) else { continue };
+            // In its place among the object's scripts.
+            let list = self.scripts.entry(id).or_default();
+            let place = |r: &str| order.iter().position(|s| s == r).unwrap_or(usize::MAX);
+            let at = list.iter().position(|s| place(&s.res) > place(res)).unwrap_or(list.len());
+            list.insert(at, inst);
+            self.scripts_rev += 1;
+            self.run_one(id, at, "on_create", vec![]);
+            done += 1;
+        }
+        if done > 0 {
+            self.drain();
+        }
+        done
+    }
+
     /// This frame's handler times (when profiling), into the stats.
     pub fn take_profile(&mut self) {
         if let Some(p) = self.profile.take() {
@@ -419,8 +466,32 @@ impl Game {
     }
 
     /// Loads a changed script again on every object that uses it, keeping the values of
-    /// outside variables it still has (so a running game keeps its state).
+    /// outside variables it still has (so a running game keeps its state). The scripts that
+    /// IMPORT or LOAD it are loaded again too, and objects it had failed to load on get it now.
     pub fn reload_script(&mut self, res: &str) -> usize {
+        let Some(path) = self.st.borrow().project.res_to_path(res) else { return 0 };
+        let mut done = self.reload_file(res);
+        // Every script in use, by file, and which of them take this one in.
+        let mut others: Vec<String> = Vec::new();
+        for n in self.st.borrow().tree.objects.values() {
+            for s in &n.scripts {
+                if s != res && !others.contains(s) {
+                    others.push(s.clone());
+                }
+            }
+        }
+        others.sort();
+        for o in others {
+            let file = self.st.borrow().project.res_to_path(&o);
+            if let Some(f) = file.filter(|f| crate::casing::takes_in(f, &path)) {
+                self.it.forget_parsed(&f);
+                done += self.reload_file(&o);
+            }
+        }
+        done
+    }
+
+    fn reload_file(&mut self, res: &str) -> usize {
         let Some(path) = self.st.borrow().project.res_to_path(res) else { return 0 };
         let handlers = scan_handlers(&path);
         let users: Vec<(ObjectId, usize)> = self
@@ -428,8 +499,17 @@ impl Game {
             .iter()
             .flat_map(|(id, list)| list.iter().enumerate().filter(|(_, s)| s.res == res).map(move |(i, _)| (*id, i)))
             .collect();
+        // $variables new in it start at 0, as when it's first loaded.
+        let vars = gex_core::object::script_vars(&crate::casing::source(&path.to_string_lossy(), gex_core::fs::read_to_string(&path).unwrap_or_default()));
         let mut done = 0;
         for (id, i) in users {
+            if let Some(n) = self.st.borrow_mut().tree.objects.get_mut(id) {
+                for v in &vars {
+                    if !n.props.contains_key(v) {
+                        n.props.insert(v.clone(), Variant::Num(0.0));
+                    }
+                }
+            }
             let old = self.scripts[&id][i].env.clone();
             let (me, before) = self.self_table(id);
             self.st.borrow_mut().current = Some(id);
@@ -453,6 +533,7 @@ impl Game {
                 Err(f) => self.report(&f, res),
             }
         }
+        done += self.attach_missing(res);
         if done > 0 {
             self.st.borrow_mut().log(LogKind::Info, format!("reloaded {} on {} {}", res, done, if done == 1 { "object" } else { "objects" }));
         }

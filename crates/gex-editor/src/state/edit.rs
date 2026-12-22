@@ -9,6 +9,7 @@ impl EditorState {
         if self.playing.is_some() {
             return;
         }
+        crate::timeline::end_preview(self);
         // Inside a drag: its one step already holds the tree from before.
         match &self.open_change {
             Some((w, _)) if w == what => return,
@@ -36,6 +37,7 @@ impl EditorState {
         if self.playing.is_some() {
             return;
         }
+        crate::timeline::end_preview(self);
         self.end_change(false);
         self.mark_overrides();
         self.mark_pending = true;
@@ -63,6 +65,11 @@ impl EditorState {
     }
 
     pub fn undo(&mut self) {
+        // While playing, the blueprint being edited isn't what's shown.
+        if self.playing.is_some() {
+            return;
+        }
+        crate::timeline::end_preview(self);
         self.end_change(false);
         self.mark_overrides();
         self.mark_pending = false;
@@ -73,6 +80,10 @@ impl EditorState {
         }
     }
     pub fn redo(&mut self) {
+        if self.playing.is_some() {
+            return;
+        }
+        crate::timeline::end_preview(self);
         self.end_change(false);
         self.mark_overrides();
         self.mark_pending = false;
@@ -129,13 +140,22 @@ impl EditorState {
         id
     }
 
+    /// Places a blueprint in this one: in the selected object, or beside it when that's itself
+    /// a placed blueprint (so placing several in a row puts them next to each other).
     pub fn instance_blueprint(&mut self, res: &str) -> Option<ObjectId> {
-        if Some(res) == self.blueprint_res.as_deref() {
-            self.log(LogKind::Error, "a blueprint can't contain itself");
+        let on = self.selected.filter(|s| self.tree.contains(*s));
+        let parent = on.map(|s| self.instance_owner(s).and_then(|o| self.tree.objects[o].parent).unwrap_or(s));
+        self.instance_blueprint_in(res, parent)
+    }
+
+    /// Places a blueprint under `parent` (None: the root).
+    pub fn instance_blueprint_in(&mut self, res: &str, parent: Option<ObjectId>) -> Option<ObjectId> {
+        if let Some(e) = self.would_contain_itself(res) {
+            self.log(LogKind::Error, e);
             return None;
         }
         self.will_change("instance");
-        let parent = self.selected.or(self.tree.root);
+        let parent = parent.or(self.tree.root);
         let reader = |p: &str| self.project.read_text(p);
         let mut tree = std::mem::take(&mut self.tree);
         let r = blueprint::instance(&mut tree, parent, res, &reader);
@@ -147,7 +167,7 @@ impl EditorState {
                 let taken: Vec<String> = self.tree.objects[id].parent.map(|p| self.tree.objects[p].children.iter().filter(|c| **c != id).map(|c| self.tree.objects[*c].name.clone()).collect()).unwrap_or_default();
                 let name = std::iter::once(stem.clone()).chain((2..).map(|i| format!("{}{}", stem, i))).find(|n| !taken.contains(n)).unwrap_or(stem);
                 self.tree.objects[id].name = name;
-                self.selected = Some(id);
+                self.select(Some(id));
                 Some(id)
             }
             Err(e) => {
@@ -157,10 +177,58 @@ impl EditorState {
         }
     }
 
+    /// Why blueprint `res` can't be placed in the one being edited: it is that one, or holds it
+    /// somewhere (neither would open again). None: it can.
+    pub(crate) fn would_contain_itself(&self, res: &str) -> Option<String> {
+        let me = self.blueprint_res.as_deref()?;
+        if res == me {
+            return Some("a blueprint can't contain itself".into());
+        }
+        fn inside(d: &blueprint::ObjectDesc, out: &mut Vec<String>) {
+            out.extend(d.instance.clone());
+            d.children.iter().chain(d.overrides.values().flat_map(|o| &o.children)).for_each(|c| inside(c, out));
+        }
+        let mut seen: Vec<(String, Option<usize>)> = vec![(res.to_string(), None)];
+        let mut at = 0;
+        while at < seen.len() {
+            let r = seen[at].0.clone();
+            let mut found = Vec::new();
+            if let Some(f) = self.project.read_text(&r).ok().and_then(|t| blueprint::parse(&t).ok()) {
+                inside(&f.root, &mut found);
+            }
+            // (Open in another tab: with its unsaved changes too.)
+            if let Some(d) = self.docs.iter().find(|d| d.blueprint_res.as_deref() == Some(r.as_str())) {
+                found.extend(d.tree.objects.iter().filter_map(|(_, n)| n.instance_of.clone()));
+            }
+            for f in found {
+                if f == me {
+                    let short = |r: &str| r.rsplit('/').next().unwrap_or(r).trim_end_matches(".jblueprint").to_string();
+                    let mut way = vec![short(&r)];
+                    let mut i = seen[at].1;
+                    while let Some(k) = i {
+                        way.push(short(&seen[k].0));
+                        i = seen[k].1;
+                    }
+                    way.reverse();
+                    return Some(format!("{} can't go in {}: it has {} in it already ({} -> {})", short(res), short(me), short(me), way.join(" -> "), short(me)));
+                }
+                if !seen.iter().any(|(s, _)| *s == f) {
+                    seen.push((f, Some(at)));
+                }
+            }
+            at += 1;
+        }
+        None
+    }
+
     /// Saves a branch as its own blueprint file, then puts an instance of that file where the
     /// branch was (so the branch can be reused in other blueprints and stays in sync).
     pub fn save_branch_as_blueprint(&mut self, id: ObjectId) -> Option<String> {
         let n = self.tree.get(id)?;
+        if n.parent.is_none() {
+            self.status = "the root is this whole blueprint already: pick an object in it".into();
+            return None;
+        }
         if n.from_instance {
             self.status = "this object belongs to an instanced blueprint; open that blueprint to change it".into();
             return None;
@@ -212,8 +280,7 @@ impl EditorState {
                 } else if parent.is_none() {
                     self.tree.root = Some(new_id);
                 }
-                self.selection.clear();
-                self.selected = Some(new_id);
+                self.select(Some(new_id));
                 self.log(LogKind::Info, format!("saved the branch as {}", res));
                 Some(res)
             }
@@ -230,12 +297,15 @@ impl EditorState {
             return;
         }
         self.will_change("make local");
-        let mut all = Vec::new();
-        self.tree.walk_from(id, &mut all);
-        for n in all {
+        self.tree.objects[id].instance_of = None;
+        let mut all = vec![id];
+        while let Some(n) = all.pop() {
             let object = &mut self.tree.objects[n];
-            object.instance_of = None;
             object.from_instance = false;
+            // (A blueprint placed inside it stays one, following its own file.)
+            if object.instance_of.is_none() {
+                all.extend(object.children.iter().copied());
+            }
         }
     }
 
@@ -260,6 +330,21 @@ impl EditorState {
         }
         self.will_change(&format!("name {:?}", id));
         self.tree.objects[id].name = name.to_string();
+        self.own_name(id);
+    }
+
+    /// Objects side by side have names of their own (scripts find them by path): one just given
+    /// a name that's taken gets a free one like it.
+    pub fn own_name(&mut self, id: ObjectId) {
+        if !self.tree.contains(id) {
+            return;
+        }
+        let own = self.tree.free_name(id);
+        let n = &mut self.tree.objects[id];
+        if own != n.name {
+            self.status = format!("there's already a {} beside it, so it's called {}", n.name, own);
+            n.name = own;
+        }
     }
 
     /// Copies the selected objects (for Ctrl+V / Edit → Paste); gives the text for the clipboard.
@@ -341,12 +426,7 @@ impl EditorState {
             }
             if self.tree.reparent(m, to, index) {
                 let local = self.tree.global_matrix(to).inverse() * world;
-                let (s2, r, t) = local.to_scale_rotation_translation();
-                let (ry, rx, rz) = r.to_euler(gex_core::glam::EulerRot::YXZ);
-                let tr = &mut self.tree.objects[m].transform;
-                tr.position = t;
-                tr.scale = s2;
-                tr.rotation = gex_core::glam::Vec3::new(rx.to_degrees(), ry.to_degrees(), rz.to_degrees());
+                self.tree.objects[m].transform.set_from_matrix(local);
                 index = index.map(|i| i + 1);
             }
         }
@@ -419,11 +499,21 @@ impl EditorState {
         ron::ser::to_string_pretty(&descs, ron::ser::PrettyConfig::new().struct_names(false)).ok()
     }
 
+    fn desc_contains_me(&self, d: &blueprint::ObjectDesc) -> Option<String> {
+        d.instance.as_deref().and_then(|i| self.would_contain_itself(i)).or_else(|| d.children.iter().find_map(|c| self.desc_contains_me(c)))
+    }
+
     /// Pastes objects copied with `copy_text` (here or from another blueprint) next to the selection.
     pub fn paste_text(&mut self, text: &str) -> bool {
         let Ok(descs) = ron::from_str::<Vec<blueprint::ObjectDesc>>(text) else { return false };
         if descs.is_empty() || self.playing.is_some() {
             return false;
+        }
+        for d in &descs {
+            if let Some(e) = self.desc_contains_me(d) {
+                self.log(LogKind::Error, e);
+                return false;
+            }
         }
         self.will_change("paste");
         let parent = self.selected.and_then(|s| self.tree.objects.get(s).and_then(|n| n.parent)).or(self.tree.root);

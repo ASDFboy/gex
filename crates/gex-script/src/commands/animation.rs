@@ -52,7 +52,7 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
                 let names: Vec<&str> = file.clips.iter().map(|c| c.name.as_str()).collect();
                 return err(format!("no clip called {:?} (there's {})", name, names.join(", ")));
             }
-            st.clips_playing.insert(id, (name, 0.0));
+            st.clips_playing.insert(id, (name, crate::world::CLIP_START));
             Ok(Value::Null)
         }
         "STOP_CLIP" => {
@@ -69,7 +69,11 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             let anim = text_arg(name, a, 1)?;
             // Already playing it: carry on (so calling ANIMATE every frame is fine).
             let restart = a.get(2).is_some_and(|v| matches!(v, Value::Bool(true)));
-            let same = st.tree.objects[id].text("animation") == anim && st.anims.get(&id).is_none_or(|(n, _, ended)| *n == anim && !ended);
+            // Ended: asked for again, it starts over; but one asked for all along (ANIMATE every
+            // frame or physics step) stays at its end instead of playing over and over.
+            let every = 2.0 * st.dt.max(1.0 / st.physics.settings.tick_rate.clamp(10.0, 480.0) as f64) + 1e-6;
+            let all_along = st.anim_asked.insert(id, st.real_time).is_some_and(|t| st.real_time - t <= every);
+            let same = st.tree.objects[id].text("animation") == anim && st.anims.get(&id).is_none_or(|(n, _, ended)| *n == anim && (!ended || all_along));
             if same && !restart {
                 return Ok(Value::Null);
             }

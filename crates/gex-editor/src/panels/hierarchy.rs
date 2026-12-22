@@ -372,7 +372,7 @@ pub(crate) fn object_row(ui: &mut egui::Ui, st: &EditorState, tree: &gex_core::B
                 ui.close();
             }
             ui.separator();
-            if !n.from_instance && n.instance_of.is_none() && ui.button("Save branch as blueprint").tip("make this object and its children a reusable .jblueprint").clicked() {
+            if !n.from_instance && n.instance_of.is_none() && n.parent.is_some() && ui.button("Save branch as blueprint").tip("make this object and its children a reusable .jblueprint").clicked() {
                 *action = Some(Action::SaveBranch(id));
                 ui.close();
             }

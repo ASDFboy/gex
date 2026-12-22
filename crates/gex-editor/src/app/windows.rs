@@ -95,6 +95,7 @@ impl EditorApp {
         let Some(st) = &mut self.st else { return };
         if !st.show_settings {
             self.settings.loaded = false;
+            self.settings.applied = None;
             return;
         }
         let f = &mut self.settings;
@@ -103,6 +104,8 @@ impl EditorApp {
             f.loaded = true;
             f.before = Some(st.project.config.clone());
             f.message.clear();
+            f.load(&st.project.config);
+        } else if f.changed_elsewhere(&st.project.config) {
             f.load(&st.project.config);
         }
         let mut open = true;
@@ -277,6 +280,7 @@ impl EditorApp {
         } else {
             f.apply(&mut st.project.config, ctx.memory(|m| m.focused().is_none()));
         }
+        f.applied = Some(st.project.config.clone());
         let text = ron::to_string(&st.project.config).unwrap_or_default();
         let saved_id = steps_id.with("saved");
         let saved: Option<String> = ctx.data(|d| d.get_temp(saved_id));

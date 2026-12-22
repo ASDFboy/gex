@@ -279,6 +279,7 @@ impl EditorApp {
                             self.ws.save(&st.project.dir);
                             st.project.dir.clone()
                         });
+                        self.closing = true;
                         crate::update::restart(ui.ctx(), self.updater.exe(), dir.as_deref());
                     }
                 } else {

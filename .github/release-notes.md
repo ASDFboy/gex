@@ -1,5 +1,33 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.11:
+A big round of bug fixes from a search through all of GEX.
+Your work:
+- Closing GEX with unsaved changes asks first: Save, Don't save or Cancel.
+- Ctrl+W closes the tab the way its cross does, saving what was changed. It used to throw the changes away.
+- Deleting right after placing a blueprint, picture, sound or model only deletes what you placed, not the object selected before it.
+- Two blueprints can't be put inside each other any more (even through a third), which left neither able to open.
+- Previewing a clip in the Timeline puts the blueprint back afterwards.
+- Two crashes are gone: right-clicking a Timeline track after switching clips, and saving the root as a blueprint.
+Editor:
+- Blueprints placed one after another go side by side, not inside each other. Make local only unlinks the one you picked.
+- You can type more than one group. Objects side by side always get names of their own. Dragging in the Hierarchy keeps an object's angle when it has an origin rotation. Undo does nothing while a game is playing.
+- Renaming a file also fixes clips, 'single quoted' text and the project's main blueprint and icon. Undoing "convert to JLB" brings the sheet back, and converting works for sheets that aren't in a folder.
+- Saving a picture keeps animations like 0,2,0,3 as they were.
+- Lights, cameras, empty objects, bodies and colliders can be clicked in the 3D view.
+- Timeline: right-click works on any key, changes to clips can be undone, and renaming a clip keeps its Autoplay.
+- Breakpoints stay on their line of code when lines are added above. Add event lists the events that were missing (clicked, mouse over, clip end, video end and more).
+Games:
+- MOVE in on_step goes the same distance at every frame rate, and several MOVEs in one step add up. If you raised a speed to make up for this, lower it again.
+- CHANGE_BLUEPRINT: the music, VOLUME and held keys carry over, a fade arrives even with TIME_SCALE(0), and a mistyped name is reported once instead of leaving a black screen. TIME_SCALE and PAUSE go back to normal in the new blueprint.
+- Paused objects get no clicks, and tasks (START, WAIT) of while_paused objects go on. What a task PRINTs shows at once, not with the next event.
+- RAYCAST works in on_create. Give TRUE as its last input to make it stop at Collider2Ds and Collider3Ds too.
+- 3D colliders that are turned are their real size. ANIMATE called every frame no longer restarts a finished animation, and a negative animation speed plays backwards and ends.
+- What's drawn into a canvas in on_create stays, pictures still loading are drawn once they're ready, and opacity counts once. Outlines take alpha, scale and rotation.
+- neoScript rows can change the sheet's own variables, and COLLIDING works as a condition.
+- While playing: a script that failed to load comes back once it's fixed, saving a script also updates the ones that IMPORT it, and new $variables start at 0. A Sound's pitch can change while it plays.
+- 3D SHAKE follows the camera, the lights nearest the camera are used when there are more than the limit, and objects spawned with NET_SPAWN while still joining are shared.
+
 New in 0.9.10:
 Fixes for games exported to Linux, the web and Android. Export your game again to get them.
 - Linux: a game could be made with an old copy of the player left in a "players" folder next to GEX, and then stop with "TOUCHES isn't a command .jlb knows" or similar. GEX now only uses the player of its own version, on every system.

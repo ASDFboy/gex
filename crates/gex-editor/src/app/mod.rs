@@ -60,6 +60,10 @@ pub struct EditorApp {
     syncer: Option<crate::github::Syncer>,
     sync_looked: Option<std::path::PathBuf>,
     /// Looks for open files changed by other programs (see outside.rs).
+    /// The window may close: what's unsaved was saved, or thrown away on purpose.
+    closing: bool,
+    /// Asking what to do with unsaved changes before closing.
+    ask_close: bool,
     outside: Option<crate::outside::Watcher>,
 }
 
@@ -101,6 +105,8 @@ impl EditorApp {
             syncer: None,
             sync_looked: None,
             outside: None,
+            closing: false,
+            ask_close: false,
         };
         // (Not after a crash: the start screen, in case that project is what crashes.)
         let last = (crate::view_tools::prefs().open_last && app.crash_notice.is_none()).then(|| state::recent_projects().into_iter().next()).flatten();
@@ -120,7 +126,7 @@ pub fn status_column(ctx: &egui::Context, rect: egui::Rect) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(STATUS_COLUMN), (f, rect)));
 }
 
-fn run_command(st: &mut EditorState, c: &str, ws: &mut crate::workspace::Layout) {
+fn run_command(ctx: &egui::Context, st: &mut EditorState, c: &str, ws: &mut crate::workspace::Layout) {
     let mut parts = c.trim().splitn(2, ' ');
     let head = parts.next().unwrap_or("");
     let arg = parts.next().unwrap_or("").trim();
@@ -146,8 +152,7 @@ fn run_command(st: &mut EditorState, c: &str, ws: &mut crate::workspace::Layout)
         "dup" => st.duplicate_selected(),
         "name" | "rename" => {
             if let Some(id) = st.selected {
-                st.will_change("rename");
-                st.tree.objects[id].name = arg.to_string();
+                st.rename_object(id, arg);
             }
         }
         "2d" => st.mode_3d = false,
@@ -155,7 +160,7 @@ fn run_command(st: &mut EditorState, c: &str, ws: &mut crate::workspace::Layout)
         "u" | "undo" => st.undo(),
         "redo" => st.redo(),
         "find" | "sel" => match st.tree.find_path(None, arg).or_else(|| st.tree.find_named(arg)) {
-            Some(id) => st.selected = Some(id),
+            Some(id) => st.select(Some(id)),
             None => st.status = format!("no object {:?}", arg),
         },
         "script" => {
@@ -181,7 +186,7 @@ fn run_command(st: &mut EditorState, c: &str, ws: &mut crate::workspace::Layout)
                 st.save_branch_as_blueprint(id);
             }
         }
-        "q" | "quit" => std::process::exit(0),
+        "q" | "quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         "" => {}
         _ => {
             st.status = "commands: w · e <file> · play · stop · add <Kind> · del · dup · rename <name> · find <path> · script · branch · vim · 2d · 3d · u · redo · layout · q".into()
@@ -190,6 +195,61 @@ fn run_command(st: &mut EditorState, c: &str, ws: &mut crate::workspace::Layout)
 }
 
 impl EditorApp {
+    /// The window is being closed: with unsaved changes, GEX stays open and asks first.
+    fn before_closing(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
+            let tutorial = self.tutorial.is_some();
+            if self.st.as_mut().is_some_and(|st| !tutorial && !st.unsaved().is_empty()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.ask_close = true;
+            }
+        }
+        if !self.ask_close {
+            return;
+        }
+        let Some(st) = &mut self.st else {
+            self.ask_close = false;
+            return;
+        };
+        let names = st.unsaved();
+        let mut discard = false;
+        let answer = theme::dialog(
+            ctx,
+            "Save before closing?",
+            "Save",
+            false,
+            true,
+            |ui| {
+                let mut list = names.iter().take(6).cloned().collect::<Vec<_>>().join(", ");
+                if names.len() > 6 {
+                    list += &format!(" and {} more", names.len() - 6);
+                }
+                ui.label(format!("Changed and not saved: {}", list));
+            },
+            |ui| discard = ui.button("Don't save").clicked(),
+        );
+        let close = match answer {
+            _ if discard => true,
+            theme::Answer::Yes => {
+                st.stop();
+                st.save_all();
+                // (Something couldn't be written: GEX stays open, the console says what.)
+                self.ask_close = false;
+                st.unsaved().is_empty()
+            }
+            theme::Answer::No => {
+                self.ask_close = false;
+                false
+            }
+            theme::Answer::Open => false,
+        };
+        if close {
+            self.ask_close = false;
+            self.closing = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
     /// The window's icon turns to the error one when a game (played or built) reports an
     /// error, until the console is cleared or closed.
     fn error_icon(&mut self, ctx: &egui::Context) {
@@ -217,6 +277,7 @@ impl eframe::App for EditorApp {
         if self.gpu_lost(&ctx, frame) {
             return;
         }
+        self.before_closing(&ctx);
         crate::themes::follow_system(&ctx);
         theme::backdrop(&ctx);
         theme::window_resize(&ctx);
@@ -227,6 +288,10 @@ impl eframe::App for EditorApp {
             }
         }
         if let Some(st) = &mut self.st {
+            // The Timeline went away with its preview playing: the blueprint is put back.
+            if !std::mem::take(&mut st.timeline.shown) {
+                crate::timeline::end_preview(st);
+            }
             // What the last frame changed on instances is theirs now (see state/overrides.rs).
             st.mark_overrides();
         }
@@ -391,7 +456,9 @@ impl EditorApp {
         let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
         if let Some(st) = &mut self.st {
             st.stop();
+            crate::timeline::end_preview(st);
             st.autosave();
+            self.closing = true;
             args = vec![st.project.dir.clone().into_os_string()];
         }
         gex_player::startup::restart_after_gpu_loss(&why, Some(args));

@@ -17,6 +17,9 @@ pub(super) struct SettingsForm {
     /// (action name, keys as "space, w, pad_a").
     pub(super) actions: Vec<(String, String)>,
     pub(super) icon: String,
+    /// What the form last put into the project's settings: when they say something else since
+    /// (a file renamed, a sync, another main blueprint picked in Assets), the form reads them again.
+    pub(super) applied: Option<gex_core::project::ProjectConfig>,
     /// The settings as they were when the window opened (Cancel puts them back).
     pub(super) before: Option<gex_core::project::ProjectConfig>,
 }
@@ -41,6 +44,11 @@ impl SettingsForm {
                 }
             }
         }
+    }
+
+    /// Whether the settings the form has fields for were changed by something else since.
+    pub(super) fn changed_elsewhere(&self, cfg: &gex_core::project::ProjectConfig) -> bool {
+        self.applied.as_ref().is_some_and(|a| a.name != cfg.name || a.version != cfg.version || a.main_blueprint != cfg.main_blueprint || a.icon != cfg.icon || a.actions != cfg.actions || a.mounts != cfg.mounts)
     }
 
     /// The form's fields into the project's settings. `mounts`: Half-Life 2's mount too (not
@@ -320,4 +328,25 @@ pub(super) fn settings_rows(ui: &mut egui::Ui, fields: &[gex_core::settings::Fie
         });
     }
     changes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The form notices settings changed by something else, so it doesn't write its old ones back.
+    #[test]
+    fn the_form_sees_changes_made_elsewhere() {
+        let mut cfg = gex_core::project::ProjectConfig { name: "Game".into(), main_blueprint: "res://a.jblueprint".into(), ..Default::default() };
+        let mut f = SettingsForm::default();
+        f.load(&cfg);
+        f.apply(&mut cfg, true);
+        f.applied = Some(cfg.clone());
+        assert!(!f.changed_elsewhere(&cfg), "its own changes don't count");
+        cfg.main_blueprint = "res://b.jblueprint".into();
+        assert!(f.changed_elsewhere(&cfg));
+        f.load(&cfg);
+        f.apply(&mut cfg, true);
+        assert_eq!(cfg.main_blueprint, "res://b.jblueprint");
+    }
 }

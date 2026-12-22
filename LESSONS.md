@@ -53,3 +53,4 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - A program built on a new Linux needs that Linux's glibc: `objdump -T prog | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1` says which.
 - Playwright's phone emulation (`deviceScaleFactor` on a context) doesn't scale the canvas's device pixels, so touches seem off: launch with `--force-device-scale-factor` and `viewport: null` instead.
 - Two `&mut` paths to one struct (pausable code polled by a method of the thing it changes): the compiler assumes the other didn't write, even when it "works" in debug. `Interp::go_on` hides the pointer with `black_box`.
+- In JLB, `GLOBAL x` inside a function reaches the script's x but also makes it the program-wide GLOBAL.x; to share only the script's own into a function, `x @= x`.

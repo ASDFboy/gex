@@ -450,7 +450,7 @@ pub fn tab_strip(ui: &mut egui::Ui, l: &mut Layout, st: &mut EditorState) {
             activate = Some(i);
         }
     }
-    let mut close = None;
+    let mut close = std::mem::take(&mut st.close_tab).then_some(l.active).filter(|i| *i < l.tabs.len());
     let mut started = None;
     ui.spacing_mut().item_spacing.x = 3.0;
     ui.add_space(8.0);

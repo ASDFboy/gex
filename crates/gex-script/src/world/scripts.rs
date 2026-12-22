@@ -5,14 +5,30 @@ use super::*;
 impl Game {
     /// Gives every running task (START) its turn: up to its next WAIT, AWAIT or a slice of
     /// statements. Tasks see their object's `self` like events do.
-    pub(super) fn run_tasks(&mut self) {
+    /// While the game is paused only while_paused objects' tasks go on; the others' WAITs hold.
+    pub(super) fn run_tasks(&mut self, dt: f64) {
         let tags = self.it.live_task_tags();
-        if tags.is_empty() {
-            return;
-        }
         let mut objects: Vec<ObjectId> = tags.into_iter().map(tag_object).collect();
         objects.sort();
         objects.dedup();
+        let mut held: Vec<u64> = Vec::new();
+        if self.st.borrow().paused {
+            let st = self.st.borrow();
+            objects.retain(|id| {
+                let f = st.frozen(*id);
+                if f {
+                    held.push(object_tag(*id));
+                }
+                !f
+            });
+            if objects.is_empty() {
+                return; // nobody's time passes
+            }
+        }
+        self.task_clock += dt;
+        if objects.is_empty() {
+            return;
+        }
         let mut envs = Vec::new();
         for id in objects {
             if !self.st.borrow().tree.contains(id) {
@@ -27,8 +43,8 @@ impl Game {
             }
         }
         self.st.borrow_mut().current = None;
-        let clock = self.st.borrow().time;
-        let r = self.it.run_tasks(clock);
+        let clock = self.task_clock;
+        let r = if held.is_empty() { self.it.run_tasks(clock) } else { self.it.run_tasks_but(clock, &held, dt) };
         for (id, env, before) in envs {
             self.read_self_back(id, &env, &before);
         }

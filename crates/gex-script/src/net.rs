@@ -454,6 +454,22 @@ fn link(n: &mut Net, net: &str, id: ObjectId) {
     n.by_object.insert(id, net.to_string());
 }
 
+/// Shares an object NET_SPAWNed before the join was through, now this game has its number.
+fn share_early(n: &mut Net, st: &WorldState, k: u64, mut o: NetObj) {
+    let Some(id) = n.local.remove(&o.net).filter(|i| st.tree.contains(*i)) else { return };
+    n.sent.remove(&o.net);
+    o.net = format!("{}:{}", n.me, k);
+    o.owner = n.me;
+    if let Some(p) = o.parent.strip_prefix("@0:") {
+        o.parent = format!("@{}:{}", n.me, p);
+    }
+    o.parts = snapshot(st, id);
+    link(n, &o.net, id);
+    n.sent.insert(o.net.clone(), o.parts.clone());
+    n.send_all(&Msg::Spawn { obj: o.clone() });
+    n.objects.insert(o.net.clone(), o);
+}
+
 /// Puts a shared object into this game.
 fn instantiate(n: &mut Net, st: &mut WorldState, obj: &NetObj, actions: &mut Vec<Action>) {
     let Some(res) = &obj.res else { return };
@@ -721,7 +737,13 @@ pub(crate) fn poll(st: &mut WorldState, dt: f64) -> Vec<Action> {
                 Msg::Welcome { id, players, objects } => {
                     n.me = id;
                     n.players = players;
+                    // What this game spawned while it was still joining (made by player 0).
+                    let mut early: Vec<(u64, NetObj)> = n.objects.drain().filter_map(|(k, o)| Some((k.strip_prefix("0:")?.parse().ok()?, o))).collect();
+                    early.sort_by_key(|e| e.0);
                     n.objects = objects.into_iter().map(|o| (o.net.clone(), o)).collect();
+                    for (k, o) in early {
+                        share_early(&mut n, st, k, o);
+                    }
                     n.level_loaded = false;
                     actions.push(event("on_connected", vec![jlb::embed::num(id as f64)]));
                 }

@@ -72,11 +72,38 @@ fn project_root(file: &Path) -> PathBuf {
 /// The files a script IMPORTs (`IMPORT "x.jlb"` from its own folder, `"res://..."` from the
 /// project's), as paths.
 fn imports_of(src: &str, file: &Path, root: &Path) -> Vec<PathBuf> {
+    files_after(&["IMPORT"], src, file, root)
+}
+
+/// Does running `script` run `file` too: does it IMPORT or LOAD it, itself or through the files
+/// it takes in?
+pub fn takes_in(script: &Path, file: &Path) -> bool {
+    let (root, file) = (project_root(script), tidy(file));
+    let mut seen = HashSet::new();
+    let mut todo = vec![tidy(script)];
+    while let Some(f) = todo.pop() {
+        let Ok(text) = gex_core::fs::read_to_string(&f) else { continue };
+        let src = gex_core::neo::source(&f.to_string_lossy(), text);
+        for next in files_after(&["IMPORT", "LOAD"], &src, &f, &root) {
+            if next == file {
+                return true;
+            }
+            if seen.insert(next.clone()) {
+                todo.push(next);
+            }
+        }
+    }
+    false
+}
+
+/// The files named after these words.
+fn files_after(which: &[&str], src: &str, file: &Path, root: &Path) -> Vec<PathBuf> {
     let c: Vec<char> = src.chars().collect();
     let dir = file.parent().unwrap_or(Path::new(""));
     let mut out = Vec::new();
     for w in words(&c) {
-        if !c[w.0..w.1].iter().collect::<String>().eq_ignore_ascii_case("IMPORT") {
+        let word = c[w.0..w.1].iter().collect::<String>();
+        if !which.iter().any(|k| word.eq_ignore_ascii_case(k)) {
             continue;
         }
         let q = next_index(&c, w.1);

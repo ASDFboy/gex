@@ -757,13 +757,16 @@ impl World2 {
         let e = self.bodies.get_mut(&id)?;
         let col = self.world.colliders.get(e.collider)?;
         let d = d2::Vector::new(delta.x, delta.y) / PIXELS_PER_METRE;
+        // From where earlier MOVEs since the last physics step take it (the body itself only
+        // gets there in that step), so every MOVE counts.
+        let b = &self.world.bodies[e.body];
+        let pose = if b.is_kinematic() { *b.next_position() } else { *b.position() };
         // One-way platforms only stop it coming down onto them from above.
-        let feet = col.compute_aabb().maxs.y;
+        let feet = col.shape().compute_aabb(&pose).maxs.y;
         let one_way = &self.one_way;
         let from_above = |h: d2::ColliderHandle, c: &d2::Collider| !one_way.contains(&h) || (d.y >= 0.0 && feet <= c.compute_aabb().mins.y + 0.02);
         let filter = d2::QueryFilter::default().exclude_rigid_body(e.body).exclude_sensors().groups(col.collision_groups()).predicate(&from_above);
         let qp = self.world.query_pipeline_with_filter(filter);
-        let pose = *self.world.bodies[e.body].position();
         let mut hits = Vec::new();
         let m = self.controller.move_shape(self.world.integration_parameters.dt, &qp, col.shape(), &pose, d, |c| hits.push(c));
         // What it walked into gets pushed (a crate slides instead of acting like a wall).
@@ -1378,7 +1381,9 @@ impl World3 {
         let col = self.world.colliders.get(e.collider)?;
         let filter = d3::QueryFilter::default().exclude_rigid_body(e.body).exclude_sensors().groups(col.collision_groups());
         let qp = self.world.query_pipeline_with_filter(filter);
-        let pose = *self.world.bodies[e.body].position();
+        // (From where earlier MOVEs since the last step take it: see the 2D one.)
+        let b = &self.world.bodies[e.body];
+        let pose = if b.is_kinematic() { *b.next_position() } else { *b.position() };
         let mut hits = Vec::new();
         let m = self.controller.move_shape(self.world.integration_parameters.dt, &qp, col.shape(), &pose, delta, |c| hits.push(c));
         // What it walked into gets pushed (a crate slides instead of acting like a wall).
@@ -1446,9 +1451,68 @@ pub struct Physics {
     pub layers: Layers,
     /// Points for Body3D "hull" shapes (from their model), in the body's own space: key, points.
     pub hulls: HashMap<ObjectId, (String, Arc<Vec<Vec3>>)>,
+    /// A step has run: before that there are no bodies to look for (see `look_early`).
+    pub stepped: bool,
+    early: Option<Box<Early>>,
 }
 
+/// The world as RAYCAST sees it before the first physics step (in on_create): made from the
+/// objects as they are, only for looking, and thrown away at that step.
+struct Early {
+    physics: Physics,
+    rev: u64,
+    looks: u32,
+}
+
+/// Looks that bring the early world up to date with every object first; after so many, only
+/// objects coming and going do (a thousand objects each looking around in on_create).
+const EARLY_LOOKS: u32 = 200;
+
 impl Physics {
+    /// Whether the early world is to be brought up to date (or made) before looking.
+    pub fn early_wanted(&mut self, rev: u64) -> bool {
+        match &mut self.early {
+            Some(e) => {
+                e.looks += 1;
+                if e.looks > EARLY_LOOKS && e.rev == rev {
+                    return false;
+                }
+                // (What solid things were made from is kept with them.)
+                self.hulls = std::mem::take(&mut e.physics.hulls);
+                true
+            }
+            None => true,
+        }
+    }
+
+    /// Makes (or brings up to date) the early world from the tree and the solid things just
+    /// worked out into this one, which stays as it was: with nothing in it.
+    pub fn look_early(&mut self, tree: &BlueprintTree) {
+        let mut e = self.early.take().unwrap_or_else(|| Box::new(Early { physics: Physics::new(self.settings.clone()), rev: 0, looks: 0 }));
+        let p = &mut e.physics;
+        p.statics_2d = std::mem::take(&mut self.statics_2d);
+        p.meshes_3d = std::mem::take(&mut self.meshes_3d);
+        p.statics_3d = self.statics_3d.clone();
+        p.hulls = std::mem::take(&mut self.hulls);
+        p.sync(tree);
+        if let Some(w) = &mut p.w2 {
+            w.world.detect_collisions(&(), &());
+        }
+        if let Some(w) = &mut p.w3 {
+            w.world.detect_collisions(&(), &());
+        }
+        e.rev = tree.rev;
+        self.early = Some(e);
+    }
+
+    /// The world to look in now: the early one before the first step.
+    pub fn seen(&self) -> &Physics {
+        match &self.early {
+            Some(e) if !self.stepped => &e.physics,
+            _ => self,
+        }
+    }
+
     pub fn new(settings: PhysicsSettings) -> Physics {
         Physics { settings, ..Default::default() }
     }
@@ -1484,6 +1548,8 @@ impl Physics {
 
     /// One fixed step (1/60 s).
     pub fn step(&mut self, tree: &mut BlueprintTree) {
+        self.stepped = true;
+        self.early = None;
         self.sync(tree);
         if let Some(w) = &mut self.w2 {
             w.step(tree);

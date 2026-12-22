@@ -72,6 +72,14 @@ impl BlueprintTree {
         id
     }
 
+    /// The object's name, or a free one like it when a sibling has it.
+    pub fn free_name(&self, id: ObjectId) -> String {
+        match self.get(id).and_then(|n| n.parent) {
+            Some(p) => self.unique_name(p, id),
+            None => self.objects[id].name.clone(),
+        }
+    }
+
     fn unique_name(&self, parent: ObjectId, id: ObjectId) -> String {
         let base = &self.objects[id].name;
         let siblings = &self.objects[parent].children;

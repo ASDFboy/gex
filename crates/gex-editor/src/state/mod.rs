@@ -64,6 +64,8 @@ pub enum FileOp {
     /// `fixed`: blueprint files that used it and were changed, as they were before.
     /// `open`: open blueprints it was taken out of, with how deep their undo history was after.
     Trashed { res: String, at: PathBuf, fixed: Vec<(PathBuf, String)>, open: Vec<(String, usize)> },
+    /// A neoScript turned into JLB: undoing it puts the sheet's own text back.
+    Converted { old: String, new: String, text: String },
     /// New files (imported or made).
     Created(Vec<String>),
 }
@@ -72,6 +74,7 @@ impl FileOp {
     pub fn describe(&self) -> String {
         let short = |r: &str| r.rsplit('/').next().unwrap_or(r).to_string();
         match self {
+            FileOp::Converted { old, .. } => format!("turn {} into JLB", short(old)),
             FileOp::Renamed { old, new } => format!("rename {} → {}", short(old), short(new)),
             FileOp::Trashed { res, .. } => format!("delete {}", short(res)),
             FileOp::Created(l) if l.len() == 1 => format!("make {}", short(&l[0])),
@@ -257,6 +260,8 @@ pub struct EditorState {
     /// The JLB Docs window (or tab) is open.
     pub jlb_docs_open: bool,
     pub commands_show: Option<String>,
+    /// The tab showing at the top is to be closed (Ctrl+W).
+    pub close_tab: bool,
     pub timeline: crate::timeline::TimelineState,
     /// Breakpoint conditions: (script, line) → expression.
     pub bp_conditions: HashMap<(String, usize), String>,
@@ -349,6 +354,7 @@ impl EditorState {
             game_breakpoints: Default::default(),
             preview_particles: HashMap::new(),
             preview_particles_3d: HashMap::new(),
+            close_tab: false,
             timeline: Default::default(),
             bp_conditions: HashMap::new(),
             bp_edit: None,

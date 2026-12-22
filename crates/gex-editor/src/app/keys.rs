@@ -162,7 +162,8 @@ impl EditorApp {
                 }
             }
             if close_blueprint {
-                st.close_blueprint();
+                // (The tab showing, the same as its cross: what was changed in it is saved.)
+                st.close_tab = true;
             }
         }
     }

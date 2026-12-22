@@ -20,6 +20,7 @@ impl EditorState {
     }
 
     pub(super) fn take_doc(&mut self) -> BlueprintDoc {
+        crate::timeline::end_preview(self);
         self.mark_overrides();
         self.mark_pending = false;
         self.preview_particles.clear();
@@ -99,6 +100,7 @@ impl EditorState {
 
     /// The blueprint being edited, taken out (without the side effects of switching tabs).
     pub(super) fn swap_out(&mut self) -> BlueprintDoc {
+        crate::timeline::end_preview(self);
         BlueprintDoc {
             tree: std::mem::take(&mut self.tree),
             blueprint_res: self.blueprint_res.take(),
@@ -177,7 +179,26 @@ impl EditorState {
         self.blueprint_text().map(|t| t != self.blueprint_saved).unwrap_or(true)
     }
 
+    /// The names of everything open with unsaved changes: blueprints, scripts, pictures...
+    pub fn unsaved(&mut self) -> Vec<String> {
+        crate::timeline::end_preview(self);
+        self.mark_overrides();
+        let short = |r: &str| r.rsplit('/').next().unwrap_or(r).trim_end_matches(".jblueprint").to_string();
+        let mut out = Vec::new();
+        match &self.blueprint_res {
+            Some(r) if self.blueprint_dirty() => out.push(short(r)),
+            None if self.tree.objects.len() > 1 => out.push("a new blueprint".into()),
+            _ => {}
+        }
+        out.extend(self.docs.iter().filter_map(|d| d.blueprint_res.as_deref()).filter(|r| self.is_dirty(r)).map(short));
+        let mut scripts: Vec<String> = self.scripts.values().filter(|s| s.dirty()).map(|s| short(&s.res)).collect();
+        scripts.sort();
+        out.extend(scripts);
+        out
+    }
+
     pub fn save_blueprint(&mut self) {
+        crate::timeline::end_preview(self);
         self.mark_overrides();
         let res = match &self.blueprint_res {
             Some(r) => r.clone(),
@@ -215,7 +236,8 @@ impl EditorState {
     /// that was never saved, which has no file yet). The versions written over are kept (see
     /// backups.rs). Gives whether anything was saved.
     pub fn autosave(&mut self) -> bool {
-        if self.playing.is_some() {
+        // (A clip playing in the Timeline isn't interrupted: saved next time.)
+        if self.playing.is_some() || self.timeline.previewing() {
             return false;
         }
         self.mark_overrides();

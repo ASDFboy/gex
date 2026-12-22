@@ -39,3 +39,12 @@ paths:
 - The egui patch (third_party/egui `Key`, third_party/egui-winit) adds the keys egui lacked (numpad's own, locks, media, browser, international); the browser side needs only egui's `Key::from_name` (it reads `KeyboardEvent.code`).
 - "any", KEYS_DOWN(), KEYS_PRESSED(); mouse "back"/"forward"; MOUSE_WHEEL_X; wheel read raw (`keys::wheel`, unsmoothed, Shift/Ctrl don't change it, same per-notch size as before); "pad_home"/"pad_c"/"pad_z"; TOUCHES() works while playing in the editor too.
 - System info for games: DATE() is UTC, DATE(TRUE) the player's zone (offset in minutes, IANA zone name); PLATFORM() "windows"/"linux"/"mac"/"web"/"android"/"ios"; LANGUAGE() "en-US"; GEX_VERSION(). Games that must also run on older GEX wrap them in TRY.
+
+## Timing, pausing, changing blueprint
+- MOVEs between two physics steps add up (`move_body` starts from the body's next position), so on_step movement is the same at every frame rate.
+- CHANGE_BLUEPRINT keeps music, VOLUME, held keys/buttons (no second on_press), and sounds of persistent objects; TIME_SCALE and PAUSE start normal (a carried TIME_SCALE(0) would freeze the next level). The target is loaded before the old one ends: a missing one is reported once and the game goes on. Fades run on real time.
+- Paused: `Game::pausable` events (clicks too) and START tasks of paused objects wait; while_paused objects' tasks run (`run_tasks_but`).
+- RAYCAST/RAYCAST_3D go through Collider2D/3D unless the optional last input `colliders` is TRUE (default kept so existing games' rays don't stop at areas). Before the first physics step they look in a throwaway world (`Physics::early`).
+- ANIMATE called every frame on a finished one-shot stays on its last frame; called again after a gap it plays again.
+- Canvas drawing with a picture still loading waits for it (`CanvasWait` in gex-render), then is drawn once, in order.
+- neoScript: a row that sets one of the sheet's variables gets `name @= name` at the top of its event (shares the script's own; not GLOBAL, which is program-wide). Typed code rows follow JLB's own rules.

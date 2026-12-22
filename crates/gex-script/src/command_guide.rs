@@ -107,11 +107,11 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
      "The objects touching this one right now, as a table of ids: Collider2Ds, bodies, and anything solid (a solid TileMap2D counts as itself, a solid sprite as itself). It's as things are at that moment: for the object running the script, where the script has just put it, so you can move and then check. For things you check every frame (standing in water, on a button); for the moment of touching use on_collide_start(other). Give it a child collider (COLLIDING(\"Feet\")) for what that one child touches.",
      "FOR o IN COLLIDING() {\n\tIF NAME_OF(o) == \"Lava\" { hp -= 50 * DELTA_TIME() }\n}"),
     ("RAYCAST", "Physics",
-     "Looks along a line from (x, y) in direction (dx, dy) and gives the first 2D body or collider it hits, or NULL: RAYCAST(x, y, dx, dy, length, ignore, layers).\n\n\
-      The result is a table: object (its id), x and y (where it hit), nx and ny (the surface's direction), distance. length defaults to very far. ignore is an object to look through (usually self.id, so it doesn't hit itself). layers limits what it can hit, like \"world, enemies\".",
+     "Looks along a line from (x, y) in direction (dx, dy) and gives the first body or solid thing it hits, or NULL: RAYCAST(x, y, dx, dy, length, ignore, layers, colliders).\n\n\
+      The result is a table: object (its id), x and y (where it hit), nx and ny (the surface's direction), distance. length defaults to very far. ignore is an object to look through (usually self.id, so it doesn't hit itself). layers limits what it can hit, like \"world, enemies\". colliders TRUE makes it stop at Collider2Ds too (areas, hitboxes); without it the ray goes through them.",
      "hit = RAYCAST(x, y, 0, 1, 40, self.id)\nIF hit !== NULL {\n\tPRINT(\"ground \" + hit.distance + \" below\")\n}"),
     ("RAYCAST_3D", "Physics",
-     "The same as RAYCAST, in 3D: RAYCAST_3D(x, y, z, dx, dy, dz, length, ignore, layers). length defaults to 1000 metres. The result also has z and nz.",
+     "The same as RAYCAST, in 3D: RAYCAST_3D(x, y, z, dx, dy, dz, length, ignore, layers, colliders). length defaults to 1000 metres. The result also has z and nz.",
      "hit = RAYCAST_3D(x, y, z, 0, -1, 0, 2, self.id)\ngrounded = hit !== NULL"),
     ("HEIGHT_AT", "Physics",
      "How high the ground of a terrain (a Mesh3D whose mesh is terrain) is at a world x and z: HEIGHT_AT(terrain, x, z) gives the world y there, smoothly between its points, or NULL past its edges. For standing things on hills, placing trees, or a simple walker without physics.",
@@ -184,7 +184,7 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
      "Seconds since the last frame (also given to on_step as dt). Multiply speeds by it so movement is the same at any frame rate.",
      "x += 100 * DELTA_TIME()"),
     ("GAME_TIME", "Time and game flow",
-     "Seconds since the game started (game time: it stops while paused). Good for things that wave or pulse.",
+     "Seconds since this blueprint started (game time: it stops while paused, follows TIME_SCALE, and starts again from 0 after CHANGE_BLUEPRINT). Good for things that wave or pulse.",
      ">> SIN takes degrees: 180 a second is one wave every 2 seconds\ny = 200 + SIN(GAME_TIME() * 180) * 20"),
     ("DATE", "Time and game flow",
      "Today's date and time from the computer's clock. DATE() is UTC (the same moment everywhere); DATE(TRUE) is the player's own time zone. Either way it's a table with year, month, day, hour, minute, second, weekday (1 Monday ... 7 Sunday), unix (seconds since 1 January 1970, the same either way), local (TRUE or FALSE), offset (minutes the player's clock is ahead of UTC, -300 for New York in winter) and zone (the time zone's name, like \"America/New_York\", or \"\" if the system won't say). Handy for a daily challenge seed or a clock.",
@@ -200,7 +200,7 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
      "IF PLATFORM() == \"android\" | PLATFORM() == \"ios\" {\n    PRINT(\"tap to start\")\n} ELSE {\n    PRINT(\"press space to start\")\n}"),
     ("CHANGE_BLUEPRINT", "Time and game flow",
      "Switches the game to another blueprint file: CHANGE_BLUEPRINT(\"res://level2.jblueprint\").\n\n\
-      With fade (seconds), the screen fades to a color (black unless you give one) and back. Everything in the current blueprint is removed; GLOBAL variables and REMEMBER values carry over.",
+      With fade (seconds), the screen fades to a color (black unless you give one) and back. Everything in the current blueprint is removed; GLOBAL variables, REMEMBER values, the music and VOLUME carry over; TIME_SCALE and PAUSE go back to normal.",
      "DEF on_collide_start(other) {\n\tIF NAME_OF(other) == \"Player\" {\n\t\tCHANGE_BLUEPRINT(\"res://level2.jblueprint\", 0.5)\n\t}\n}"),
     ("PAUSE", "Time and game flow",
      "PAUSE(TRUE) stops the game: events, physics, timers and tweens wait. Objects in the group while_paused keep running, so put your pause menu in that group. PAUSE(FALSE) carries on.",
@@ -293,7 +293,7 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
     // ---------------------------------------------------------------- animation
     ("ANIMATE", "Animation",
      "Plays an animation: ANIMATE(object, \"run\").\n\n\
-      For a Sprite2D, the animation comes from its animations property (frames on a sheet set up in Properties). For a Mesh3D, it's one of the model's own animations (see ANIMATIONS). If that animation is already playing it carries on, unless restart is TRUE. A non-looping one runs on_animation_end(name) when it finishes.",
+      For a Sprite2D, the animation comes from its animations property (frames on a sheet set up in Properties). For a Mesh3D, it's one of the model's own animations (see ANIMATIONS). If that animation is already playing it carries on, unless restart is TRUE (so it can be called every frame: one that doesn't loop stays on its last frame). A non-looping one runs on_animation_end(name) when it finishes.",
      "IF AXIS(\"left\", \"right\") !== 0 {\n\tANIMATE(NULL, \"run\")\n} ELSE {\n\tANIMATE(NULL, \"idle\")\n}"),
     ("ANIMATIONS", "Animation",
      "The names of a Mesh3D model's animations, as a table of text.",

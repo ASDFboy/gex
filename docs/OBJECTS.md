@@ -252,7 +252,7 @@ things touch only when each is in the other's mask. Some uses:
 - a ghost that floats through walls: `mask` = `player`;
 - a pickup that only the player can take: the Collider2D's `mask` = `player`.
 
-`RAYCAST` and `RAYCAST_3D` take the same kind of list as a last input to choose what a ray can hit.
+`RAYCAST` and `RAYCAST_3D` take the same kind of list (`layers`) to choose what a ray can hit; one more input, `TRUE`, makes them hit colliders (areas) too.
 
 ## Blueprints inside blueprints
 

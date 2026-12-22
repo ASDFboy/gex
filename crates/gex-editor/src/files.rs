@@ -17,7 +17,7 @@ fn text_files(dir: &Path, out: &mut Vec<PathBuf>) {
         }
         if p.fs_is_dir() {
             text_files(&p, out);
-        } else if matches!(p.extension().and_then(|x| x.to_str()), Some("jblueprint" | "jlb" | "neo" | "sfx" | "jproj" | "txt" | "json" | "vmt")) {
+        } else if matches!(p.extension().and_then(|x| x.to_str()), Some("jblueprint" | "jlb" | "neo" | "anim" | "sfx" | "jproj" | "txt" | "json" | "vmt")) {
             out.push(p);
         }
     }
@@ -163,8 +163,10 @@ pub fn replace_ref(text: &str, old: &str, new: &str) -> Option<String> {
     let mut changed = false;
     while let Some(i) = rest.find(old) {
         let after = &rest[i + old.len()..];
-        let ends = after.starts_with('"') || after.starts_with('/');
-        let starts = rest[..i].ends_with('"');
+        // (JLB text can be in single quotes too.)
+        let quote = rest[..i].chars().last().filter(|c| matches!(c, '"' | '\''));
+        let starts = quote.is_some();
+        let ends = quote.is_some_and(|q| after.starts_with(q)) || after.starts_with('/');
         out.push_str(&rest[..i]);
         if ends && starts {
             out.push_str(new);

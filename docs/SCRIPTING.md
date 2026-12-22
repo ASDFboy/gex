@@ -248,8 +248,8 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 | `COLLIDING(object)` | the objects touching this one right now (colliders, bodies, and anything solid: solid tiles and sprites), as a table of ids; for the object running the script, where the script has just moved it. `COLLIDING("Feet")` on a child collider gives what that one child touches |
 | `MOVE(object, dx, dy, dz)` | moves a body, sliding along walls; gives TRUE when it's on the floor after |
 | `IMPULSE(object, x, y, z)` | adds to a dynamic body's velocity at once (a kick or a jump), whatever its mass |
-| `RAYCAST(x, y, dx, dy, length, ignore, layers)` | the first 2D body along a line: [object:, x:, y:, nx:, ny:, distance:] or NULL; layers (like "world, enemies") limits what it can hit |
-| `RAYCAST_3D(x, y, z, dx, dy, dz, length, ignore, layers)` | the same in 3D |
+| `RAYCAST(x, y, dx, dy, length, ignore, layers, colliders)` | the first 2D body along a line: [object:, x:, y:, nx:, ny:, distance:] or NULL; layers (like "world, enemies") limits what it can hit; colliders TRUE: Collider2Ds too |
+| `RAYCAST_3D(x, y, z, dx, dy, dz, length, ignore, layers, colliders)` | the same in 3D |
 | `DISTANCE(a, b)` | how far apart two objects are |
 | `HEIGHT_AT(terrain, x, z)` | how high a terrain Mesh3D's ground is at a world x, z (the world y), or NULL past its edges |
 | `FIND_PATH(tilemap, x1, y1, x2, y2)` | a walkable path through a TileMap2D: a table of [x:, y:] points, or NULL |
@@ -364,7 +364,7 @@ blueprint's sprites and labels by layer, in the order they were drawn.
 | `TOUCHES()` | every finger on a touch screen: a list of `{id, x, y}` (in the world, like `MOUSE_X`); `id` stays while that finger stays down |
 | `AXIS(name)` | a gamepad stick or trigger, -1 to 1: left_x, left_y, right_x, right_y, lt, rt (any pad), or one pad's: pad1_left_x, pad2_rt... |
 | `DELTA_TIME()` | seconds since the last frame |
-| `GAME_TIME()` | seconds since the game started |
+| `GAME_TIME()` | seconds since this blueprint started |
 | `DATE(local = FALSE)` | today's date and time, in UTC or (`local` TRUE) the player's time zone: a table of `year`, `month`, `day`, `hour`, `minute`, `second`, `weekday` (1 Monday ... 7 Sunday), `unix` (seconds since 1970), `local`, `offset` (minutes ahead of UTC) and `zone` (IANA name like `"Europe/London"`, `""` if unknown) |
 | `LANGUAGE()` | the player's language and region, like `"en-US"` (`""` if unknown) |
 | `GEX_VERSION()` | the GEX version the game runs on, like `"0.9.5"` |

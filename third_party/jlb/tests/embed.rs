@@ -96,3 +96,42 @@ fn a_host_can_let_names_have_capitals() {
     host::any_case_names(false);
     assert!(jlb::lexer::lex("Score = 1").is_err());
 }
+
+#[test]
+fn a_host_can_hold_some_tasks() {
+    let dir = std::env::temp_dir().join(format!("jlb-held-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.jlb");
+    std::fs::write(&file, "n = 0\nDEF job() {\n    WAIT(1)\n    GLOBAL n += 1\n}\nDEF go() { START job() }\n").unwrap();
+    let mut it = Interp::embedded(dir.clone());
+    let mut envs = Vec::new();
+    for tag in [1, 2] {
+        let e = it.load_module(&file, &[]).unwrap();
+        let go = Interp::env_get(&e, "go").unwrap();
+        it.run_tasks(0.0).unwrap();
+        it.event_tag = tag;
+        it.call_value(&go, vec![]).unwrap();
+        envs.push(e);
+    }
+    let n = |i: usize| as_f64(&Interp::env_get(&envs[i], "n").unwrap()).unwrap();
+    it.run_tasks(0.5).unwrap();
+    // The second is held for 2 seconds: they don't count for its WAIT.
+    it.run_tasks_but(2.5, &[2], 2.0).unwrap();
+    assert_eq!((n(0), n(1)), (1.0, 0.0));
+    it.run_tasks(3.4).unwrap();
+    assert_eq!(n(1), 0.0, "half a second of its wait was left");
+    it.run_tasks(3.6).unwrap();
+    assert_eq!(n(1), 1.0);
+    // One held before its first turn doesn't keep the others from theirs.
+    for (i, tag) in [1, 2].into_iter().enumerate() {
+        let go = Interp::env_get(&envs[i], "go").unwrap();
+        it.event_tag = tag;
+        it.call_value(&go, vec![]).unwrap();
+    }
+    for i in 0..20 {
+        it.run_tasks_but(4.0 + i as f64 * 0.1, &[2], 0.1).unwrap();
+    }
+    let n = |i: usize| as_f64(&Interp::env_get(&envs[i], "n").unwrap()).unwrap();
+    assert_eq!((n(0), n(1)), (2.0, 1.0));
+    it.shutdown_tasks();
+}

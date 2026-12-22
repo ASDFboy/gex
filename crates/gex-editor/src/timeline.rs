@@ -20,7 +20,46 @@ pub struct TimelineState {
     pub new_prop: String,
     /// The event name the next key of an event track calls (on_<name>).
     pub new_call: String,
+    /// While a clip plays here: what its tracks change, as it was before (put back after).
+    before: Vec<(ObjectId, String, Option<Variant>)>,
+    /// Shown this frame.
+    pub shown: bool,
+    /// The clip's name as it's being typed.
+    name: Option<String>,
 }
+
+impl TimelineState {
+    /// Whether a clip is playing in the blueprint.
+    pub fn previewing(&self) -> bool {
+        self.playing || !self.before.is_empty()
+    }
+}
+
+/// Stops the preview and puts the blueprint back as it was before it.
+pub fn end_preview(st: &mut EditorState) {
+    if !st.timeline.previewing() {
+        return;
+    }
+    st.timeline.playing = false;
+    let before = std::mem::take(&mut st.timeline.before);
+    put_back(&mut st.tree, before);
+}
+
+fn put_back(tree: &mut gex_core::BlueprintTree, before: Vec<(ObjectId, String, Option<Variant>)>) {
+    for (id, prop, v) in before {
+        match v {
+            Some(v) => anim::write(tree, id, &prop, &v),
+            None => {
+                if let Some(n) = tree.get_mut(id) {
+                    n.props.remove(&prop);
+                }
+            }
+        }
+    }
+}
+
+/// A clip's edits undone or redone: the file as it was, kept as its text.
+type ClipSteps = crate::undo_steps::Steps<String>;
 
 /// The Animator to edit: the selected object, or its first Animator child.
 fn animator(st: &EditorState) -> Option<ObjectId> {
@@ -80,10 +119,23 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
     };
     let mut file = load(st, anim_id);
     let mut changed = false;
+    // Ctrl+Z after changing a clip takes that change back (see undo_steps.rs).
+    let steps_id = egui::Id::new(("clip steps", st.project.dir.clone(), st.tree.objects[anim_id].text("clips").to_string()));
+    if let Some(ask) = crate::undo_steps::asked::<String>(ui, steps_id) {
+        let back = crate::undo_steps::with(ui, steps_id, |s: &mut ClipSteps| if ask == crate::undo_steps::Ask::Redo { s.redo() } else { s.undo() });
+        if let Some(f) = back.and_then(|t| AnimFile::parse(&t).ok()) {
+            end_preview(st);
+            file = f;
+            save(st, anim_id, &file);
+            st.timeline.selected = None;
+        }
+    }
     let mut tl = std::mem::take(&mut st.timeline);
+    tl.shown = true;
     if file.clip(&tl.clip).is_none() {
         tl.clip = file.clips.first().map(|c| c.name.clone()).unwrap_or_default();
     }
+    let clip_was = tl.clip.clone();
     // ---- clip bar ----
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("🎞 {}", st.tree.objects[anim_id].name)).strong());
@@ -103,49 +155,82 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
             changed = true;
         }
     });
+    if tl.clip != clip_was {
+        // Another clip: the picked key and the name being typed were the last one's, and its preview ends.
+        tl.selected = None;
+        tl.name = None;
+        tl.playing = false;
+        put_back(&mut st.tree, std::mem::take(&mut tl.before));
+    }
     let Some(ci) = file.clips.iter().position(|c| c.name == tl.clip) else {
         st.timeline = tl;
         if changed {
-            save(st, anim_id, &file);
+            save_step(ui, st, anim_id, &file, steps_id);
         }
         return;
     };
+    // (Keys go in other ways too: a deleted track, undo, the file changed outside.)
+    let known = |tl: &TimelineState, file: &AnimFile| tl.selected.filter(|(t, k)| file.clips[ci].tracks.get(*t).is_some_and(|t| *k < t.keys.len()));
+    tl.selected = known(&tl, &file);
     ui.horizontal(|ui| {
-        let clip = &mut file.clips[ci];
-        let mut name = clip.name.clone();
+        let mut name = tl.name.clone().unwrap_or_else(|| file.clips[ci].name.clone());
         ui.label("name");
-        if ui.add(egui::TextEdit::singleline(&mut name).desired_width(90.0)).changed() && !name.trim().is_empty() {
-            clip.name = name.trim().to_string();
-            tl.clip = clip.name.clone();
-            changed = true;
+        let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(90.0));
+        if r.changed() {
+            tl.name = Some(name);
         }
+        if r.lost_focus() || !r.has_focus() {
+            // Taken once it's typed.
+            if let Some(new) = tl.name.take().map(|n| n.trim().to_string()).filter(|n| !n.is_empty() && *n != file.clips[ci].name) {
+                if file.clip(&new).is_some() {
+                    st.status = format!("this Animator has a clip called {} already", new);
+                } else {
+                    let old = std::mem::replace(&mut file.clips[ci].name, new.clone());
+                    tl.clip = new.clone();
+                    changed = true;
+                    // The clip it starts with is still this one.
+                    if st.tree.objects[anim_id].text("autoplay") == old {
+                        tl.playing = false;
+                        put_back(&mut st.tree, std::mem::take(&mut tl.before));
+                        st.will_change("autoplay");
+                        st.tree.objects[anim_id].props.insert("autoplay".into(), Variant::Text(new));
+                    }
+                }
+            }
+        }
+        let clip = &mut file.clips[ci];
         ui.label("length");
         changed |= ui.add(egui::DragValue::new(&mut clip.length).range(0.05..=600.0).speed(0.05).suffix(" s")).changed();
         changed |= ui.checkbox(&mut clip.looped, "Loop").tip("The clip starts over when it ends.").changed();
         let autoplay = st.tree.objects[anim_id].text("autoplay") == clip.name;
         let mut ap = autoplay;
         if ui.checkbox(&mut ap, "Autoplay").tip("The clip starts when the blueprint loads.").changed() {
+            tl.playing = false;
+            put_back(&mut st.tree, std::mem::take(&mut tl.before));
             st.will_change("autoplay");
             st.tree.objects[anim_id].props.insert("autoplay".into(), Variant::Text(if ap { clip.name.clone() } else { String::new() }));
         }
         if ui.small_button(RichText::new("Delete clip").color(theme::bad())).clicked() {
             file.clips.remove(ci);
+            tl.selected = None;
+            tl.playing = false;
+            put_back(&mut st.tree, std::mem::take(&mut tl.before));
             changed = true;
         }
     });
     if ci >= file.clips.len() {
         st.timeline = tl;
-        save(st, anim_id, &file);
+        save_step(ui, st, anim_id, &file, steps_id);
         return;
     }
     // ---- transport ----
     let length = file.clips[ci].length.max(0.05);
     let mut scrubbed = false;
     ui.horizontal(|ui| {
-        if ui.button(if tl.playing { "⏸" } else { "▶" }).tip("Previews the clip in the blueprint").clicked() {
+        if ui.button(if tl.playing { "⏸" } else { "▶" }).tip("Previews the clip in the blueprint (it's put back when the preview stops)").clicked() {
             tl.playing = !tl.playing;
-            if tl.playing {
-                st.will_change("timeline preview");
+            if tl.playing && tl.time >= length {
+                tl.time = 0.0;
             }
         }
         if ui.button("⏮").tip("Back to the start of the clip").clicked() {
@@ -154,7 +239,7 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
         }
         ui.spacing_mut().slider_width = (ui.available_width() - 90.0).max(80.0);
         let r = ui.add(egui::Slider::new(&mut tl.time, 0.0..=length).show_value(true).suffix(" s").step_by(0.01));
-        if r.drag_started() {
+        if r.drag_started() && !tl.playing {
             st.will_change("timeline scrub");
         }
         scrubbed |= r.changed();
@@ -172,6 +257,18 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
         }
         scrubbed = true;
         ui.ctx().request_repaint();
+    }
+    if tl.playing {
+        // What it's about to change, as it is now (noted once).
+        for tr in file.clips[ci].tracks.iter().filter(|t| t.prop != anim::CALL) {
+            if let Some(id) = anim::target(&st.tree, anim_id, &tr.target).filter(|id| !tl.before.iter().any(|b| b.0 == *id && b.1 == tr.prop)) {
+                tl.before.push((id, tr.prop.clone(), anim::read(&st.tree, id, &tr.prop)));
+            }
+        }
+    } else if !tl.before.is_empty() {
+        // Stopped: back as it was.
+        put_back(&mut st.tree, std::mem::take(&mut tl.before));
+        scrubbed = false;
     }
     if scrubbed {
         anim::apply(&mut st.tree, anim_id, &file.clips[ci], tl.time);
@@ -242,17 +339,21 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
                     }
                 }
                 painter.vline(to_x(tl.time), rect.y_range(), egui::Stroke::new(1.5, theme::accent()));
-                if resp.drag_started() || resp.clicked() {
+                if resp.secondary_clicked() {
+                    // (The menu's own key: the pointer is on the menu from here on.)
+                    tl.selected = hit.map(|k| (ti, k));
+                }
+                if resp.drag_started_by(egui::PointerButton::Primary) || resp.clicked() {
                     tl.selected = hit.map(|k| (ti, k));
                     if hit.is_none() {
-                        if let Some(p) = resp.interact_pointer_pos() {
+                        if let Some(p) = resp.interact_pointer_pos().filter(|_| !tl.playing) {
                             st.will_change("timeline scrub");
                             tl.time = to_t(p.x);
                             anim::apply(&mut st.tree, anim_id, &file.clips[ci], tl.time);
                         }
                     }
                 }
-                if resp.dragged() {
+                if resp.dragged_by(egui::PointerButton::Primary) {
                     if let (Some((sti, ski)), Some(p)) = (tl.selected, resp.interact_pointer_pos()) {
                         if sti == ti {
                             if let Some(k) = file.clips[ci].tracks[ti].keys.get_mut(ski) {
@@ -268,7 +369,7 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
                     changed = true;
                 }
                 resp.context_menu(|ui| { crate::theme::fade_in(ui);
-                    if let Some(k) = hit.or(tl.selected.filter(|s| s.0 == ti).map(|s| s.1)) {
+                    if let Some(k) = known(&tl, &file).filter(|s| s.0 == ti).map(|s| s.1) {
                         let mut e = file.clips[ci].tracks[ti].keys[k].ease.clone();
                         ui.label(format!("key at {:.2} s", file.clips[ci].tracks[ti].keys[k].t));
                         let eases: &[&str] = if is_call { &[] } else { &["linear", "in", "out", "in_out", "step"] };
@@ -322,6 +423,7 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
     }
     if let Some(ti) = remove_track {
         file.clips[ci].tracks.remove(ti);
+        tl.selected = None;
         changed = true;
     }
     // ---- add a track ----
@@ -363,6 +465,21 @@ pub fn timeline(ui: &mut egui::Ui, st: &mut EditorState) {
     });
     st.timeline = tl;
     if changed {
-        save(st, anim_id, &file);
+        save_step(ui, st, anim_id, &file, steps_id);
+    }
+}
+
+/// Saves a changed clip file, as a step Ctrl+Z takes back.
+fn save_step(ui: &egui::Ui, st: &mut EditorState, id: ObjectId, file: &AnimFile, steps_id: egui::Id) {
+    let was = load(st, id).to_text();
+    let had = !st.tree.objects[id].text("clips").is_empty();
+    save(st, id, file);
+    // (The first change makes the file, which is a step of the blueprint's.)
+    if had {
+        let now = ui.input(|i| i.time);
+        crate::undo_steps::with(ui, steps_id, |s: &mut ClipSteps| {
+            s.track(&was, now);
+            s.track(&file.to_text(), now);
+        });
     }
 }

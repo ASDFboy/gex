@@ -353,7 +353,7 @@ impl EditorApp {
                 self.cmd = None;
             } else if enter {
                 let c = self.cmd.take().unwrap_or_default();
-                run_command(st, &c, &mut self.ws);
+                run_command(ui.ctx(), st, &c, &mut self.ws);
             }
         }
         let ctx = ui.ctx().clone();

@@ -12,7 +12,7 @@ fn files_keep_everything() {
         row.push(vec![7; 48]);
     }
     d.cels.push(d.cels[0].clone());
-    d.tags.push(Tag { name: "walk".into(), from: 0, to: 1 });
+    d.tags.push(Tag { name: "walk".into(), from: 0, to: 1, order: Vec::new() });
     d.fps = 12.0;
     let back = Doc::parse(&d.to_text()).unwrap();
     assert_eq!(back, d);
@@ -91,7 +91,7 @@ fn aseprite_files_come_in() {
     assert_eq!(d.layers[1].opacity, 128);
     assert_eq!(&d.cels[0][0][0..4], &[255, 0, 0, 255]);
     assert_eq!(&d.cels[1][0][12..16], &[0, 0, 255, 255]);
-    assert_eq!(d.tags, vec![Tag { name: "walk".into(), from: 0, to: 1 }]);
+    assert_eq!(d.tags, vec![Tag { name: "walk".into(), from: 0, to: 1, order: Vec::new() }]);
     assert_eq!(d.fps, 10.0);
 }
 
@@ -153,7 +153,7 @@ fn turns_outlines_and_colors() {
 
 #[test]
 fn tags_follow_frames() {
-    let mut t = vec![Tag { name: "a".into(), from: 2, to: 4 }];
+    let mut t = vec![Tag { name: "a".into(), from: 2, to: 4, order: Vec::new() }];
     shift_tags(&mut t, 1, 1);
     assert_eq!((t[0].from, t[0].to), (3, 5));
     let mut d = Doc::new(2, 2);
@@ -260,7 +260,7 @@ fn pictures_open_and_save_as_themselves() {
     st.open_script("res://hero.png", None);
     let doc = Doc::parse(&st.scripts["res://hero.png"].text).unwrap();
     assert_eq!((doc.w, doc.h, doc.frames()), (2, 2, 2));
-    assert_eq!(doc.tags, vec![Tag { name: "walk".into(), from: 0, to: 1 }]);
+    assert_eq!(doc.tags, vec![Tag { name: "walk".into(), from: 0, to: 1, order: Vec::new() }]);
     // A second layer and a third frame, then saved: the picture and its settings.
     let mut d = doc.clone();
     d.layers.push(Layer::new("top"));

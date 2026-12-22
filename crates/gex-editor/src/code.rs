@@ -674,6 +674,10 @@ pub fn script_ui(ui: &mut egui::Ui, st: &mut EditorState, res: &str) {
         let path = st.project.res_to_path(res)?.canonicalize().ok()?;
         (std::path::Path::new(&p.file) == path).then_some(p.line)
     });
+    if let Some(s) = st.scripts.get(res).filter(|s| s.checked_text != s.text && s.checked_text != "\0" && st.breakpoints.contains_key(res)) {
+        let (old, new) = (s.checked_text.clone(), s.text.clone());
+        st.move_breakpoints(res, &old, &new);
+    }
     let bps: Vec<usize> = st.breakpoints.get(res).map(|b| b.iter().copied().collect()).unwrap_or_default();
     let conditional: Vec<usize> = st.bp_conditions.keys().filter(|(r, _)| r == res).map(|(_, l)| *l).collect();
     let dir = st.project.dir.clone();

@@ -23,6 +23,7 @@ mod start;
 mod scripts;
 mod step;
 mod motion;
+pub(crate) use motion::{tile_statics, CLIP_START};
 mod draw;
 mod events;
 mod areas;
@@ -66,7 +67,7 @@ pub const PAUSE_GROUP: &str = "while_paused";
 /// Events that stop for paused objects. Custom events (SEND / EMIT), on_create and on_destroy
 /// still run.
 fn pausable(handler: &str) -> bool {
-    ["on_step", "on_physics", "on_draw", "on_draw_gui", "on_timer", "on_key_", "on_press_", "on_release_", "on_mouse_", "on_collide", "on_pressed", "on_text_", "on_animation_end", "on_tween_end", "on_video_end", "when_"]
+    ["on_step", "on_physics", "on_draw", "on_draw_gui", "on_timer", "on_key_", "on_press_", "on_release_", "on_mouse_", "on_click", "on_collide", "on_pressed", "on_text_", "on_animation_end", "on_tween_end", "on_video_end", "when_"]
         .iter()
         .any(|p| handler.starts_with(p))
 }
@@ -182,6 +183,8 @@ pub struct WorldState {
     pub tree: BlueprintTree,
     pub input: Input,
     pub time: f64,
+    /// Real seconds since the blueprint started (paused or not, whatever TIME_SCALE is).
+    pub(crate) real_time: f64,
     pub dt: f64,
     pub project: Project,
     pub logs: Vec<LogLine>,
@@ -238,6 +241,8 @@ pub struct WorldState {
     pub(crate) post_values: [f32; 4],
     /// Sprite animations: object → (animation, time, ended).
     pub(crate) anims: HashMap<ObjectId, (String, f64, bool)>,
+    /// When ANIMATE last asked for the animation an object has (real_time).
+    pub(crate) anim_asked: HashMap<ObjectId, f64>,
     /// Model crossfades: object → (from animation, its time, progress 0..1, length).
     pub(crate) anim_blends: HashMap<ObjectId, (String, f32, f32, f32)>,
     /// Tilemap collision boxes: object → (what they were made from, boxes).
@@ -341,6 +346,8 @@ pub struct Game {
     pub st: Rc<RefCell<WorldState>>,
     scripts: HashMap<ObjectId, Vec<ScriptInst>, jlb::value::FastHash>,
     physics_acc: f64,
+    /// The time tasks' WAITs count in: game time, going on while paused for the objects that do.
+    task_clock: f64,
     started: bool,
     /// Persistent objects brought over from the last blueprint: already running (their
     /// scripts keep their variables; on_create doesn't run again).

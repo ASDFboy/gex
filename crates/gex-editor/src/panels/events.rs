@@ -17,6 +17,16 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("on_release_space()", "one key goes up"),
     ("on_mouse_pressed(button, x, y)", "a mouse click"),
     ("on_mouse_moved(x, y)", "the mouse moved"),
+    ("on_clicked(button)", "this 2D object was clicked. Write (button, part) to also hear its children that have no scripts"),
+    ("on_click_held(button)", "every frame while a mouse button is held over this 2D object"),
+    ("on_click_released(button)", "a mouse button came up over this 2D object"),
+    ("on_mouse_enter()", "the mouse went over this 2D object"),
+    ("on_mouse_leave()", "the mouse went off this 2D object"),
+    ("on_draw_gui()", "every frame, after on_draw: DRAW_* commands in the window's pixels, over everything"),
+    ("on_clip_end(clip)", "a clip of this Animator, or of one under this object, finished"),
+    ("on_video_end()", "this Sprite2D's video finished"),
+    ("on_achievement(name)", "ACHIEVE unlocked an achievement for the first time (runs on every script)"),
+    ("on_online(service, what, ok, message)", "an online service answered (runs on every script)"),
     ("on_mouse_wheel(amount)", "the wheel turned"),
     ("on_collide_start(other)", "this object's collider or body starts touching another. Write (other, part) to also get which child collider touched (part is its name), once per child"),
     ("on_collide(other)", "every physics step while touching (add part for which child)"),
@@ -57,6 +67,15 @@ pub(crate) fn event_label(h: &str) -> String {
         ("on_mouse_pressed", "Mouse pressed"),
         ("on_mouse_moved", "Mouse moved"),
         ("on_mouse_wheel", "Mouse wheel"),
+        ("on_clicked", "Clicked (this object)"),
+        ("on_click_held", "Held (this object)"),
+        ("on_click_released", "Released (this object)"),
+        ("on_mouse_enter", "Mouse over"),
+        ("on_mouse_leave", "Mouse off"),
+        ("on_draw_gui", "Draw on screen"),
+        ("on_clip_end", "Clip end"),
+        ("on_achievement", "Achievement unlocked"),
+        ("on_online", "Online reply"),
         ("on_collide_start", "Collision start"),
         ("on_collide", "While colliding"),
         ("on_collide_end", "Collision end"),
@@ -126,6 +145,7 @@ pub(crate) fn add_event_menu(ui: &mut egui::Ui, st: &EditorState) -> Option<Stri
     item(ui, "Step", "on_step(dt)");
     item(ui, "Physics step", "on_physics(dt)");
     item(ui, "Draw", "on_draw()");
+    item(ui, "Draw on screen", "on_draw_gui()");
     ui.separator();
     for (title, any, prefix) in [("Key pressed", "on_key_pressed(key)", "on_press_"), ("Key released", "on_key_released(key)", "on_release_")] {
         crate::docs::menu(ui, title, |ui| { crate::theme::fade_in(ui);
@@ -152,6 +172,12 @@ pub(crate) fn add_event_menu(ui: &mut egui::Ui, st: &EditorState) -> Option<Stri
         item(ui, "Pressed", "on_mouse_pressed(button, x, y)");
         item(ui, "Moved", "on_mouse_moved(x, y)");
         item(ui, "Wheel", "on_mouse_wheel(amount)");
+        ui.separator();
+        item(ui, "Clicked (this object)", "on_clicked(button)");
+        item(ui, "Held (this object)", "on_click_held(button)");
+        item(ui, "Released (this object)", "on_click_released(button)");
+        item(ui, "Goes over it", "on_mouse_enter()");
+        item(ui, "Goes off it", "on_mouse_leave()");
     });
     crate::docs::menu(ui, "Collision", |ui| { crate::theme::fade_in(ui);
         item(ui, "Start", "on_collide_start(other)");
@@ -169,12 +195,16 @@ pub(crate) fn add_event_menu(ui: &mut egui::Ui, st: &EditorState) -> Option<Stri
         item(ui, "Timer", "on_timer(name)");
         item(ui, "Animation end", "on_animation_end(name)");
         item(ui, "Tween end", "on_tween_end(property)");
+        item(ui, "Clip end (an Animator)", "on_clip_end(clip)");
+        item(ui, "Video end (a Sprite2D)", "on_video_end()");
         item(ui, "Clicked (a Button)", "on_pressed()");
         item(ui, "Text changed (a TextInput)", "on_text_changed(text)");
         item(ui, "Text submitted (a TextInput)", "on_text_submitted(text)");
         item(ui, "Toggled (a Checkbox)", "on_toggled(checked)");
         item(ui, "Value changed (a Slider)", "on_value_changed(value)");
         item(ui, "Timer ran out (a Timer object)", "on_timeout(name)");
+        item(ui, "Achievement unlocked", "on_achievement(name)");
+        item(ui, "Online reply", "on_online(service, what, ok, message)");
     });
     ui.separator();
     crate::docs::menu(ui, "Custom", |ui| { crate::theme::fade_in(ui);

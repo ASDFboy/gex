@@ -68,13 +68,15 @@ pub struct TaskRec {
     /// A number the embedding program gives the tasks an event starts (the engine: which
     /// node they belong to). Tasks started by tasks inherit it.
     pub tag: u64,
+    /// Not to have a turn now (see `run_tasks_but`).
+    held: bool,
     /// The task itself, when tasks are inline and this isn't its turn.
     run: Option<Inline>,
 }
 
 impl TaskRec {
     fn new(name: Rc<str>) -> Self {
-        TaskRec { name, state: State::Ready, cancelled: false, result: Value::Null, frames: Vec::new(), try_depth: 0, error: None, tag: 0, run: None }
+        TaskRec { name, state: State::Ready, cancelled: false, result: Value::Null, frames: Vec::new(), try_depth: 0, error: None, tag: 0, held: false, run: None }
     }
 }
 
@@ -288,6 +290,10 @@ impl Interp {
             }
             let now = self.task_clock();
             for i in 0..self.tasks.len() {
+                // (A cancelled one still gets its turn to end.)
+                if self.tasks[i].held && !self.tasks[i].cancelled {
+                    continue;
+                }
                 match self.tasks[i].state {
                     State::Sleeping(t) if t <= now => self.tasks[i].state = State::Ready,
                     State::Awaiting(x) if self.tasks[x].state == State::Finished => self.tasks[i].state = State::Ready,
@@ -301,7 +307,7 @@ impl Interp {
             let n = self.tasks.len();
             for k in 1..=n {
                 let c = (me + k) % n;
-                if self.tasks[c].state == State::Ready {
+                if self.tasks[c].state == State::Ready && (!self.tasks[c].held || self.tasks[c].cancelled) {
                     return Ok(c);
                 }
             }
@@ -454,7 +460,28 @@ impl Interp {
         if self.tasks.len() <= 1 || self.current != 0 {
             return Ok(());
         }
-        self.take_turns()
+        let r = self.take_turns();
+        // (What they PRINTed shows now, not with the next event's.)
+        use std::io::Write;
+        let _ = self.out.flush();
+        r
+    }
+
+    /// `run_tasks`, with the tasks of some tags held where they are (a paused game's objects):
+    /// they get no turn, and `passed`, the clock's time since the last run, doesn't count for
+    /// their WAITs.
+    pub fn run_tasks_but(&mut self, clock: f64, held: &[u64], passed: f64) -> R<()> {
+        for t in self.tasks.iter_mut().skip(1) {
+            t.held = held.contains(&t.tag);
+            if let (true, State::Sleeping(until)) = (t.held, &mut t.state) {
+                *until += passed;
+            }
+        }
+        let r = self.run_tasks(clock);
+        for t in &mut self.tasks {
+            t.held = false;
+        }
+        r
     }
 
     /// The tag of the task running now (None for the host's own calls).
