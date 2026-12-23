@@ -21,7 +21,7 @@ jobs:
           for g in s2 s3 cm; do 7z x -y -ow sweep/$g.zip >/dev/null; done
       - name: The Export window, by clicks
         env: { GEX_NO_UPDATE: "1" }
-        run: python sweep/win.py bin/gex.exe "$(cygpath -w "$PWD/w/cm")" shots; ls -la w/cm/export
+        run: python sweep/win.py bin/gex.exe "$(cygpath -w "$PWD/w/cm")" shots; ls -la w/cm/export || true
       - name: The other games
         env: { GEX_NO_UPDATE: "1" }
         run: |

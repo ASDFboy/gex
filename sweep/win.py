@@ -19,7 +19,7 @@ def info(h):
 for x in found: print("window", x, info(x), "front" if x == u.GetForegroundWindow() else "")
 h = next((x for x in found if info(x)[0] and info(x)[1] > 0), found[0]); print("using", h)
 W, H = 1024, 768
-u.SetWindowLongW(h, -16, ctypes.c_long(0x90000000 - (1 << 32)).value); u.SetWindowPos(h, -1, 0, 0, W, H, 0x0060); time.sleep(3)
+print("moved", u.SetWindowPos(h, 0, 0, 0, W, H, 0x0044)); time.sleep(3)
 u.SetForegroundWindow(h); r = wintypes.RECT(); u.GetClientRect(h, ctypes.byref(r)); print("client", r.right, r.bottom, "screen", u.GetSystemMetrics(0), u.GetSystemMetrics(1))
 def click(x, y):
     u.SetCursorPos(x, y); time.sleep(.4); u.mouse_event(2, 0, 0, 0, 0); time.sleep(.15); u.mouse_event(4, 0, 0, 0, 0); time.sleep(.7)
