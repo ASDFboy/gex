@@ -2,28 +2,16 @@ name: Sweep
 on:
   push:
     branches: [claude/project-thread-wa7vuk]
+permissions: { contents: read, actions: read }
 jobs:
-  players:
-    uses: ./.github/workflows/players.yml
-    with: { test: false }
-  gex:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p gex-editor -p gex-game
-      - uses: actions/upload-artifact@v4
-        with: { name: gex-win, path: "target/release/gex*.exe" }
   windows:
-    needs: [players, gex]
     runs-on: windows-latest
     timeout-minutes: 45
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: dl }
+        with: { path: dl, run-id: "51368142419", github-token: "${{ github.token }}" }
       - name: Set up
         run: |
           python -m pip install -q pillow

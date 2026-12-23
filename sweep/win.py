@@ -13,7 +13,11 @@ def each(h, _):
     pid = wintypes.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(pid))
     if pid.value == p.pid and u.IsWindowVisible(h): found.append(h)
     return True
-u.EnumWindows(each, 0); print("windows", found); h = found[0]
+u.EnumWindows(each, 0); 
+def info(h):
+    b = ctypes.create_unicode_buffer(200); u.GetWindowTextW(h, b, 200); r = wintypes.RECT(); u.GetWindowRect(h, ctypes.byref(r)); return b.value, r.left, r.top, r.right, r.bottom
+for x in found: print("window", x, info(x), "front" if x == u.GetForegroundWindow() else "")
+h = next((x for x in found if info(x)[0] and info(x)[1] > 0), found[0]); print("using", h)
 W, H = 1024, 768
 u.SetWindowLongW(h, -16, ctypes.c_long(0x90000000 - (1 << 32)).value); u.SetWindowPos(h, -1, 0, 0, W, H, 0x0060); time.sleep(3)
 u.SetForegroundWindow(h); r = wintypes.RECT(); u.GetClientRect(h, ctypes.byref(r)); print("client", r.right, r.bottom, "screen", u.GetSystemMetrics(0), u.GetSystemMetrics(1))
