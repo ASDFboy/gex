@@ -24,7 +24,7 @@ u.SetForegroundWindow(h); r = wintypes.RECT(); u.GetClientRect(h, ctypes.byref(r
 def click(x, y):
     u.SetCursorPos(x, y); time.sleep(.4); u.mouse_event(2, 0, 0, 0, 0); time.sleep(.15); u.mouse_event(4, 0, 0, 0, 0); time.sleep(.7)
 shot("1-ready"); click(10, 12); shot("2-menu"); click(70, 230); time.sleep(1.5); shot("3-export")
-files = lambda: {f: os.path.getsize(f) for f in glob.glob(proj + "/export/*") if os.path.isfile(f)}
+files = lambda: {f: os.path.getsize(f) for f in glob.glob(proj + "/export/*") if os.path.isfile(f) and not f.endswith(".part")}
 for n, (a, b) in enumerate([(364, 364), (364, 505), (441, 364), (441, 525), (496, 364), (496, 531), (547, 364), (547, 507)]):
     click(a, 229); click(b, 253); u.SetCursorPos(700, 700); time.sleep(3); im = shot("q")
     ys = [y for y in range(345, 520) if im.getpixel((312, y))[2] > 120 and im.getpixel((312, y))[0] < 60]
