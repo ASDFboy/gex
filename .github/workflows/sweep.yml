@@ -10,23 +10,20 @@ jobs:
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { path: dl, run-id: "51368142419", github-token: "${{ github.token }}" }
-      - name: Set up
+      - name: An old GEX, with old players beside it
         run: |
-          python -m pip install -q pillow
-          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2); P="$APPDATA/gex/players/$V"; mkdir -p "$P/gex-web" "$P/gex-android" bin w
-          7z x -y -o"$P/gex-web" dl/player-web/gex-web.zip >/dev/null; 7z x -y -o"$P/gex-android" dl/player-android/gex-android.zip >/dev/null
-          touch "$P/gex-web/.ready" "$P/gex-android/.ready"; cp dl/player-linux/gex-game-linux "$P/"; cp dl/gex-win/*.exe bin/; ls -R "$P" bin
+          python -m pip install -q pillow; mkdir -p bin/players w
+          curl -fsSL --retry 4 -o bin/GEX.exe https://github.com/ASDFboy/gex/releases/download/v0.9.12/gex-windows.exe
+          curl -fsSL --retry 4 -o bin/players/gex-game-linux https://github.com/ASDFboy/gex/releases/download/v0.9.12/gex-game-linux; ls -lR bin
           for g in s2 s3 cm; do 7z x -y -ow sweep/$g.zip >/dev/null; done
       - name: The Export window, by clicks
-        env: { GEX_NO_UPDATE: "1" }
-        run: python sweep/win.py bin/gex.exe "$(cygpath -w "$PWD/w/cm")" shots; ls -la w/cm/export || true
+        env: { FROM_OLD: "1" }
+        run: python sweep/win.py bin/GEX.exe "$(cygpath -w "$PWD/w/cm")" shots; ls -la w/cm/export || true
       - name: The other games
         env: { GEX_NO_UPDATE: "1" }
         run: |
           mkdir -p out/cm; cp w/cm/export/* out/cm/ || true; rm -rf w/cm/export; [ $(ls out/cm | wc -l) = 8 ] || echo "PROBLEM: not all made"
-          for g in s2 s3; do for t in windows linux web android; do k=portable; [ $t = web -o $t = android ] && k=installer; ./bin/gex.exe --export w/$g $t $k out/$g $g 2>&1 | tail -3; done; done; ls -la out/*
+          for g in s2 s3; do for t in windows linux web android; do k=portable; [ $t = web -o $t = android ] && k=installer; ./bin/GEX.exe --export w/$g $t $k out/$g $g 2>&1 | tail -3; done; done; ls -la out/*
       - uses: actions/upload-artifact@v4
         with: { name: builds, path: out, retention-days: 1 }
       - name: Play them
