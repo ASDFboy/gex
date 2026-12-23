@@ -51,6 +51,7 @@ pub struct PlayerApp {
     ui_images: HashMap<String, egui::TextureHandle>,
     pads: crate::gamepad::Pads,
     fingers: crate::touch::Fingers,
+    pointer: crate::touch::Pointer,
     /// Keys and buttons that went down since the last game frame, so a quick tap (down and
     /// up between two frames) still counts as pressed once.
     keys: crate::keys::Keys,
@@ -112,7 +113,7 @@ impl PlayerApp {
         let (splash, game_name) = (project.config.splash.clone(), project.config.name.clone());
         let show_notices = project.config.error_notices;
         let list = first_list(&tree, &project);
-        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), fingers: Default::default(), keys: Default::default(), wheel: [0.0; 2], taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices, still: 0 })
+        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), fingers: Default::default(), pointer: Default::default(), keys: Default::default(), wheel: [0.0; 2], taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices, still: 0 })
     }
 }
 
@@ -427,7 +428,7 @@ impl eframe::App for PlayerApp {
             let view = egui::Rect::from_min_size(rect.min + egui::vec2(gv.rect[0], gv.rect[1]) / ppp, egui::vec2(gv.rect[2], gv.rect[3]) / ppp);
             let cams = gex_render::Cameras::for_game(&self.list, gv.render, design);
             let to_world = |p: egui::Pos2| cams.screen_to_2d(gv.to_render(gex_core::glam::Vec2::new((p.x - rect.min.x) * ppp, (p.y - rect.min.y) * ppp)));
-            let m = ctx.input(|i| i.pointer.hover_pos()).map(to_world).unwrap_or_default();
+            let m = ctx.input(|i| self.pointer.read(&i.events)).map(to_world).unwrap_or_default();
             ctx.input(|i| self.fingers.read(&i.events));
             // pause_unfocused: no frames (and sounds held) while another window is in front.
             let held = self.list.display.pause_unfocused && !ctx.input(|i| i.focused);

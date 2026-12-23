@@ -25,6 +25,7 @@ paths:
 ## Window and sound
 - A game's window opens centred in what a taskbar at the bottom leaves (`fit_window` in play.rs), never larger than fits.
 - Sounds go through the game's own mixer, lent to the sound device (`Output`/`Lent` in audio.rs): a lost device is opened again every 2 s; meanwhile sounds end, the music waits.
+- The mouse stays where it last was when a finger lifts or the mouse leaves the window (`touch::Pointer`; the editor's Play does the same).
 
 ## Closing
 - Everything holding the GPU is dropped in `on_exit` (wgpu's GL backend panics on Windows if dropped after the window); a panic after that is logged and exits quietly (`startup::CLOSING`).

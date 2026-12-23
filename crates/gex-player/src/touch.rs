@@ -44,6 +44,26 @@ impl Fingers {
     }
 }
 
+/// Where the mouse (or the finger acting as one) is in the window. It stays where it last was when
+/// a finger lifts or the mouse leaves the window: egui has no place for it then, and a game would
+/// see it jump to the corner (a dragged slider let go at 0, a quick tap pressed in the wrong place).
+#[derive(Default)]
+pub struct Pointer {
+    at: Option<egui::Pos2>,
+}
+
+impl Pointer {
+    /// Takes in this egui frame's events; None until the pointer has been over the window.
+    pub fn read(&mut self, events: &[egui::Event]) -> Option<egui::Pos2> {
+        for e in events {
+            if let egui::Event::PointerMoved(p) | egui::Event::PointerButton { pos: p, .. } = e {
+                self.at = Some(*p);
+            }
+        }
+        self.at
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use eframe::egui::{self, Event, TouchDeviceId, TouchId, TouchPhase};
@@ -56,5 +76,16 @@ mod tests {
         let place = |p: egui::Pos2| [p.x * 2.0, p.y];
         assert_eq!(f.take(place), vec![(1, [10.0, 0.0]), (2, [18.0, 0.0])]);
         assert_eq!(f.take(place), vec![(2, [18.0, 0.0])]);
+    }
+
+    #[test]
+    fn the_mouse_stays_where_the_finger_lifted() {
+        let at = egui::pos2(30.0, 40.0);
+        let button = |pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut p = super::Pointer::default();
+        assert_eq!(p.read(&[]), None);
+        // A whole tap in one frame, then nothing.
+        assert_eq!(p.read(&[Event::PointerMoved(at), button(true), button(false), Event::PointerGone]), Some(at));
+        assert_eq!(p.read(&[]), Some(at));
     }
 }

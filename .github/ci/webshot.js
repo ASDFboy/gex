@@ -23,10 +23,13 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(370);
   await page.screenshot({ path: out.replace(/\.png$/, '-2.png') });
   const status = (await page.textContent('#gex-status')) || '';
+  // (A canvas gives its WebGPU context only when that's what it's drawn with.)
+  const webgpu = await page.evaluate(() => [...document.querySelectorAll('canvas')].some(c => c.getContext('webgpu')));
+  if (process.env.PW_WEBGPU) console.log('drawn with WebGPU:', webgpu);
   console.log('status:', JSON.stringify(status));
   console.log(logs.slice(0, 60).join('\n'));
   await browser.close();
-  if (status.includes("couldn't start") || logs.some(l => l.startsWith('pageerror') || l.includes('panicked'))) {
+  if ((process.env.PW_WEBGPU && !webgpu) || status.includes("couldn't start") || logs.some(l => l.startsWith('pageerror') || l.includes('panicked'))) {
     process.exit(1);
   }
 })();

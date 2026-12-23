@@ -4,6 +4,7 @@ New in 0.9.13:
 Fixes for exported games, from testing every kind of export. Export web and Linux games again to get them.
 - Web games work in browsers with WebGPU, such as Chrome and Edge on most computers. They stopped at once there with a message about "gex shaders". Projects opened in the browser editor had the same problem.
 - A game's window opens clear of the Windows taskbar. On smaller or zoomed-in screens the bottom of the game was under it.
+- Phones and tablets: when a finger lifts, the mouse stays where it was. It jumped to the top left corner, so letting go of a slider made in a script set it to 0, and a very quick tap could land in the wrong place. The same went for a mouse leaving a game's window.
 - Linux: when the computer's sound system restarts, the game's sound and music come back by themselves. Before, sound stayed off until the game was started again, and the game used a whole processor core meanwhile.
 - Linux: a game's .deb also installs what a bare system needs to open a window.
 

@@ -70,8 +70,7 @@ jobs:
           cd .github/ci
           npx playwright install chromium >/dev/null
           node shader-check.js ../../shaders
-          PW_WEBGPU=1 PW_CHANNEL= node webshot.js http://localhost:8642/index.html ../../webgpu.png 15000 | tee ../../webgpu.txt
-          grep -q "BrowserWebGpu" ../../webgpu.txt
+          PW_WEBGPU=1 PW_CHANNEL= node webshot.js http://localhost:8642/index.html ../../webgpu.png 15000
       - name: Join a host from Chromium (multiplayer over a WebSocket)
         if: env.TEST == 'true'
         run: |
