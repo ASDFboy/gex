@@ -112,6 +112,27 @@ impl Interp {
         env.borrow().iter().filter(|(_, s)| s.borrow().is_func()).map(|(k, _)| k.clone()).collect()
     }
 
+    /// Lets go of a loaded file that's done with. Its functions and its names hold each other, so
+    /// dropping it alone never frees them. Kept as it is while anything else still uses it or
+    /// one of its functions (a GLOBAL function, one kept in a table, a task).
+    pub fn env_free(env: Env) {
+        let mut own = 0;
+        for (_, s) in env.borrow().iter() {
+            if let Value::Func(f) = &*s.borrow() {
+                if Rc::ptr_eq(&f.env, &env) {
+                    if Rc::strong_count(f) > 1 || Rc::strong_count(s) > 1 {
+                        return;
+                    }
+                    own += 1;
+                }
+            }
+        }
+        if Rc::strong_count(&env) == own + 1 {
+            let names = std::mem::take(&mut *env.borrow_mut());
+            drop(names);
+        }
+    }
+
     pub fn env_vars(env: &Env) -> Vec<(Rc<str>, Value)> {
         crate::interp::vars_of(&env.borrow())
     }

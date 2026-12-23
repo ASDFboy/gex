@@ -344,7 +344,7 @@ pub struct Game {
     profile: Option<HashMap<(String, String), (f32, u32)>>,
     pub(crate) it: Interp,
     pub st: Rc<RefCell<WorldState>>,
-    scripts: HashMap<ObjectId, Vec<ScriptInst>, jlb::value::FastHash>,
+    pub(crate) scripts: HashMap<ObjectId, Vec<ScriptInst>, jlb::value::FastHash>,
     physics_acc: f64,
     /// The time tasks' WAITs count in: game time, going on while paused for the objects that do.
     task_clock: f64,

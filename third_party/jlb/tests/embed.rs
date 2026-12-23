@@ -135,3 +135,30 @@ fn a_host_can_hold_some_tasks() {
     assert_eq!((n(0), n(1)), (2.0, 1.0));
     it.shutdown_tasks();
 }
+
+#[test]
+fn a_file_thats_done_with_is_freed_unless_its_functions_are_in_use() {
+    let dir = std::env::temp_dir().join(format!("jlb-free-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let load = |it: &mut Interp, name: &str, text: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, text).unwrap();
+        it.load_module(&file, &[]).unwrap()
+    };
+    let mut it = Interp::embedded(dir.clone());
+    std::fs::write(dir.join("part.jlb"), "DEF part() { RETURN n }\n").unwrap();
+    let e = load(&mut it, "plain.jlb", "IMPORT \"part.jlb\"\nn = [1, 2]\nDEF get() { RETURN part() }\n");
+    let gone = std::rc::Rc::downgrade(&e);
+    Interp::env_free(e);
+    assert!(gone.upgrade().is_none(), "freed with its functions");
+    // In a GLOBAL, or held by the host: it still works.
+    let e = load(&mut it, "global.jlb", "n = 7\nDEF seven() { RETURN n }\nGLOBAL seven\n");
+    Interp::env_free(e);
+    let user = load(&mut it, "user.jlb", "DEF ask() { RETURN GLOBAL.seven() }\n");
+    let ask = Interp::env_get(&user, "ask").unwrap();
+    assert_eq!(as_f64(&it.call_value(&ask, vec![]).unwrap()), Some(7.0));
+    let e = load(&mut it, "held.jlb", "n = 8\nDEF eight() { RETURN n }\n");
+    let eight = Interp::env_get(&e, "eight").unwrap();
+    Interp::env_free(e);
+    assert_eq!(as_f64(&it.call_value(&eight, vec![]).unwrap()), Some(8.0));
+}

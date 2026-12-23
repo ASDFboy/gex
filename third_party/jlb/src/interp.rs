@@ -62,6 +62,8 @@ pub struct Interp {
     /// Files already IMPORTed, per file's variables (keyed by where they live; the weak link
     /// tells a reused address from the one it was): each loaded file imports once.
     imported: HashMap<(usize, PathBuf), std::rc::Weak<RefCell<OrdMap>>>,
+    /// How long `imported` gets before the files that are gone are taken out.
+    imported_sweep: usize,
     /// The folder `res://` paths in IMPORT and LOAD start from (an embedding host's project).
     pub res_root: Option<PathBuf>,
     loaded: HashMap<PathBuf, Value>,
@@ -423,6 +425,7 @@ impl Interp {
             try_depth: 0,
             shared: HashMap::new(),
             imported: HashMap::new(),
+            imported_sweep: 256,
             res_root: None,
             loaded: HashMap::new(),
             parsed: HashMap::new(),
@@ -617,6 +620,11 @@ impl Interp {
         let key = (Rc::as_ptr(&env) as usize, path.clone());
         if self.imported.get(&key).and_then(|w| w.upgrade()).is_some_and(|e| Rc::ptr_eq(&e, &env)) {
             return Ok(());
+        }
+        // Files let go of since are forgotten now and then (a game's objects come and go).
+        if self.imported.len() >= self.imported_sweep {
+            self.imported.retain(|_, w| w.strong_count() > 0);
+            self.imported_sweep = (self.imported.len() * 2).max(256);
         }
         self.imported.insert(key, Rc::downgrade(&env));
         self.run_module(&path, env)

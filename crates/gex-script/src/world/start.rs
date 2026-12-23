@@ -122,6 +122,9 @@ impl Game {
             st.nav_stick = ost.nav_stick;
         }
         let moved = self.carry_persistent(old);
+        for s in old.scripts.drain().flat_map(|(_, l)| l) {
+            Interp::env_free(s.env);
+        }
         // The music and the volume carry on, and what came along keeps its sounds.
         let mut audio = std::mem::take(&mut old.st.borrow_mut().audio);
         audio.next_blueprint(&moved);

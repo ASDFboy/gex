@@ -405,7 +405,9 @@ impl Game {
                     crate::net::forget(&mut st, &gone);
                     for g in gone {
                         self.it.cancel_tagged(object_tag(g));
-                        self.scripts.remove(&g);
+                        for s in self.scripts.remove(&g).into_iter().flatten() {
+                            Interp::env_free(s.env);
+                        }
                         st.anim_asked.remove(&g);
                         if let Some(s) = st.audio.by_object.remove(&g) {
                             st.audio.stop(s);

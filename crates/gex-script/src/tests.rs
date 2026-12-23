@@ -2837,3 +2837,29 @@ fn shaking_a_3d_camera_goes_across_its_view() {
     let ahead = cam.z_axis.truncate().normalize();
     assert!(off.length() > 0.01 && off.dot(ahead).abs() < 1e-3, "{:?} {:?} {:?}", off, ahead, log);
 }
+
+/// A destroyed object's script is freed, and so are all of a blueprint's once it's left.
+#[test]
+fn scripts_are_freed_with_their_objects() {
+    let main = r#"(root: (name: "Root", kind: Some(Object2D), children: [
+        (name: "A", kind: Some(Object2D), scripts: ["res://a.jlb"]), (name: "B", kind: Some(Object2D), scripts: ["res://a.jlb"]),
+    ]))"#;
+    let a = "speed = 1\nDEF count() { self.steps += speed }\nDEF on_create() { self.steps = 0 }\nDEF on_step(dt) {\n    count()\n    IF self.steps == 2 & self.name == \"A\" { DESTROY(self.id) }\n}\n";
+    let p = project("freed", &[("main.jblueprint", main), ("a.jlb", a)]);
+    let mut g = Game::from_blueprint(p.clone(), "res://main.jblueprint", None).unwrap();
+    g.frame(1.0 / 60.0, HashSet::new(), [0.0, 0.0], HashSet::new());
+    let envs: Vec<_> = g.scripts.values().flatten().map(|s| std::rc::Rc::downgrade(&s.env)).collect();
+    let live = || envs.iter().filter(|e| e.strong_count() > 0).count();
+    assert_eq!(live(), 2);
+    for _ in 0..4 {
+        g.frame(1.0 / 60.0, HashSet::new(), [0.0, 0.0], HashSet::new());
+    }
+    let errors = errors_of(&mut g);
+    assert!(errors.is_empty(), "{:#?}", errors);
+    assert_eq!(live(), 1, "the destroyed object's");
+    let tree = gex_core::blueprint::load(&p.read_text("res://main.jblueprint").unwrap(), &|x: &str| p.read_text(x)).unwrap();
+    let mut next = Game::new(p, tree, None);
+    next.carry_over(&mut g);
+    drop(g);
+    assert_eq!(live(), 0, "the left blueprint's");
+}
