@@ -113,7 +113,6 @@ mod tests {
             gex_core::disk::read_to_string(dir.join("again/index.html")).unwrap()
         };
         assert!(!address(&game).contains("GEX_EXPORT"));
-
         assert_eq!(address(&game), address(&game));
         assert_ne!(address(&game), address(&crate::Game { pack: b"pack 2".to_vec(), ..crate::Game { name: "Dash & Co".into(), pack: Vec::new(), icon: None, landscape: true, play_games: None, version: String::new() } }));
         super::export(&dir.join("app"), &dir.join("player"), &game, true).unwrap();
@@ -124,7 +123,8 @@ mod tests {
         let sw = gex_core::disk::read_to_string(dir.join("app/sw.js")).unwrap();
         // The app's file keeper asks the web first (kept files first played an old export after an
         // update) and names what it keeps after the export.
-        assert!(!sw.contains("GEX_") && sw.contains("e.respondWith(fetch(") && sw.contains(&format!("const CACHE = \"{}-v", game.app_id())), "{sw}");        assert!(sw.contains("\"gex_web_bg.wasm\"") && sw.contains("gex.game.dashco-"));
+        assert!(!sw.contains("GEX_") && sw.contains("e.respondWith(fetch(") && sw.contains(&format!("const CACHE = \"{}-v", game.app_id())), "{sw}");
+        assert!(sw.contains("\"gex_web_bg.wasm\"") && sw.contains("gex.game.dashco-"));
         let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }
