@@ -215,26 +215,59 @@ pub(crate) fn region_uv(r: gex_core::render::Region, tex: [u32; 2]) -> [f32; 4] 
     use gex_core::render::Region;
     match r {
         Region::Whole => [0.0, 0.0, 1.0, 1.0],
+        Region::Frame { h: 0 | 1, v: 0 | 1, .. } => [0.0, 0.0, 1.0, 1.0],
         Region::Frame { h, v, frame } => {
             let f = frame % (h * v).max(1);
             let (c, r) = ((f % h) as f32, (f / h) as f32);
-            [c / h as f32, r / v as f32, (c + 1.0) / h as f32, (r + 1.0) / v as f32]
+            let (ex, ey) = (hair(tex[0] as f32 / h as f32) / tex[0].max(1) as f32, hair(tex[1] as f32 / v as f32) / tex[1].max(1) as f32);
+            [c / h as f32 + ex, r / v as f32 + ey, (c + 1.0) / h as f32 - ex, (r + 1.0) / v as f32 - ey]
         }
         Region::Tile { w, h, id } => {
             let (tw, th) = (tex[0].max(1) as f32, tex[1].max(1) as f32);
             let cols = (tw / w.max(1.0)).floor().max(1.0) as u32;
             let (c, r) = ((id % cols) as f32, (id / cols) as f32);
-            // A hair inside the tile, so neighbours don't bleed in.
-            let e = 0.01;
+            let e = HAIR;
             [(c * w + e) / tw, (r * h + e) / th, ((c + 1.0) * w - e) / tw, ((r + 1.0) * h - e) / th]
         }
         Region::Rect { x, y, w, h } => {
             let (tw, th) = (tex[0].max(1) as f32, tex[1].max(1) as f32);
-            [x / tw, y / th, (x + w) / tw, (y + h) / th]
+            let (ex, ey) = (hair(w), hair(h));
+            [(x + ex) / tw, (y + ey) / th, (x + w - ex) / tw, (y + h - ey) / th]
         }
     }
 }
 
+/// A part of a picture (a frame, a tile, a region) is read this many of its pixels inside its
+/// edges, so its neighbours don't show as a line when an edge falls on the middle of a screen pixel.
+const HAIR: f32 = 0.01;
+
+/// HAIR for a part `size` pixels long (less for one under a tenth of a pixel, backwards for a flipped one).
+fn hair(size: f32) -> f32 {
+    (size * 0.1).clamp(-HAIR, HAIR)
+}
+
+#[cfg(test)]
+mod tests {
+    use gex_core::render::Region;
+
+    /// The middle of a screen pixel right on a frame's edge must read the frame, not its neighbour
+    /// (a brown line flickering above bobbing pickups in Full Metal Dungeon).
+    #[test]
+    fn parts_of_a_picture_stay_inside_their_edges() {
+        let tex = [128, 152];
+        for (r, edges) in [
+            (Region::Frame { h: 16, v: 19, frame: 43 }, [88.0, 16.0, 96.0, 24.0]),
+            (Region::Tile { w: 8.0, h: 8.0, id: 43 }, [88.0, 16.0, 96.0, 24.0]),
+            (Region::Rect { x: 88.0, y: 16.0, w: 8.0, h: 8.0 }, [88.0, 16.0, 96.0, 24.0]),
+        ] {
+            let uv = super::region_uv(r, tex);
+            let px = [uv[0] * 128.0, uv[1] * 152.0, uv[2] * 128.0, uv[3] * 152.0];
+            assert!(px[0] > edges[0] && px[1] > edges[1] && px[2] < edges[2] && px[3] < edges[3], "{px:?}");
+            assert!(px.iter().zip(edges).all(|(a, b)| (a - b).abs() < 0.02), "{px:?}");
+        }
+        assert_eq!(super::region_uv(Region::Whole, tex), [0.0, 0.0, 1.0, 1.0]);
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn make_tex(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, w: u32, h: u32, rgba: &[u8], mips: bool, format: wgpu::TextureFormat) -> Tex {
