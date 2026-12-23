@@ -1,5 +1,13 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.15:
+Fixes for exported games, found by exporting test games that use every object, setting and command. Export games again to get them.
+- A picture bigger than the graphics card can hold (8192 pixels on many computers, browsers and phones) is made smaller to fit. It used to end the whole game, on every system.
+- Things made from a START task run their scripts on Windows, Linux and Android even when that kind of thing wasn't used before. They stopped with messages like "TIMER isn't a command .jlb knows". A finished task also no longer risks a crash later on.
+- Web games: after you export and upload a game again, players get the new one straight away. Browsers could go on playing the old one, or put old and new files together, which crashed. Players who already have a web app from an older GEX are moved to the new one by themselves.
+- Two web apps on the same site no longer remove each other's offline copy.
+- Earlier exports in a project's own export folder never end up inside a new export.
+
 New in 0.9.14:
 - Games that make and destroy many objects with scripts no longer use more and more memory. The same went for games that change blueprints often.
 - A sprite's frame, or a part of a picture, no longer shows a thin line of the picture beside it at some places on screen.

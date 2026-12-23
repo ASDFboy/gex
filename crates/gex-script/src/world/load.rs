@@ -87,6 +87,11 @@ thread_local! {
     static KEYS: RefCell<HashMap<String, Rc<str>>> = RefCell::new(HashMap::new());
 }
 
+/// Lets this thread's names go (a task's thread, before it ends).
+pub(crate) fn forget_keys() {
+    KEYS.with(|m| m.borrow_mut().clear());
+}
+
 /// A property name as a shared piece of text (made once per name).
 pub(super) fn key(k: &str) -> Rc<str> {
     KEYS.with(|m| {

@@ -5,6 +5,7 @@ use super::*;
 impl Renderer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Renderer {
         gex_core::loading::renderer_started();
+        crate::loader::MAX_SIDE.store(device.limits().max_texture_dimension_2d, std::sync::atomic::Ordering::Relaxed);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("gex shaders"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders.wgsl").into()),

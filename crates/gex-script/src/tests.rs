@@ -2644,6 +2644,18 @@ fn moves_add_up_at_any_frame_rate() {
     }
 }
 
+/// A START task has a thread of its own (except in browsers): the script of something it makes
+/// was "TIMER isn't a command .jlb knows" there, and never ran.
+#[test]
+fn a_task_can_spawn_what_was_never_loaded() {
+    let root = r#"(root: (name: "Root", kind: Some(Object2D), scripts: ["res://root.jlb"]))"#;
+    let bit = r#"(root: (name: "Bit", kind: Some(TileMap2D), props: {"tiles": Text("0,1")}, scripts: ["res://bit.jlb"]))"#;
+    let main = "DEF on_step(dt) { START job() }\nDEF job() {\n SPAWN(\"res://bit.jblueprint\", 1, 2)\n WAIT(0.05)\n SPAWN(\"res://bit.jblueprint\", 3, 4)\n}";
+    let b = "DEF on_create() { TIMER(\"die\", 0.05); PRINT(\"made\") }\nDEF on_timer_die() { DESTROY() }";
+    let (_, logs) = play("taskspawn", &[("main.jblueprint", root), ("bit.jblueprint", bit), ("root.jlb", main), ("bit.jlb", b)], 60.0, 60, |_, _| (vec![], vec![]));
+    assert!(logs.iter().filter(|l| *l == "made").count() > 100 && logs.iter().all(|l| l == "made"), "{:?}", logs.iter().find(|l| *l != "made"));
+}
+
 /// Paused: clicks stop for what's paused; START tasks go on for what isn't.
 #[test]
 fn pausing_holds_clicks_but_not_the_menus_tasks() {

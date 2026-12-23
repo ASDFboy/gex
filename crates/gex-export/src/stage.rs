@@ -19,6 +19,11 @@ pub fn stage_game(project: &gex_core::project::Project, game_dir: &Path, skip: &
         for e in gex_core::disk::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
             let p = e.path();
             let fname = e.file_name().to_string_lossy().into_owned();
+            // (Earlier exports, wherever this one goes: they made the next one huge. Build leaves
+            // these folders out too.)
+            if dir == project.dir && matches!(fname.as_str(), "export" | "target") && p.fs_is_dir() {
+                continue;
+            }
             if fname.starts_with('.') || p.canonicalize().map(|c| c == skip || c.starts_with(&skip)).unwrap_or(false) {
                 continue;
             }
@@ -75,6 +80,26 @@ pub fn stage_game(project: &gex_core::project::Project, game_dir: &Path, skip: &
         ));
     }
     Ok((files, warnings))
+}
+
+#[cfg(test)]
+mod tests {
+    use gex_core::disk::PathExt as _;
+
+    #[test]
+    fn earlier_exports_are_left_out() {
+        let dir = std::env::temp_dir().join(format!("gex-stage-test-{}", gex_core::disk::pid()));
+        let _ = gex_core::disk::remove_dir_all(&dir);
+        for f in ["g/export/Game (web).zip", "g/art/export/a.txt", "g/project.jproj"] {
+            gex_core::disk::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+            gex_core::disk::write(dir.join(f), "()").unwrap();
+        }
+        let p = gex_core::project::Project::open(&dir.join("g")).unwrap();
+        // To a folder that isn't the project's own export folder.
+        super::stage_game(&p, &dir.join("out"), &dir.join("desktop")).unwrap();
+        assert!(!dir.join("out/export").fs_exists() && dir.join("out/art/export/a.txt").fs_exists());
+        let _ = gex_core::disk::remove_dir_all(&dir);
+    }
 }
 
 /// Files that are never text (not read for font names).

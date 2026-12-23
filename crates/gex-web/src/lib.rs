@@ -39,12 +39,13 @@ mod web {
         }
     }
 
-    /// Starts the game in the canvas with this id.
+    /// Starts the game in the canvas with this id. `pack`: the game's pack (its address says
+    /// which export it's from, so the browser doesn't hand over an older one it kept).
     #[wasm_bindgen]
-    pub async fn start(canvas_id: String) -> Result<(), JsValue> {
+    pub async fn start(canvas_id: String, pack: Option<String>) -> Result<(), JsValue> {
         let window = web_sys::window().ok_or("no window")?;
         // The game's files.
-        let resp: web_sys::Response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(gex_player::pack::FILE)).await?.dyn_into()?;
+        let resp: web_sys::Response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(pack.as_deref().unwrap_or(gex_player::pack::FILE))).await?.dyn_into()?;
         if !resp.ok() {
             let m = format!("couldn't download the game ({} {})", resp.status(), resp.status_text());
             say(&m);

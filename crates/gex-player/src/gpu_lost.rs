@@ -35,8 +35,34 @@ fn is_loss(e: &wgpu::Error) -> bool {
     t.contains("device is lost") || t.contains("device lost") || t.contains("parent device is lost")
 }
 
+/// Drawing the graphics card refused (each once, and not without end), not told about yet.
+static REFUSED: Mutex<(Vec<String>, Vec<String>)> = Mutex::new((Vec::new(), Vec::new()));
+
+/// What the graphics card refused since last asked: the picture or shape is missing, and the
+/// game goes on.
+pub fn take_refused() -> Vec<String> {
+    std::mem::take(&mut REFUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).1)
+}
+
+/// An error that isn't the device's loss. Only GEX's own shaders failing ends the program:
+/// nothing at all would show.
+fn refused(e: String) {
+    if e.contains("\"gex sha") {
+        panic!("wgpu error: {e}\n");
+    }
+    // (On one line: the editor reads a built game's log line by line.)
+    let e = e.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut r = REFUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if r.0.len() < 20 && !r.0.contains(&e) {
+        log::error!(target: "gex", "the graphics card refused something: {}", e);
+        r.1.push(format!("the graphics card refused something: {}", e));
+        r.0.push(e);
+    }
+}
+
 /// Watches the window's graphics device (once per program: there's one window's device).
-/// Other wgpu errors still end the program, as wgpu's own handler does.
+/// Other wgpu errors are noted and the game goes on without what failed: one picture the card
+/// can't take used to end the whole game.
 pub fn watch(device: &wgpu::Device) {
     if WATCHING.swap(true, Ordering::Relaxed) {
         return;
@@ -47,8 +73,7 @@ pub fn watch(device: &wgpu::Device) {
             mark(e.to_string());
             return;
         }
-        log::error!("Handling wgpu errors as fatal by default");
-        panic!("wgpu error: {e}\n");
+        refused(e.to_string());
     }));
     // For checking this without a driver to crash: GEX_TEST_LOSE_GPU=<seconds> drops the device
     // that long after the window is up (a fresh start doesn't inherit it).
@@ -80,6 +105,17 @@ pub fn check(rs: &egui_wgpu::RenderState, ctx: &eframe::egui::Context) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A texture the card can't make is told about once; the program goes on.
+    #[test]
+    fn a_refused_texture_does_not_end_the_game() {
+        for _ in 0..3 {
+            refused("Dimension X value 9000 exceeds the limit of 8192".into());
+        }
+        assert_eq!(take_refused().len(), 1);
+        assert!(take_refused().is_empty());
+        assert!(std::panic::catch_unwind(|| refused("[Invalid ShaderModule \"gex shaders\"] is invalid".into())).is_err());
+    }
 
     /// A lost device (here: destroyed, as the driver restarting does to it) is noticed, the
     /// calls failing after it don't panic, and egui's renderer skips the frame instead of

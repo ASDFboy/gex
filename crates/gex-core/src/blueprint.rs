@@ -189,16 +189,24 @@ impl std::fmt::Display for BlueprintError {
 }
 impl std::error::Error for BlueprintError {}
 
+/// Read blueprints by their text, and how long those texts are together.
+type Kept = (std::collections::HashMap<String, std::rc::Rc<BlueprintFile>>, usize);
+
+thread_local! {
+    static KEPT: std::cell::RefCell<Kept> = std::cell::RefCell::new(Default::default());
+}
+
+/// Lets go of the blueprints this thread kept.
+pub fn forget_kept() {
+    KEPT.with(|k| *k.borrow_mut() = Default::default());
+}
+
 /// `parse`, kept: placing the same blueprint again (SPAWN in a loop) reads its text from the
 /// file as before, but a text read before isn't worked through again. Only exactly the same
 /// text counts; the kept ones are dropped past a few megabytes.
 fn parse_cached(text: &str) -> Result<std::rc::Rc<BlueprintFile>, BlueprintError> {
-    use std::cell::RefCell;
     use std::collections::HashMap;
     use std::rc::Rc;
-    thread_local! {
-        static KEPT: RefCell<(HashMap<String, Rc<BlueprintFile>>, usize)> = RefCell::new((HashMap::new(), 0));
-    }
     if let Some(f) = KEPT.with(|k| k.borrow().0.get(text).cloned()) {
         return Ok(f);
     }

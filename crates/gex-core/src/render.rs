@@ -339,14 +339,23 @@ fn sprite_2d(id: ObjectId, look: &Look, p: &crate::propmap::Props, model: Mat4, 
     }
 }
 
+/// Parsed tile maps by a hash of their text: the text, its tiles and when it was last asked for.
+type Tiles = std::collections::HashMap<u64, (String, std::rc::Rc<crate::tiles::Grid>, u64)>;
+
+thread_local! {
+    static CACHE: std::cell::RefCell<Tiles> = Default::default();
+    static TICK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Lets go of the tile maps this thread kept.
+pub fn forget_tiles() {
+    CACHE.with(|c| c.borrow_mut().clear());
+}
+
 /// A TileMap2D's tiles, parsed once and kept while the text stays the same (a big map's
 /// text is long; parsing it every frame was most of the work of drawing one).
 fn parsed_tiles(text: &str) -> std::rc::Rc<crate::tiles::Grid> {
     use std::hash::{Hash, Hasher};
-    thread_local! {
-        static CACHE: std::cell::RefCell<std::collections::HashMap<u64, (String, std::rc::Rc<crate::tiles::Grid>, u64)>> = Default::default();
-        static TICK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    }
     let mut h = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut h);
     let key = h.finish();

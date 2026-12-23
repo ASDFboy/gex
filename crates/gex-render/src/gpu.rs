@@ -140,7 +140,7 @@ pub(crate) fn make_nearest_repeat(device: &wgpu::Device) -> wgpu::Sampler {
 
 /// The shadow atlas (two cascades of `size` side by side) and the globals bind group that reads it.
 pub(crate) fn make_shadow_map(device: &wgpu::Device, size: u32, layout: &wgpu::BindGroupLayout, globals: &wgpu::Buffer, samp: &wgpu::Sampler) -> (wgpu::TextureView, wgpu::BindGroup, u32) {
-    let max = device.limits().max_texture_dimension_2d;
+    let max = device.limits().max_texture_dimension_2d.min(8192);
     let size = size.clamp(64, max / 2);
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("shadow map"),
@@ -276,7 +276,7 @@ pub(crate) fn make_tex(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu
 
 /// A texture from a picture and its mip levels.
 pub(crate) fn make_tex_levels(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, d: &loader::Decoded, format: wgpu::TextureFormat) -> Tex {
-    let (w, h) = (d.w, d.h);
+    let [w, h] = d.padded;
     let levels = d.levels.len() as u32;
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
@@ -309,7 +309,7 @@ pub(crate) fn make_tex_levels(device: &wgpu::Device, queue: &wgpu::Queue, layout
         ],
     });
     let bytes = d.levels.iter().map(|l| l.len() as u64).sum();
-    Tex { bind, view, size: [w, h], bytes, used: std::cell::Cell::new(NEVER), uv_k: [1.0, 1.0] }
+    Tex { bind, view, size: [d.w, d.h], bytes, used: std::cell::Cell::new(NEVER), uv_k: d.uv_k() }
 }
 
 /// A custom sprite shader's whole WGSL: GEX's shaders, the user's fn sprite, and its fragment entry points.

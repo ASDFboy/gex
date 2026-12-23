@@ -19,7 +19,7 @@
 <div id="gex-start"><div>GEX_GAME_NAME</div><button>Play</button></div>
 <div id="gex-status"></div>
 <script type="module">
-  import init, { start } from "./gex_web.js";
+  import init, { start } from "./gex_web.js?v=GEX_EXPORT";
   const status = document.getElementById("gex-status");
   const cover = document.getElementById("gex-start");
   // Browsers only let a page make sound after a click: the game starts on one.
@@ -27,8 +27,10 @@
     cover.remove();
     status.textContent = "Loading…";
     try {
-      await init();
-      await start("gex-canvas");
+      // (Each export's files have addresses of their own: after an update, a browser would put
+      // files it kept together with new ones, which don't fit.)
+      await init({ module_or_path: new URL("gex_web_bg.wasm?v=GEX_EXPORT", location.href) });
+      await start("gex-canvas", "game.gexpack?v=GEX_EXPORT");
       document.getElementById("gex-canvas").focus();
     } catch (e) {
       status.textContent = "The game couldn't start: " + e;

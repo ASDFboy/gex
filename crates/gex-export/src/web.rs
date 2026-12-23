@@ -8,15 +8,23 @@
 
 use std::path::Path;
 
+/// A fingerprint of an export's files, for their addresses in its page.
+fn fnv(h: u64, b: &[u8]) -> u64 {
+    b.iter().fold(h, |h, x| (h ^ *x as u64).wrapping_mul(0x100000001b3))
+}
+
 /// `player`: the web player's folder (gex_web.js, gex_web_bg.wasm, index.html).
 pub fn export(dest: &Path, player: &Path, game: &crate::Game, app: bool) -> Result<(), String> {
     gex_core::disk::create_dir_all(dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+    let mut id = [game.name.as_bytes(), &game.icon_png(64, &[]), &game.pack].iter().fold(0xcbf29ce484222325, |h, b| fnv(h, b));
     for f in ["gex_web.js", "gex_web_bg.wasm"] {
-        gex_core::disk::copy(player.join(f), dest.join(f)).map_err(|e| format!("the web player's {}: {}", f, e))?;
+        let b = gex_core::disk::read(player.join(f)).map_err(|e| format!("the web player's {}: {}", f, e))?;
+        id = fnv(id, &b);
+        gex_core::disk::write(dest.join(f), b).map_err(|e| format!("{}: {}", f, e))?;
     }
     let page = gex_core::disk::read_to_string(player.join("index.html")).map_err(|e| format!("the web player's page: {}", e))?;
     let name = game.name.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let mut page = page.replace("GEX_GAME_NAME", &name);
+    let mut page = page.replace("GEX_GAME_NAME", &name).replace("GEX_EXPORT", &format!("{:x}", id));
     gex_core::disk::write(dest.join(gex_player::pack::FILE), &game.pack).map_err(|e| e.to_string())?;
     gex_core::disk::write(dest.join("favicon.png"), game.icon_png(64, &[])).map_err(|e| e.to_string())?;
     if app {
@@ -42,7 +50,7 @@ pub fn export(dest: &Path, player: &Path, game: &crate::Game, app: bool) -> Resu
         // Every file, kept by the browser on the first visit; a new export (a new list, under a
         // new name) replaces the old one the next time the game is opened online.
         let files = ["./", "index.html", "gex_web.js", "gex_web_bg.wasm", gex_player::pack::FILE, "favicon.png", "icon-192.png", "icon-512.png", "manifest.webmanifest"];
-        let sw = SERVICE_WORKER.replace("GEX_CACHE", &format!("{}-{}", game.app_id(), crate::build_number())).replace("GEX_FILES", &serde_json::to_string(&files).unwrap());
+        let sw = SERVICE_WORKER.replace("GEX_CACHE", &format!("{}-v{:x}", game.app_id(), id)).replace("GEX_ID", &game.app_id()).replace("GEX_FILES", &serde_json::to_string(&files).unwrap());
         gex_core::disk::write(dest.join("sw.js"), sw).map_err(|e| e.to_string())?;
         let head = "<link rel=\"manifest\" href=\"manifest.webmanifest\">\n<link rel=\"apple-touch-icon\" href=\"icon-192.png\">\n<meta name=\"apple-mobile-web-app-capable\" content=\"yes\">\n<meta name=\"mobile-web-app-capable\" content=\"yes\">\n<script>if (\"serviceWorker\" in navigator && location.protocol !== \"file:\") navigator.serviceWorker.register(\"sw.js\");</script>\n</head>";
         page = page.replacen("</head>", head, 1);
@@ -51,19 +59,35 @@ pub fn export(dest: &Path, player: &Path, game: &crate::Game, app: bool) -> Resu
     Ok(())
 }
 
-/// Keeps the game's files so it plays offline: from the browser's copy first, else the web.
+/// Keeps the game's files so it plays offline. Online, the web's files are used (the browser asks
+/// whether they changed): its copy first would play an old export until the next visit, and could
+/// mix the files of two.
 const SERVICE_WORKER: &str = r#"// Made by GEX: keeps this game's files so it plays without the internet.
 const CACHE = "GEX_CACHE";
 const FILES = GEX_FILES;
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  // Earlier exports of this game only: the same site can have other games.
+  const kind = k => k !== CACHE && k.startsWith("GEX_ID-") ? k.slice("GEX_ID-".length) : "";
+  e.waitUntil(caches.keys().then(async ks => {
+    // Before GEX 0.9.15 the kept files came first, so the page that's open is the old game.
+    const old = ks.some(k => /^\d+$/.test(kind(k)));
+    await Promise.all(ks.filter(k => /^(\d+|v[0-9a-f]+)$/.test(kind(k))).map(k => caches.delete(k)));
+    await self.clients.claim();
+    // (Not waited for: the page's files wait for this.)
+    if (old) self.clients.matchAll({ type: "window" }).then(cs => cs.forEach(c => c.navigate(c.url).catch(() => {})));
+  }));
 });
 self.addEventListener("fetch", e => {
-  if (e.request.method !== "GET") return;
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request)));
+  if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
+  const kept = () => caches.open(CACHE).then(c => c.match(e.request, { ignoreSearch: true }));
+  e.respondWith(fetch(e.request, { cache: "no-cache" }).then(async r => r.ok ? r : (await kept()) || r, async x => {
+    const r = await kept();
+    if (r) return r;
+    throw x;
+  }));
 });
 "#;
 
@@ -78,17 +102,29 @@ mod tests {
         for f in ["gex_web.js", "gex_web_bg.wasm"] {
             gex_core::disk::write(dir.join("player").join(f), "x").unwrap();
         }
-        gex_core::disk::write(dir.join("player/index.html"), "<head><title>GEX_GAME_NAME</title></head>").unwrap();
+        gex_core::disk::write(dir.join("player/index.html"), "<head><title>GEX_GAME_NAME</title></head> ?v=GEX_EXPORT").unwrap();
         let game = crate::Game { name: "Dash & Co".into(), pack: b"pack".to_vec(), icon: None, landscape: true, play_games: None, version: String::new() };
         super::export(&dir.join("page"), &dir.join("player"), &game, false).unwrap();
         assert!(!dir.join("page/sw.js").fs_exists());
+        // A changed game's files have new addresses (a browser put a kept old player with a new
+        // one), an unchanged one's keep them.
+        let address = |game: &crate::Game| {
+            super::export(&dir.join("again"), &dir.join("player"), game, false).unwrap();
+            gex_core::disk::read_to_string(dir.join("again/index.html")).unwrap()
+        };
+        assert!(!address(&game).contains("GEX_EXPORT"));
+
+        assert_eq!(address(&game), address(&game));
+        assert_ne!(address(&game), address(&crate::Game { pack: b"pack 2".to_vec(), ..crate::Game { name: "Dash & Co".into(), pack: Vec::new(), icon: None, landscape: true, play_games: None, version: String::new() } }));
         super::export(&dir.join("app"), &dir.join("player"), &game, true).unwrap();
         let page = gex_core::disk::read_to_string(dir.join("app/index.html")).unwrap();
         assert!(page.contains("Dash &amp; Co") && page.contains("manifest.webmanifest") && page.contains("serviceWorker"));
         let m: serde_json::Value = serde_json::from_str(&gex_core::disk::read_to_string(dir.join("app/manifest.webmanifest")).unwrap()).unwrap();
         assert_eq!(m["orientation"], "landscape");
         let sw = gex_core::disk::read_to_string(dir.join("app/sw.js")).unwrap();
-        assert!(sw.contains("\"gex_web_bg.wasm\"") && sw.contains("gex.game.dashco-"));
+        // The app's file keeper asks the web first (kept files first played an old export after an
+        // update) and names what it keeps after the export.
+        assert!(!sw.contains("GEX_") && sw.contains("e.respondWith(fetch(") && sw.contains(&format!("const CACHE = \"{}-v", game.app_id())), "{sw}");        assert!(sw.contains("\"gex_web_bg.wasm\"") && sw.contains("gex.game.dashco-"));
         let _ = gex_core::disk::remove_dir_all(&dir);
     }
 }

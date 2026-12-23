@@ -102,7 +102,8 @@ impl EditorState {
             return t.clone();
         }
         let img = gex_assets::load_image(&self.vfs, path).unwrap_or(gex_assets::Rgba { width: 1, height: 1, pixels: vec![255, 0, 255, 255] });
-        let ci = eframe::egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.pixels);
+        let (w, h, pixels) = gex_render::loader::fit_card(img.width, img.height, img.pixels);
+        let ci = eframe::egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &pixels);
         let t = ctx.load_texture(path.to_string(), ci, eframe::egui::TextureOptions::NEAREST);
         self.picture_stamps.insert(path.to_string(), self.picture_stamp(path));
         self.ui_images.insert(path.to_string(), t.clone());

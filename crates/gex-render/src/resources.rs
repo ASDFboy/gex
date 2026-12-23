@@ -166,7 +166,8 @@ impl Renderer {
     pub(crate) fn update_video(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: &str) {
         let Some(shared) = gex_core::video::get(key) else { return };
         let Some(f) = shared.frame.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() else { return };
-        if f.w == 0 || f.h == 0 || f.rgba.len() < f.w as usize * f.h as usize * 4 {
+        let max = device.limits().max_texture_dimension_2d;
+        if f.w == 0 || f.h == 0 || f.w > max || f.h > max || f.rgba.len() < f.w as usize * f.h as usize * 4 {
             return;
         }
         let fits = self.videos.get(key).is_some_and(|v| v.0.size == [f.w, f.h]);
@@ -296,7 +297,7 @@ impl Renderer {
             let (_, tex, _, _) = self.uploading.take().unwrap();
             let size = [dec.w, dec.h];
             let bytes: u64 = dec.levels.iter().map(|l| l.len() as u64).sum();
-            let uv_k = [dec.w as f32 / dec.padded[0] as f32, dec.h as f32 / dec.padded[1] as f32];
+            let uv_k = dec.uv_k();
             self.decoded_done();
             let view = tex.create_view(&Default::default());
             let sampler = self.sampler_for(pixel);
@@ -570,7 +571,8 @@ impl Renderer {
 
     /// Makes (or remakes, at a new size) a canvas.
     pub(crate) fn ensure_canvas(&mut self, device: &wgpu::Device, key: &str, size: [u32; 2]) {
-        let size = [size[0].clamp(1, 8192), size[1].clamp(1, 8192)];
+        let max = device.limits().max_texture_dimension_2d.min(8192);
+        let size = [size[0].clamp(1, max), size[1].clamp(1, max)];
         let now = self.frame_no;
         if let Some(c) = self.canvases.get_mut(key) {
             c.seen = now;
@@ -810,7 +812,8 @@ impl Renderer {
     }
 
     pub(crate) fn ensure_target(&mut self, device: &wgpu::Device, size: [u32; 2]) -> bool {
-        let size = [size[0].clamp(1, 8192), size[1].clamp(1, 8192)];
+        let max = device.limits().max_texture_dimension_2d.min(8192);
+        let size = [size[0].clamp(1, max), size[1].clamp(1, max)];
         if self.target.as_ref().is_some_and(|t| t.size == size) {
             return false;
         }

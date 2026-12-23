@@ -1084,7 +1084,7 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
         let focused = ui.input(|i| i.focused);
         p.hitch.frame(p.step.take().as_ref(), st.renderer.as_ref().map(|r| &r.stats), &p.blueprint, focused);
     }
-    for p in problems {
+    for p in problems.into_iter().chain(gex_player::gpu_lost::take_refused()) {
         st.log(gex_script::LogKind::Error, p);
     }
     // UI objects, in game-window pixels.

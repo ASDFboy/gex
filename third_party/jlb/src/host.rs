@@ -47,6 +47,37 @@ pub fn register(names: &[&str]) {
     });
 }
 
+/// What `register` and `any_case_names` set on a thread, for a task's own thread.
+pub(crate) struct Names(Vec<&'static str>, bool);
+
+impl Names {
+    /// This thread's.
+    pub(crate) fn here() -> Names {
+        Names(names(), any_case())
+    }
+    /// Makes them this thread's: a file read inside a task (a host's SPAWN, IMPORT) knows the
+    /// host's commands too.
+    pub(crate) fn take_on(self) {
+        NAMES.with(|n| *n.borrow_mut() = self.0);
+        any_case_names(self.1);
+    }
+}
+
+static TASK_END: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Sets what a task's thread does last while it's still the only one running: a host whose
+/// commands keep things per thread (`thread_local!`) that share an `Rc` with the program lets
+/// them go here. Left to the thread's end, they'd be let go while the program runs.
+pub fn on_task_end(f: fn()) {
+    let _ = TASK_END.set(f);
+}
+
+pub(crate) fn task_ends() {
+    if let Some(f) = TASK_END.get() {
+        f();
+    }
+}
+
 /// The registered name equal to `w`, if any.
 pub fn find(w: &str) -> Option<&'static str> {
     NAMES.with(|n| n.borrow().iter().find(|k| **k == w).copied())

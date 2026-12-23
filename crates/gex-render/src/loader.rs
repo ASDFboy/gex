@@ -47,9 +47,17 @@ pub struct Decoded {
     pub h: u32,
     pub levels: Vec<Vec<u8>>,
     /// The levels are BC7 blocks of a picture padded out to whole 4×4 blocks (`padded`: its
-    /// size then; the picture is the top-left w×h of it).
+    /// size then; the picture is the top-left w×h of it). Otherwise `padded` is the texture's
+    /// size: smaller than w×h for a picture the graphics card can't take whole (see `fit`).
     pub bc7: bool,
     pub padded: [u32; 2],
+}
+
+impl Decoded {
+    /// How much of the texture the picture covers.
+    pub fn uv_k(&self) -> [f32; 2] {
+        if self.bc7 { [self.w as f32 / self.padded[0] as f32, self.h as f32 / self.padded[1] as f32] } else { [1.0, 1.0] }
+    }
 }
 
 pub struct Done {
@@ -201,7 +209,7 @@ fn do_job(q: &Queue, job: Job, tx: &Sender<Done>) -> bool {
                 Src::Bytes(b) => b,
             };
             let img = gex_assets::decode_image(&job.path, &bytes)?;
-            if let Some((c, f)) = compress.filter(|(c, _)| img.width as u64 * img.height as u64 >= c.min_pixels as u64) {
+            if let Some((c, f)) = compress.filter(|(c, _)| img.width as u64 * img.height as u64 >= c.min_pixels as u64 && img.width.max(img.height) <= max_side() / 4 * 4) {
                 if job.urgent {
                     // On screen now: shown as it is, compressed for next time.
                     q.later.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((f.clone(), job.path.clone(), job.mips, c.clone()));
@@ -219,11 +227,61 @@ fn do_job(q: &Queue, job: Job, tx: &Sender<Done>) -> bool {
     }
 }
 
-/// A picture with its mip levels (each half the size of the last, down to 1 pixel).
+/// The longest side a texture can have on this graphics card (set by the renderer): 4096 on some
+/// phones, 8192 in most browsers.
+pub(crate) static MAX_SIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(8192);
+
+fn max_side() -> u32 {
+    MAX_SIDE.load(Ordering::Relaxed).max(1)
+}
+
+/// `fit` for pictures drawn some other way (UI, the splash screen).
+pub fn fit_card(w: u32, h: u32, px: Vec<u8>) -> (u32, u32, Vec<u8>) {
+    fit(w, h, px, max_side())
+}
+
+/// A picture shrunk so neither side is over `max` (each side by itself, by averaging). It's still
+/// drawn at its full size, so only its detail is less.
+fn fit(w: u32, h: u32, px: Vec<u8>, max: u32) -> (u32, u32, Vec<u8>) {
+    let (nw, nh) = (w.min(max), h.min(max));
+    if (nw, nh) == (w, h) {
+        return (w, h, px);
+    }
+    let mut out = Vec::with_capacity(nw as usize * nh as usize * 4);
+    let span = |i: u32, n: u32, of: u32| {
+        let a = (i as u64 * of as u64 / n as u64) as usize;
+        (a, (((i as u64 + 1) * of as u64).div_ceil(n as u64) as usize).max(a + 1))
+    };
+    for y in 0..nh {
+        let (y0, y1) = span(y, nh, h);
+        for x in 0..nw {
+            let (x0, x1) = span(x, nw, w);
+            // Colors weighted by alpha, like `half`.
+            let (mut c, mut a, mut n) = ([0u64; 3], 0u64, 0u64);
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let p = &px[(sy * w as usize + sx) * 4..][..4];
+                    for (c, v) in c.iter_mut().zip(p) {
+                        *c += *v as u64 * p[3] as u64;
+                    }
+                    a += p[3] as u64;
+                    n += 1;
+                }
+            }
+            out.extend(c.map(|c| ((c + a / 2) / a.max(1)) as u8));
+            out.push(((a + n / 2) / n) as u8);
+        }
+    }
+    (nw, nh, out)
+}
+
+/// A picture with its mip levels (each half the size of the last, down to 1 pixel), shrunk first
+/// when it's bigger than the graphics card takes.
 pub fn decoded(w: u32, h: u32, rgba: Vec<u8>, mips: bool) -> Decoded {
+    let (tw, th, rgba) = fit(w, h, rgba, max_side());
     let mut levels = vec![rgba];
     if mips {
-        let (mut cw, mut ch) = (w, h);
+        let (mut cw, mut ch) = (tw, th);
         while cw > 1 || ch > 1 {
             let (nw, nh, nd) = half(cw, ch, levels.last().unwrap());
             levels.push(nd);
@@ -231,7 +289,7 @@ pub fn decoded(w: u32, h: u32, rgba: Vec<u8>, mips: bool) -> Decoded {
             ch = nh;
         }
     }
-    Decoded { w, h, levels, bc7: false, padded: [w, h] }
+    Decoded { w, h, levels, bc7: false, padded: [tw, th] }
 }
 
 /// A picture as BC7 blocks: padded out to whole 4×4 blocks by repeating its edges (so filtering
@@ -304,7 +362,7 @@ fn cache_read(c: &Compress, file: &std::path::Path, mips: bool) -> Option<Decode
         return None;
     }
     let (w, h, pw, ph, n) = (u32_(take(4)?), u32_(take(4)?), u32_(take(4)?), u32_(take(4)?), u32_(take(4)?) as usize);
-    if pw != w.div_ceil(4) * 4 || ph != h.div_ceil(4) * 4 || n == 0 || n > 16 {
+    if pw.max(ph) > max_side() || pw != w.div_ceil(4) * 4 || ph != h.div_ceil(4) * 4 || n == 0 || n > 16 {
         return None;
     }
     let mut levels = Vec::with_capacity(n);
@@ -380,6 +438,17 @@ pub fn half(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture wider than the graphics card takes (it ended web games: "Dimension X value 9000
+    /// exceeds the limit of 8192") is shrunk to fit, and still counts as its full size.
+    #[test]
+    fn a_picture_too_big_for_the_card_is_shrunk() {
+        let d = decoded(9000, 2, [255, 0, 0, 255].repeat(18000), true);
+        assert_eq!((d.w, d.h, d.padded, d.uv_k()), (9000, 2, [8192, 2], [1.0, 1.0]));
+        assert_eq!((d.levels[0].len(), &d.levels[0][..4]), (8192 * 2 * 4, &[255, 0, 0, 255][..]));
+        // Halves average, and see-through pixels don't darken the rest.
+        assert_eq!(fit(4, 1, vec![200, 0, 0, 255, 100, 0, 0, 255, 0, 0, 0, 0, 80, 0, 0, 200], 2), (2, 1, vec![150, 0, 0, 255, 80, 0, 0, 100]));
+    }
 
     #[test]
     fn compressed_pictures_pad_to_blocks_and_come_back_from_the_cache() {

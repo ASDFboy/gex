@@ -198,9 +198,10 @@ impl PlayerApp {
         if self.splash_tex.is_none() {
             let tex = (!sp.picture.is_empty()).then(|| self.vfs.read(&sp.picture).ok().and_then(|b| image::load_from_memory(&b).ok())).flatten().map(|img| {
                 let rgba = img.to_rgba8();
-                let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], &rgba);
+                let (w, h, rgba) = gex_render::loader::fit_card(rgba.width(), rgba.height(), rgba.into_raw());
+                let ci = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
                 // (Small pictures, like pixel art, stay sharp when made bigger.)
-                let filter = if rgba.width().max(rgba.height()) < 256 { egui::TextureOptions::NEAREST } else { egui::TextureOptions::LINEAR };
+                let filter = if w.max(h) < 256 { egui::TextureOptions::NEAREST } else { egui::TextureOptions::LINEAR };
                 ctx.load_texture("gex splash", ci, filter)
             });
             self.splash_tex = Some(tex);

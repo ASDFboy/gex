@@ -266,7 +266,8 @@ fn image(ui: &egui::Ui, images: &mut HashMap<String, egui::TextureHandle>, vfs: 
         .entry(path.to_string())
         .or_insert_with(|| {
             let img = gex_assets::load_image(vfs, path).unwrap_or(gex_assets::Rgba { width: 1, height: 1, pixels: vec![255, 0, 255, 255] });
-            let ci = egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.pixels);
+            let (w, h, pixels) = gex_render::loader::fit_card(img.width, img.height, img.pixels);
+            let ci = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &pixels);
             ui.ctx().load_texture(path.to_string(), ci, egui::TextureOptions::NEAREST)
         })
         .clone()

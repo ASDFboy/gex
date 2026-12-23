@@ -148,14 +148,19 @@ impl Interp {
         }
         let baton = self.baton.clone().unwrap();
         let job = SendIt((self as *mut Interp, func, vals));
+        let names = crate::host::Names::here();
         let spawned = std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(move || {
             let job = job;
             let (ptr, func, vals) = job.0;
+            names.take_on();
             baton.wait_for(id);
             // SAFETY: this thread holds the baton, so nothing else is using the interpreter,
             // which lives until the program ends (and the program ends by exiting).
             let it = unsafe { &mut *ptr };
             let r = if it.tasks[id].cancelled { Ok(Value::Null) } else { it.run_task(&func, vals) };
+            // (Let go while it's this thread's turn: an Rc isn't counted safely by two at once.)
+            drop(func);
+            crate::host::task_ends();
             it.task_finished(id, r);
         });
         if spawned.is_err() {

@@ -40,3 +40,5 @@ paths:
 ## Web player and web editor
 - Tasks (START/WAIT) can't have threads there: jlb's build.rs makes a pausable (async) copy of the functions on its `PAUSABLE` list, used for tasks and for calls more than 80 deep (a browser's stack fits ~600). Change the ordinary functions only; `cargo test --release --features inline-tasks` in third_party/jlb runs every case that way too.
 - What the player says goes through `log` there (`print_line` in play.rs): stderr goes nowhere in a browser.
+- Web exports: every file's address in the page carries the export's fingerprint (`?v=`), so a browser never mixes two exports. The web app's `sw.js` asks the web first and uses kept files only offline; it removes only this game's older copies and reloads pages opened from a pre-0.9.15 one.
+- `stage_game` leaves out the project's top `export` and `target` folders, wherever the export goes.

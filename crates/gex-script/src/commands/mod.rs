@@ -221,6 +221,12 @@ pub fn register() {
     jlb::host::register(&names);
     // GEX lets a script's own names have capitals (Score, MAX_SPEED, spawnEnemy).
     jlb::host::any_case_names(true);
+    // What a task's thread (START) kept goes before it ends.
+    jlb::host::on_task_end(|| {
+        crate::world::forget_keys();
+        gex_core::blueprint::forget_kept();
+        gex_core::render::forget_tiles();
+    });
     // Scripts are read through GEX's files (in a browser, the game's pack); a neoScript is
     // read as the JLB it runs as.
     jlb::files::set(jlb::files::Files {
