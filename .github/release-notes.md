@@ -1,5 +1,9 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.14:
+- Games that make and destroy many objects with scripts no longer use more and more memory. The same went for games that change blueprints often.
+- A sprite's frame, or a part of a picture, no longer shows a thin line of the picture beside it at some places on screen.
+
 New in 0.9.13:
 Fixes for exported games, from testing every kind of export. Export web and Linux games again to get them.
 - Web games work in browsers with WebGPU, such as Chrome and Edge on most computers. They stopped at once there with a message about "gex shaders". Projects opened in the browser editor had the same problem.
