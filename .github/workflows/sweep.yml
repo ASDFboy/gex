@@ -1,0 +1,89 @@
+name: Sweep
+on:
+  push:
+    branches: [claude/project-thread-wa7vuk]
+jobs:
+  players:
+    uses: ./.github/workflows/players.yml
+    with: { test: false }
+  gex:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p gex-editor -p gex-game
+      - uses: actions/upload-artifact@v4
+        with: { name: gex-win, path: "target/release/gex*.exe" }
+  windows:
+    needs: [players, gex]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dl }
+      - name: Set up
+        run: |
+          python -m pip install -q pillow
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2); P="$APPDATA/gex/players/$V"; mkdir -p "$P/gex-web" "$P/gex-android" bin w
+          7z x -y -o"$P/gex-web" dl/player-web/gex-web.zip >/dev/null; 7z x -y -o"$P/gex-android" dl/player-android/gex-android.zip >/dev/null
+          touch "$P/gex-web/.ready" "$P/gex-android/.ready"; cp dl/player-linux/gex-game-linux "$P/"; cp dl/gex-win/*.exe bin/; ls -R "$P" bin
+          for g in s2 s3 cm; do 7z x -y -ow sweep/$g.zip >/dev/null; done
+      - name: The Export window, by clicks
+        env: { GEX_NO_UPDATE: "1" }
+        run: python sweep/win.py bin/gex.exe "$(cygpath -w "$PWD/w/cm")" shots; ls -la w/cm/export
+      - name: The other games
+        env: { GEX_NO_UPDATE: "1" }
+        run: |
+          mkdir -p out/cm; cp w/cm/export/* out/cm/ || true; rm -rf w/cm/export
+          for g in s2 s3; do for t in windows linux web android; do k=portable; [ $t = web -o $t = android ] && k=installer; ./bin/gex.exe --export w/$g $t $k out/$g $g 2>&1 | tail -3; done; done; ls -la out/*
+      - uses: actions/upload-artifact@v4
+        with: { name: builds, path: out, retention-days: 1 }
+      - name: Play them
+        run: |
+          for g in cm s2 s3; do mkdir -p run/$g; 7z x -y -orun/$g out/$g/*Windows*.zip >/dev/null; e=$(find run/$g -maxdepth 2 -name "*.exe" | head -1); python sweep/play_win.py "$e" $g 420 shots; done
+          s=$(ls out/cm/*Setup.exe | head -1); "$s" --install-quiet "$RUNNER_TEMP/inst"; ls "$RUNNER_TEMP/inst"; python sweep/play_win.py "$(ls "$RUNNER_TEMP"/inst/*.exe | head -1)" setup 300 shots
+      - if: always()
+        run: python sweep/pictures.py shots
+  android:
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: builds, path: out }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          sudo apt-get update -qq; sudo apt-get install -y -qq aapt >/dev/null; python3 -m pip install -q --break-system-packages pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash sweep/android.sh out/*/*.apk
+      - if: always()
+        run: python3 sweep/pictures.py shots
+  linuxweb:
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: builds, path: out }
+      - run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1 libasound2t64 libxkbcommon-x11-0 >/dev/null; pip install -q --break-system-packages pillow; mkdir shots
+          for g in cm s2 s3; do mkdir -p l/$g w/$g; unzip -qo out/$g/*Linux*.zip -d l/$g; unzip -qo "$(ls out/$g/*web*.zip | head -1)" -d w/$g; e=$(find $PWD/l/$g -maxdepth 2 -type f -size +5M | head -1); chmod +x "$e"
+          c=0; timeout 200 xvfb-run -a -s "-screen 0 1366x768x24" "$e" > shots/$g.txt 2>&1 || c=$?; echo "== linux $g code $c $(grep -a STEP shots/$g.txt | tail -1 | cut -c1-150) $(grep -a "SWEEP DONE\|ALL DONE" shots/$g.txt)"; grep -aE "panicked|isn't a command|stopped because|refused" shots/$g.txt | head; done
+          sed -i "s#/home/user/gex/.github#$PWD/.github#" sweep/web.js; cd sweep; npm init -y >/dev/null; npm install playwright@1.49.1 >/dev/null; npx playwright install --with-deps chromium >/dev/null; cd ..
+          (cd w; python3 -m http.server 8700 >/dev/null 2>&1 &) ; sleep 1
+          for g in cm s2 s3; do for m in "" 1; do GPU=$m timeout 280 node sweep/web.js http://localhost:8700/$g/index.html shots/web-$g$m 200 || true; echo "== web $g gpu=$m $(grep -a STEP shots/web-$g$m.txt | tail -1 | cut -c1-150)"; grep -aE "panicked|isn't a command|stopped because|PAGEERROR|CRASH" shots/web-$g$m.txt | head -5; done; done
+      - if: always()
+        run: python3 sweep/pictures.py shots
