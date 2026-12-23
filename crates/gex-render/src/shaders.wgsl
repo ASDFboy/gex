@@ -1,3 +1,4 @@
+diagnostic(off, derivative_uniformity); // (Browsers refuse texture reads in an if without this.)
 // GEX shaders: lit meshes (with shadows and fog), shadow maps, sky, sprites, lines.
 
 struct Light {

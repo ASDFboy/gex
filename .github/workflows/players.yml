@@ -63,6 +63,15 @@ jobs:
           node webshot.js http://localhost:8642/index.html ../../web.png 20000
           ! cmp -s ../../web.png ../../web-2.png || { echo "the video isn't moving"; exit 1; }
           node webapp.js http://localhost:8643/index.html ../../webapp.png
+      - name: Again with WebGPU, as most people's browsers have it (stricter about shaders)
+        if: env.TEST == 'true'
+        run: |
+          GEX_SHADERS_OUT=$PWD/shaders cargo test --release -p gex-render write_shaders -- --ignored
+          cd .github/ci
+          npx playwright install chromium >/dev/null
+          node shader-check.js ../../shaders
+          PW_WEBGPU=1 PW_CHANNEL= node webshot.js http://localhost:8642/index.html ../../webgpu.png 15000 | tee ../../webgpu.txt
+          grep -q "BrowserWebGpu" ../../webgpu.txt
       - name: Join a host from Chromium (multiplayer over a WebSocket)
         if: env.TEST == 'true'
         run: |

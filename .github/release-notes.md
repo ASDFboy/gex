@@ -1,5 +1,12 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.13:
+Fixes for exported games, from testing every kind of export. Export web and Linux games again to get them.
+- Web games work in browsers with WebGPU, such as Chrome and Edge on most computers. They stopped at once there with a message about "gex shaders". Projects opened in the browser editor had the same problem.
+- A game's window opens clear of the Windows taskbar. On smaller or zoomed-in screens the bottom of the game was under it.
+- Linux: when the computer's sound system restarts, the game's sound and music come back by themselves. Before, sound stayed off until the game was started again, and the game used a whole processor core meanwhile.
+- Linux: a game's .deb also installs what a bare system needs to open a window.
+
 New in 0.9.12:
 Autotiling: a TileMap2D's tiles can pick themselves by what's around them, so edges and corners come out right as you paint.
 - Under Tiles in Properties, Autotile is Off (as before), Simple (one type of tile that looks at its 4 sides) or Complex.

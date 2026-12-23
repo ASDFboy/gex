@@ -68,7 +68,7 @@ pub fn deb(folder: &Path, exe: &str, name: &str, version: &str, icon: &[u8], out
 
     // control.tar.gz: what it is.
     let control = format!(
-        "Package: {pkg}\nVersion: {version}\nArchitecture: amd64\nMaintainer: {name} <nobody@localhost>\nInstalled-Size: {kb}\nDepends: libasound2t64 | libasound2, libudev1, libstdc++6, libxkbcommon0\nRecommends: libxkbcommon-x11-0, libvulkan1, curl\nSection: games\nPriority: optional\nDescription: {name}\n A game made with GEX.\n",
+        "Package: {pkg}\nVersion: {version}\nArchitecture: amd64\nMaintainer: {name} <nobody@localhost>\nInstalled-Size: {kb}\nDepends: libasound2t64 | libasound2, libudev1, libstdc++6, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6\nRecommends: libvulkan1, curl\nSection: games\nPriority: optional\nDescription: {name}\n A game made with GEX.\n",
         pkg = pkg,
         version = version,
         name = name.replace('\n', " "),
@@ -125,7 +125,10 @@ mod tests {
             assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
             assert!(list.contains("opt/dash/game/project.jproj") && list.contains("rwxr-xr-x") && list.contains("usr/bin/dash -> /opt/dash/Dash") && list.contains("usr/share/applications/dash.desktop"), "{}", list);
             let info = std::process::Command::new("dpkg-deb").arg("--info").arg(&out).output().unwrap();
-            assert!(String::from_utf8_lossy(&info.stdout).contains("Package: dash"));
+            let info = String::from_utf8_lossy(&info.stdout);
+            assert!(info.contains("Package: dash"));
+            // What opens the window: a bare system has none of these.
+            assert!(["libx11-6", "libx11-xcb1", "libxcursor1", "libxi6", "libxkbcommon-x11-0"].iter().all(|l| info.lines().any(|x| x.trim().starts_with("Depends:") && x.contains(l))), "{}", info);
         }
         let _ = gex_core::disk::remove_dir_all(&dir);
     }

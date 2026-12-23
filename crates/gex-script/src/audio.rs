@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::num::NonZero;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use rodio::Source;
@@ -292,8 +292,141 @@ pub struct SoundFx {
 
 use gex_assets::Vfs;
 
+/// The sounds' own mixer and the sound device that plays it. When the device goes away (the
+/// Linux sound server restarts, headphones are unplugged) the mixer is taken back and given to
+/// the next one, so the music and the sounds carry on.
+struct Output {
+    mixer: rodio::mixer::Mixer,
+    sink: Option<rodio::MixerDeviceSink>,
+    lost: Arc<AtomicBool>,
+    /// Gets the mixer's sound back when the device's stream is dropped.
+    back: std::sync::mpsc::Receiver<rodio::mixer::MixerSource>,
+    /// The mixer's sound while there's no device.
+    parked: Option<rodio::mixer::MixerSource>,
+    since: Option<gex_core::time::Instant>,
+}
+
+/// The mixer's sound, lent to a device: comes back when it's dropped.
+struct Lent {
+    source: Option<rodio::mixer::MixerSource>,
+    home: std::sync::mpsc::Sender<rodio::mixer::MixerSource>,
+}
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        if let Some(s) = self.source.take() {
+            let _ = self.home.send(s);
+        }
+    }
+}
+
+impl Iterator for Lent {
+    type Item = f32;
+    fn next(&mut self) -> Option<f32> {
+        // (An empty mixer gives nothing for now, not the end: the device plays on.)
+        Some(self.source.as_mut().and_then(|s| s.next()).unwrap_or(0.0))
+    }
+}
+
+impl Source for Lent {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> rodio::ChannelCount {
+        self.source.as_ref().unwrap().channels()
+    }
+    fn sample_rate(&self) -> rodio::SampleRate {
+        self.source.as_ref().unwrap().sample_rate()
+    }
+    fn total_duration(&self) -> Option<std::time::Duration> {
+        None
+    }
+}
+
+/// Seconds between tries to find a sound device again.
+const SOUND_RETRY: f32 = 2.0;
+
+/// The system's sound device (or any that works), setting `lost` when it stops working.
+fn open_sink(lost: &Arc<AtomicBool>) -> Option<rodio::MixerDeviceSink> {
+    use rodio::cpal::traits::{DeviceTrait, HostTrait};
+    use rodio::cpal::ErrorKind as K;
+    let (lost, failures) = (lost.clone(), Arc::new(AtomicU32::new(0)));
+    let on_error = move |e: rodio::cpal::Error| {
+        let gone = match e.kind() {
+            K::DeviceNotAvailable | K::StreamInvalidated | K::HostUnavailable => true,
+            // One of these can pass; a dead device gives them without end.
+            K::BackendError | K::Other => failures.fetch_add(1, Ordering::Relaxed) >= 5,
+            _ => false,
+        };
+        if gone {
+            if !lost.swap(true, Ordering::Relaxed) {
+                eprintln!("the sound device stopped working: {}", e);
+            }
+            // (The device's own thread would try again at once, using a whole CPU core.)
+            #[cfg(not(target_arch = "wasm32"))]
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    let first = rodio::DeviceSinkBuilder::from_default_device().ok().and_then(|b| b.with_error_callback(on_error.clone()).open_stream().ok());
+    let mut sink = first.or_else(|| {
+        rodio::cpal::default_host()
+            .output_devices()
+            .ok()?
+            .filter(|d| d.description().is_ok_and(|x| x.driver().is_some_and(|n| n != "null")))
+            .find_map(|d| rodio::DeviceSinkBuilder::from_device(d).ok()?.with_error_callback(on_error.clone()).open_sink_or_fallback().ok())
+    })?;
+    sink.log_on_drop(false);
+    Some(sink)
+}
+
+impl Output {
+    fn open() -> Option<Output> {
+        let lost = Arc::new(AtomicBool::new(false));
+        let sink = open_sink(&lost)?;
+        let (mixer, source) = rodio::mixer::mixer(sink.config().channel_count(), sink.config().sample_rate());
+        let mut out = Output { mixer, sink: None, lost, back: std::sync::mpsc::channel().1, parked: Some(source), since: None };
+        out.connect(sink);
+        Some(out)
+    }
+
+    fn connect(&mut self, sink: rodio::MixerDeviceSink) {
+        let (home, back) = std::sync::mpsc::channel();
+        sink.mixer().add(Lent { source: self.parked.take(), home });
+        self.back = back;
+        self.sink = Some(sink);
+        self.since = None;
+    }
+
+    /// Finds a device again when the last one is gone. False while there's none.
+    fn check(&mut self, open: impl FnOnce(&Arc<AtomicBool>) -> Option<rodio::MixerDeviceSink>) -> bool {
+        if self.lost.swap(false, Ordering::Relaxed) && self.sink.take().is_some() {
+            // (Dropping the stream ended its thread, which gave the mixer back.)
+            #[cfg(not(target_arch = "wasm32"))]
+            let back = self.back.recv_timeout(std::time::Duration::from_millis(500)).ok();
+            // (Browsers can't wait on a clock like that, and have no such thread.)
+            #[cfg(target_arch = "wasm32")]
+            let back = self.back.try_recv().ok();
+            self.parked = back;
+            if self.parked.is_none() {
+                let (mixer, source) = rodio::mixer::mixer(NonZero::new(2).unwrap(), NonZero::new(48000).unwrap());
+                (self.mixer, self.parked) = (mixer, Some(source));
+            }
+        } else if self.sink.is_some() {
+            return true;
+        } else if self.since.is_some_and(|t| t.elapsed().as_secs_f32() < SOUND_RETRY) {
+            return false;
+        }
+        self.since = Some(gex_core::time::Instant::now());
+        self.lost = Arc::new(AtomicBool::new(false));
+        if let Some(sink) = open(&self.lost) {
+            self.connect(sink);
+        }
+        self.sink.is_some()
+    }
+}
+
 pub struct Audio {
-    device: Option<rodio::MixerDeviceSink>,
+    device: Option<Output>,
     tried: bool,
     players: HashMap<u64, rodio::Player>,
     /// Sound object → the sound it's playing.
@@ -329,15 +462,23 @@ impl AsRef<[u8]> for Bytes {
 }
 
 impl Audio {
-    fn device(&mut self) -> Option<&rodio::MixerDeviceSink> {
+    /// Where sounds are played (None with no sound device, also while it's gone).
+    fn device(&mut self) -> Option<&rodio::mixer::Mixer> {
         if !self.tried {
             self.tried = true;
-            self.device = rodio::DeviceSinkBuilder::open_default_sink().ok().map(|mut d| {
-                d.log_on_drop(false);
-                d
-            });
+            self.device = Output::open();
         }
-        self.device.as_ref()
+        self.device.as_ref().filter(|d| d.sink.is_some()).map(|d| &d.mixer)
+    }
+
+    /// Every frame: goes over to another sound device when this one is gone. Sounds end if
+    /// there's none (nothing may wait for them forever); the music carries on once there is.
+    fn check_device(&mut self) {
+        if self.device.as_mut().is_some_and(|d| !d.check(open_sink)) {
+            for (_, p) in self.players.drain() {
+                p.stop();
+            }
+        }
     }
 
     fn bytes(&mut self, vfs: &Vfs, path: &str) -> Result<std::sync::Arc<Vec<u8>>, String> {
@@ -376,7 +517,7 @@ impl Audio {
             decode(bytes, path, false)?;
             return Ok(0);
         };
-        let player = rodio::Player::connect_new(dev.mixer());
+        let player = rodio::Player::connect_new(dev);
         let src = decode(bytes, path, looped)?;
         let src: Box<dyn Source + Send> = match fx.echo {
             Some((delay, amount)) if amount > 0.0 => Box::new(src.buffered().reverb(std::time::Duration::from_secs_f32(delay.clamp(0.01, 2.0)), amount.clamp(0.0, 0.95))),
@@ -399,7 +540,7 @@ impl Audio {
     pub fn play_bytes(&mut self, bytes: Vec<u8>, volume: f32, pitch: f32) -> Result<u64, String> {
         let master = self.master;
         let Some(dev) = self.device() else { return Ok(0) };
-        let player = rodio::Player::connect_new(dev.mixer());
+        let player = rodio::Player::connect_new(dev);
         player.append(decode(std::sync::Arc::new(bytes), "sound.wav", false)?);
         player.set_volume(volume * master);
         player.set_speed(pitch.max(0.01));
@@ -415,7 +556,7 @@ impl Audio {
         let bytes = self.bytes(vfs, path)?;
         let master = self.master;
         let Some(dev) = self.device() else { return Ok(0) };
-        let player = rodio::Player::connect_new(dev.mixer());
+        let player = rodio::Player::connect_new(dev);
         let src = Opus::starting_at(bytes, false, start).map_err(|e| format!("{}: {}", path, e))?;
         let (channels, rate) = (src.channels(), src.sample_rate());
         player.append(Guarded { inner: Some(Box::new(src)), channels, rate });
@@ -566,8 +707,9 @@ impl Audio {
         Ok(id)
     }
 
-    /// Drops finished sounds.
+    /// Drops finished sounds (and finds a sound device again when it's gone).
     pub fn tidy(&mut self) {
+        self.check_device();
         self.players.retain(|_, p| !p.empty());
         let mut live: std::collections::HashSet<u64> = self.players.keys().copied().collect();
         live.insert(self.music_id());
@@ -618,6 +760,43 @@ mod tests {
         a.pitches.insert(s, 1.0);
         a.set_pitch(s, 1.5);
         assert_eq!(a.players[&s].speed(), 1.5);
+    }
+
+    /// The sound device goes away: the mixer comes back from it with its sounds where they
+    /// were, and looking for another device isn't tried every frame.
+    #[test]
+    fn a_lost_device_gives_the_mixer_back() {
+        let (mixer, source) = rodio::mixer::mixer(1.try_into().unwrap(), 1000.try_into().unwrap());
+        let player = rodio::Player::connect_new(&mixer);
+        player.append(rodio::buffer::SamplesBuffer::new(1.try_into().unwrap(), 1000.try_into().unwrap(), (0..1000).map(|i| i as f32 / 1000.0).collect::<Vec<_>>()));
+        let (home, back) = std::sync::mpsc::channel();
+        let mut lent = Lent { source: Some(source), home };
+        let heard = (&mut lent).take(300).fold(0.0, f32::max);
+        drop(lent);
+        let source = back.try_recv().expect("the mixer came back");
+        let mut out = Output { mixer, sink: None, lost: Default::default(), back, parked: Some(source), since: None };
+        let tries = std::cell::Cell::new(0);
+        for _ in 0..5 {
+            assert!(!out.check(|_| { tries.set(tries.get() + 1); None }), "no device yet");
+        }
+        assert_eq!(tries.get(), 1, "one try, then a wait");
+        let on = out.parked.as_mut().unwrap().next().unwrap();
+        assert!(heard > 0.2 && on >= heard && on < heard + 0.01, "carries on where it was: {heard} then {on}");
+    }
+
+    /// Through the sounds' own mixer and a device's: the same pitch and loudness.
+    #[test]
+    fn lent_to_a_device_a_sound_stays_as_it_is() {
+        let n = |x: u32| x.try_into().unwrap();
+        let (mixer, source) = rodio::mixer::mixer(2.try_into().unwrap(), n(48000));
+        let (device, heard) = rodio::mixer::mixer(2.try_into().unwrap(), n(48000));
+        let player = rodio::Player::connect_new(&mixer);
+        player.append(rodio::source::SineWave::new(440.0).take_duration(std::time::Duration::from_secs(3)));
+        device.add(Lent { source: Some(source), home: std::sync::mpsc::channel().0 });
+        let left: Vec<f32> = heard.skip(9600).take(96000).step_by(2).collect();
+        let ups = left.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        assert!((439..=441).contains(&ups), "440 a second, heard {ups}");
+        assert!((left.iter().fold(0.0, |a: f32, b| a.max(*b)) - 1.0).abs() < 0.01);
     }
 
     #[test]

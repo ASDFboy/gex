@@ -273,11 +273,22 @@ fn hex(s: &str) -> Option<egui::Color32> {
     Some(egui::Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
 }
 
-/// Sizes the game's window (not full screen): the resolution times window_scale in real
-/// pixels, kept inside the screen and centred on it.
 /// Android and iOS: the game is the whole screen.
 const PHONE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
+/// A window's size and place on a screen (points): shrunk to fit, centred in what the taskbar
+/// (at the bottom) leaves, title bar included, so none of the game is under the taskbar.
+fn fit_window(size: egui::Vec2, screen: egui::Vec2) -> (egui::Vec2, egui::Pos2) {
+    const TITLE: f32 = 32.0;
+    const TASKBAR: f32 = 48.0;
+    let most = egui::vec2(screen.x * 0.92, (screen.y * 0.88).min(screen.y - TITLE - TASKBAR - 8.0).max(90.0));
+    let size = size * (most.x / size.x).min(most.y / size.y).min(1.0);
+    let at = egui::pos2((screen.x - size.x) / 2.0, (screen.y - TASKBAR - TITLE - size.y) / 2.0);
+    (size, at.max(egui::Pos2::ZERO))
+}
+
+/// Sizes the game's window (not full screen): the resolution times window_scale in real
+/// pixels, kept inside the screen and centred on it.
 fn window_size(ctx: &egui::Context, d: &gex_core::settings::Display) {
     use egui::ViewportCommand as V;
     if PHONE {
@@ -287,9 +298,10 @@ fn window_size(ctx: &egui::Context, d: &gex_core::settings::Display) {
     let mut size = egui::vec2(d.width as f32, d.height as f32) * d.window_scale / ppp;
     match ctx.input(|i| i.viewport().monitor_size) {
         Some(m) => {
-            size *= (m.x * 0.92 / size.x).min(m.y * 0.88 / size.y).min(1.0);
+            let (s, at) = fit_window(size, m);
+            size = s;
             ctx.send_viewport_cmd(V::InnerSize(size));
-            ctx.send_viewport_cmd(V::OuterPosition(((m - size) / 2.0).to_pos2().max(egui::Pos2::ZERO)));
+            ctx.send_viewport_cmd(V::OuterPosition(at));
         }
         None => ctx.send_viewport_cmd(V::InnerSize(size)),
     }
@@ -593,6 +605,16 @@ pub fn repaint_capped(ctx: &egui::Context, cap: u32, frame_start: gex_core::time
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_stays_clear_of_the_taskbar() {
+        for (w, h) in [(1024.0, 768.0), (1280.0, 720.0), (1440.0, 900.0), (1920.0, 1080.0), (3840.0, 2160.0)] {
+            let (size, at) = fit_window(egui::vec2(1248.0, 960.0), egui::vec2(w, h));
+            assert!(at.y >= 0.0 && at.y + 32.0 + size.y <= h - 48.0, "{w} x {h}: {size:?} at {at:?}");
+            assert!((size.x / size.y - 1.3).abs() < 0.001, "keeps its shape");
+        }
+        assert_eq!(fit_window(egui::vec2(400.0, 300.0), egui::vec2(1920.0, 1080.0)).0, egui::vec2(400.0, 300.0), "room enough: its own size");
+    }
 
     #[test]
     fn idle_fps_only_slows_a_still_picture() {

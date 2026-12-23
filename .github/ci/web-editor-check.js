@@ -5,7 +5,7 @@
 const { chromium } = require('playwright');
 (async () => {
   const [url, zip, out] = process.argv.slice(2);
-  const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await chromium.launch({ args: process.env.PW_WEBGPU ? require('./webgpu-args') : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await b.newPage({ viewport: { width: 1500, height: 900 } });
   const bad = [];
   let probing = false;

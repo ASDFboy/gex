@@ -1551,6 +1551,43 @@ mod tests {
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("custom: {}", e.emit_to_string(&src)));
     }
 
+    /// Browsers check shaders more strictly than wgpu does. Writes every kind of source GEX hands
+    /// over into GEX_SHADERS_OUT, for .github/ci/shader-check.js to try in Chromium.
+    #[test]
+    #[ignore = "needs GEX_SHADERS_OUT"]
+    fn write_shaders_for_a_browser() {
+        use gex_core::shader_graph::{Graph, Kind, Link, Node, OPS, OUTPUT};
+        let dir = std::path::PathBuf::from(std::env::var("GEX_SHADERS_OUT").unwrap());
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = |kind: Kind, user: &str| match kind {
+            Kind::Sprite => super::gpu::sprite_source("t", user),
+            Kind::Post => super::resources::post_source("t", user),
+            Kind::Material => super::custom_source("t", user),
+        };
+        let mut all = vec![("shaders".to_string(), include_str!("shaders.wgsl").to_string()), ("shadow".into(), include_str!("shadow.wgsl").into())];
+        // Hand-written ones that read a texture inside an if.
+        let ifs = "    if (uv.x > 0.5) {\n        return TEX;\n    }\n    return base;\n}";
+        let sprite = "fn sprite(base: vec4<f32>, uv: vec2<f32>, world: vec2<f32>, time: f32, values: vec4<f32>) -> vec4<f32> {\n";
+        all.push(("sprite-if".into(), source(Kind::Sprite, &format!("{sprite}{}", ifs.replace("TEX", "sprite_texture(uv)")))));
+        all.push(("sprite-screen".into(), source(Kind::Sprite, &format!("{sprite}{}", ifs.replace("TEX", "screen_texture(screen_uv_here())")))));
+        all.push(("material-if".into(), source(Kind::Material, &format!("fn material(base: vec4<f32>, uv: vec2<f32>, world: vec3<f32>, normal: vec3<f32>, time: f32) -> vec4<f32> {{\n{}", ifs.replace("TEX", "textureSample(tex, samp, uv)")))));
+        for kind in Kind::ALL {
+            for op in OPS.iter().filter(|o| o.name != OUTPUT) {
+                let mut g = Graph::new(kind);
+                g.links.clear();
+                g.nodes.push(Node { id: 3, op: op.name.into(), ..Default::default() });
+                g.links.push(Link { from: 3, out: 0, to: 2, input: 0 });
+                for i in 0..op.inputs.len() {
+                    g.links.push(Link { from: 1, out: 0, to: 3, input: i });
+                }
+                all.push((format!("{kind:?}-{}", op.name), source(kind, &g.to_wgsl().unwrap())));
+            }
+        }
+        for (name, src) in all {
+            std::fs::write(dir.join(name.replace(|c: char| !c.is_alphanumeric() && c != '-', "_") + ".wgsl"), src).unwrap();
+        }
+    }
+
     /// Sprite shaders can read where they are on screen and (when they use it) what's under them.
     #[test]
     fn sprite_shaders_reading_the_screen_build() {

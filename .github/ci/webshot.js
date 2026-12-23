@@ -8,7 +8,8 @@ const { chromium } = require('playwright');
   const browser = await chromium.launch({
     ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}),
     // CI machines have no GPU: Chrome only gives WebGL through its software renderer when asked.
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+    // PW_WEBGPU=1: with WebGPU, as most people's Chrome has it (else WebGL).
+    args: process.env.PW_WEBGPU ? require('./webgpu-args') : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
   });
   const page = await browser.newPage({ viewport: { width: 1200, height: 675 } });
   const logs = [];

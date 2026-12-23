@@ -12,7 +12,7 @@ use eframe::egui::{Color32, Rect};
 use egui_wgpu::wgpu;
 use wgpu::util::DeviceExt as _;
 
-const COMMON: &str = r#"
+const COMMON: &str = r#"diagnostic(off, derivative_uniformity);
 struct U {
     rect: vec4<f32>,
     src_size: vec2<f32>,
@@ -89,7 +89,7 @@ const BLUR: &str = r#"
 "#;
 
 /// What a theme's shader gets, before its own code.
-const PRELUDE: &str = r#"
+const PRELUDE: &str = r#"diagnostic(off, derivative_uniformity);
 struct Gex {
     rect: vec4<f32>,
     screen: vec2<f32>,
