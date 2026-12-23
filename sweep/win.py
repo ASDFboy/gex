@@ -26,11 +26,11 @@ def click(x, y):
 shot("1-ready"); click(10, 12); shot("2-menu"); click(70, 230); time.sleep(1.5); shot("3-export")
 files = lambda: {f: os.path.getsize(f) for f in glob.glob(proj + "/export/*") if os.path.isfile(f)}
 for n, (a, b) in enumerate([(364, 364), (364, 505), (441, 364), (441, 525), (496, 364), (496, 531), (547, 364), (547, 507)]):
-    click(a, 229); click(b, 253); im = shot("q")
+    click(a, 229); click(b, 253); u.SetCursorPos(700, 700); time.sleep(3); im = shot("q")
     ys = [y for y in range(345, 520) if im.getpixel((312, y))[2] > 120 and im.getpixel((312, y))[0] < 60]
     if not ys: print("PROBLEM: no Export button", a, b); shot(f"4-{n}"); continue
-    before = files(); click(340, ys[0] + 9); u.SetCursorPos(700, 700); t = time.time()
-    while time.time() - t < 150:
+    print("button at", ys[0], ys[-1]); before = files(); click(340, ys[0] + 9); u.SetCursorPos(700, 700); t = time.time()
+    while time.time() - t < 60:
         time.sleep(1)
         new = [f for f in files() if f not in before]
         if new: s = files()[new[0]]; time.sleep(3)
