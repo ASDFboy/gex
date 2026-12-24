@@ -1,5 +1,10 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.17:
+- Sounds are heard from the start: the sound device opens as the game starts, not at the first sound (that stopped the game for most of a second, and the first sounds weren't heard).
+- Scripts run about a tenth faster everywhere, and faster again on Windows. Games with many scripts start sooner on Windows.
+- A game's log says how long its first picture took.
+
 New in 0.9.16:
 Games with many scripts start faster and their scripts run faster. Nothing else changes. Export games again to get it.
 - Loading a game's scripts takes about a quarter of the work it did. In a game with 60 script files that IMPORT each other, that was most of the wait before the first frame.

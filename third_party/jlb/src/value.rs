@@ -156,20 +156,43 @@ const SMALL: usize = 16;
 const FOUND: usize = 2048;
 thread_local! {
     static FOUND_AT: [Cell<u32>; FOUND] = const { [const { Cell::new(0) }; FOUND] };
-    static NAMES: RefCell<(HashSet<Rc<str>>, usize)> = RefCell::new((HashSet::new(), 4096));
+    static NAMES: RefCell<ScriptNames> = RefCell::new(ScriptNames::default());
+}
+
+/// The names scripts have (`script_name`). A program and its tasks use one between them, though a
+/// task has a thread of its own: a name read in a task (a file it loads, a debugger's watch) is the
+/// same piece of text as the program's.
+#[derive(Clone, Default)]
+pub(crate) struct ScriptNames(Rc<RefCell<(HashSet<Rc<str>>, usize)>>);
+
+impl ScriptNames {
+    /// This thread's.
+    pub(crate) fn here() -> ScriptNames {
+        NAMES.with(|n| n.borrow().clone())
+    }
+    /// Makes them this thread's. Only while it's the thread's turn, and what it took on must be let
+    /// go of in its turn too (`let_go`): an Rc isn't counted safely by two threads at once.
+    pub(crate) fn take_on(self) {
+        let old = NAMES.with(|n| n.replace(self));
+        drop(old);
+    }
+    pub(crate) fn let_go() {
+        ScriptNames::default().take_on();
+    }
 }
 
 /// A name in a script: every place that has it holds the same piece of text, in all files.
 pub fn script_name(word: &str) -> Rc<str> {
     NAMES.with(|n| {
-        let (names, sweep) = &mut *n.borrow_mut();
+        let n = n.borrow();
+        let (names, sweep) = &mut *n.0.borrow_mut();
         if let Some(n) = names.get(word) {
             return n.clone();
         }
         // Names nothing uses any more (an editor's half-typed ones) are forgotten now and then.
-        if names.len() >= *sweep {
+        if names.len() >= (*sweep).max(4096) {
             names.retain(|n| Rc::strong_count(n) > 1);
-            *sweep = (names.len() * 2).max(4096);
+            *sweep = names.len() * 2;
         }
         let n: Rc<str> = Rc::from(word);
         names.insert(n.clone());

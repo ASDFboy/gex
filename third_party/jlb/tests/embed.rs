@@ -162,3 +162,39 @@ fn a_file_thats_done_with_is_freed_unless_its_functions_are_in_use() {
     Interp::env_free(e);
     assert_eq!(as_f64(&it.call_value(&eight, vec![]).unwrap()), Some(8.0));
 }
+
+struct Watch(Arc<Mutex<Vec<(String, usize)>>>);
+impl Host for Watch {
+    fn call(&mut self, it: &mut Interp, name: &'static str, a: Vec<Value>) -> Result<R<Value>, Vec<Value>> {
+        if name != "WATCH_HERE" {
+            return Err(a);
+        }
+        let v = host::eval_here(it, "speed + i").map(|v| jlb::value::display(&v)).unwrap_or_else(|e| e);
+        self.0.lock().unwrap().push((v, jlb::value::script_name("speed").as_ptr() as usize));
+        Ok(Ok(Value::Null))
+    }
+}
+
+/// A START task has a thread of its own but uses the program's names: a table of its own would be
+/// let go of when the thread ends, out of its turn, while the program counts the same names' users.
+#[test]
+fn a_task_uses_the_programs_names() {
+    host::register(&["WATCH_HERE"]);
+    let dir = std::env::temp_dir().join("jlb-embed-task-names");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.jlb");
+    std::fs::write(&file, "DEF job(speed) {\n    FOR i IN 1 TO 2 { WATCH_HERE() }\n}\nDEF go() { START job(10) }\n").unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut it = Interp::embedded(dir.clone());
+    it.host = Some(Box::new(Watch(seen.clone())));
+    let env = it.load_module(&file, &[]).unwrap();
+    let go = Interp::env_get(&env, "go").unwrap();
+    for _ in 0..2 {
+        it.call_value(&go, vec![]).unwrap();
+        it.run_tasks(0.0).unwrap();
+    }
+    let speed = jlb::value::script_name("speed").as_ptr() as usize;
+    let want = ["11", "12", "11", "12"].map(|v| (v.to_string(), speed));
+    assert_eq!(seen.lock().unwrap().as_slice(), want);
+    it.shutdown_tasks();
+}
