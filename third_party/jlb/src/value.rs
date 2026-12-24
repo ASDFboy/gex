@@ -141,11 +141,22 @@ pub fn copy_val(v: Value) -> Value {
     }
 }
 
-/// A map that remembers insertion order.
+/// A map that remembers insertion order. Most are small (a function's locals, a loop's variable,
+/// `[x: 1, y: 2]`): those are looked through entry by entry, and only past `SMALL` entries does it
+/// keep an index, which would cost more to make than it saves.
 #[derive(Default)]
 pub struct OrdMap {
     entries: Vec<(Rc<str>, Slot)>,
-    index: HashMap<Rc<str>, usize, FastHash>,
+    index: Option<Box<HashMap<Rc<str>, usize, FastHash>>>,
+}
+
+const SMALL: usize = 16;
+
+/// `a == b` for names: most that differ do in their length or first letter, and one that's the same
+/// is often the very same piece of text (each file's names are kept once, see lexer.rs).
+#[inline]
+fn same_name(a: &str, b: &str) -> bool {
+    a.len() == b.len() && (a.as_ptr() == b.as_ptr() || (a.as_bytes().first() == b.as_bytes().first() && a == b))
 }
 
 /// A quick hash for names (FxHash): tables are made and looked into all the time, and the
@@ -192,25 +203,58 @@ impl OrdMap {
     }
     pub fn reserve(&mut self, n: usize) {
         self.entries.reserve(n);
-        self.index.reserve(n);
+        if let Some(index) = &mut self.index {
+            index.reserve(n);
+        } else if self.entries.len() + n > SMALL {
+            self.make_index(n);
+        }
+    }
+    fn make_index(&mut self, extra: usize) {
+        let mut index = HashMap::with_capacity_and_hasher(self.entries.len() + extra, FastHash);
+        index.extend(self.entries.iter().enumerate().map(|(i, e)| (e.0.clone(), i)));
+        self.index = Some(Box::new(index));
+    }
+    fn find(&self, k: &str) -> Option<usize> {
+        match &self.index {
+            Some(index) => index.get(k).copied(),
+            None => self.entries.iter().position(|e| same_name(&e.0, k)),
+        }
     }
     pub fn get(&self, k: &str) -> Option<&Slot> {
-        self.index.get(k).map(|&i| &self.entries[i].1)
+        self.find(k).map(|i| &self.entries[i].1)
     }
     pub fn insert(&mut self, k: Rc<str>, s: Slot) {
-        if let Some(&i) = self.index.get(&*k) {
+        if let Some(i) = self.find(&k) {
             self.entries[i].1 = s;
-        } else {
-            self.index.insert(k.clone(), self.entries.len());
-            self.entries.push((k, s));
+            return;
+        }
+        if let Some(index) = &mut self.index {
+            index.insert(k.clone(), self.entries.len());
+        }
+        self.entries.push((k, s));
+        if self.index.is_none() && self.entries.len() > SMALL {
+            self.make_index(SMALL);
         }
     }
     pub fn remove(&mut self, k: &str) -> Option<Slot> {
-        let i = self.index.remove(k)?;
+        let i = self.find(k)?;
         let (_, s) = self.entries.remove(i);
-        for j in i..self.entries.len() {
-            let key = self.entries[j].0.clone();
-            self.index.insert(key, j);
+        if let Some(index) = &mut self.index {
+            index.remove(k);
+            // Everything after it moved up one: a few are looked up, many are counted down in one go.
+            if (self.entries.len() - i) * 8 < index.len() {
+                for (key, _) in &self.entries[i..] {
+                    if let Some(j) = index.get_mut(key) {
+                        *j -= 1;
+                    }
+                }
+            } else {
+                for j in index.values_mut() {
+                    if *j > i {
+                        *j -= 1;
+                    }
+                }
+            }
         }
         Some(s)
     }
@@ -507,4 +551,43 @@ pub fn parse_num_text(s: &str) -> Option<Number> {
         Number::parse_literal(body).ok()?
     };
     Some(if neg { v.neg() } else { v })
+}
+
+#[cfg(test)]
+mod map_tests {
+    use super::*;
+
+    /// A map answers the same as a plain list of names, whatever its size (small ones have no index).
+    #[test]
+    fn ordered_map_matches_a_plain_list() {
+        let mut m = OrdMap::new();
+        let mut list: Vec<(String, i64)> = Vec::new();
+        let mut seed = 7u64;
+        for step in 0..6000i64 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            // It grows to about 60 names, shrinks to none, and again.
+            let grow = (step / 500) % 2 == 0;
+            let k = format!("{},{}", (seed >> 40) % 9, (seed >> 50) % 9);
+            let at = list.iter().position(|e| e.0 == k);
+            if (seed >> 33) % 10 < if grow { 9 } else { 1 } {
+                m.insert(Rc::from(k.as_str()), new_slot(Value::int(step)));
+                match at {
+                    Some(i) => list[i].1 = step,
+                    None => list.push((k.clone(), step)),
+                }
+            } else {
+                assert_eq!(m.remove(&k).is_some(), at.is_some());
+                if let Some(i) = at {
+                    list.remove(i);
+                }
+            }
+            assert_eq!(m.len(), list.len());
+            let now: Vec<(String, String)> = m.iter().map(|(k, s)| (k.to_string(), display(&s.borrow()))).collect();
+            assert_eq!(now, list.iter().map(|(k, v)| (k.clone(), v.to_string())).collect::<Vec<_>>());
+            for (k, v) in &list {
+                assert_eq!(display(&m.get(k).unwrap().borrow()), v.to_string());
+            }
+            assert!(m.get("nobody").is_none());
+        }
+    }
 }

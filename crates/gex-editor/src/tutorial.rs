@@ -528,7 +528,9 @@ mod tests {
         // (At least 1: a coin the timer drops at random can land in the player's way too.)
         let n: u32 = t.objects[score].text("text").trim_start_matches("Score: ").parse().unwrap_or(0);
         assert!(n >= 1, "{}", t.objects[score].text("text"));
-        assert!(t.objects.values().filter(|n| n.name.to_lowercase().starts_with("coin")).count() >= 1, "coins spawn");
+        // The one there from the start was picked up; the timer's is picked up too or still lies there.
+        let coins = t.objects.values().filter(|n| n.name.to_lowercase().starts_with("coin")).count();
+        assert!(n as usize + coins >= 2, "coins spawn");
         drop(t);
         let _ = gex_core::disk::remove_dir_all(&base);
     }

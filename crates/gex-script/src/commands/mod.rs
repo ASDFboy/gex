@@ -257,7 +257,7 @@ impl Host for EngineHost {
         // of text): looking through ~200 commands and 14 groups for every call cost more than
         // many commands themselves.
         thread_local! {
-            static KNOWN: std::cell::RefCell<std::collections::HashMap<(usize, usize), Option<(&'static str, usize)>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+            static KNOWN: std::cell::RefCell<std::collections::HashMap<(usize, usize), Option<(&'static str, usize)>, jlb::value::FastHash>> = std::cell::RefCell::new(Default::default());
         }
         let key = (name.as_ptr() as usize, name.len());
         let known = KNOWN.with(|k| k.borrow().get(&key).copied());

@@ -1,5 +1,10 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.16:
+Games with many scripts start faster and their scripts run faster. Nothing else changes. Export games again to get it.
+- Loading a game's scripts takes about a quarter of the work it did. In a game with 60 script files that IMPORT each other, that was most of the wait before the first frame.
+- Scripts that read many names and tables, or put text together, do about a fifth less work.
+
 New in 0.9.15:
 Fixes for exported games, found by exporting test games that use every object, setting and command. Export games again to get them.
 - A picture bigger than the graphics card can hold (8192 pixels on many computers, browsers and phones) is made smaller to fit. It used to end the whole game, on every system.

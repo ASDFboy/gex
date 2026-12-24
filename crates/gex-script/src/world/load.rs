@@ -110,6 +110,7 @@ pub(crate) fn load_script(rc: &Rc<RefCell<WorldState>>, it: &mut Interp, id: Obj
         rc.borrow_mut().log(LogKind::Error, format!("{} isn't a project path (scripts live in res://)", res));
         return None;
     };
+    let _loading = crate::casing::Loading::begin();
     // What the file has (events, $variables): read once per file, not per object (SPAWN
     // of a bullet happens often).
     let meta = gex_core::fs::metadata(&path).ok();

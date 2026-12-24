@@ -309,9 +309,36 @@ fn windows_console_codes() {
 #[cfg(not(windows))]
 fn windows_console_codes() {}
 
+/// STR of a whole number, without going through the general way.
+fn int_text(i: i64) -> Value {
+    let mut buf = [0u8; 20];
+    let mut at = buf.len();
+    let mut n = i.unsigned_abs();
+    loop {
+        at -= 1;
+        buf[at] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    if i < 0 {
+        at -= 1;
+        buf[at] = b'-';
+    }
+    Value::text(std::str::from_utf8(&buf[at..]).expect("digits"))
+}
+
+#[test]
+fn whole_numbers_as_text() {
+    for i in [0, 1, -1, 9, 10, -10, 99, 100, 12345, -98765, i64::MAX, i64::MIN] {
+        assert_eq!(display(&int_text(i)), i.to_string());
+    }
+}
+
 pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
-    match name {
-        "PRINT" => {
+    match name.as_bytes() {
+        b"PRINT" => {
             let s = a.iter().map(display).collect::<Vec<_>>().join(" ");
             let _ = writeln!(it.out, "{}", s);
             if it.ide {
@@ -319,26 +346,30 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
             }
             Ok(Value::Null)
         }
-        "CLEAR" => {
+        b"CLEAR" => {
             if !a.is_empty() {
                 return err("CLEAR wipes what's been printed, so it takes no inputs. To fill a window with a color, use CLEAR_WINDOW(color)");
             }
             clear_output(it);
             Ok(Value::Null)
         }
-        "NUM" => {
+        b"NUM" => {
             count(name, &a, 1, 1)?;
             to_num(&a[0])
         }
-        "STR" => {
+        b"STR" => {
             count(name, &a, 1, 1)?;
-            Ok(text(display(&a[0])))
+            Ok(match &a[0] {
+                Value::Num(Number::Int(i)) => int_text(*i),
+                Value::Text(_) => a[0].clone(),
+                v => text(display(v)),
+            })
         }
-        "ENG" => {
+        b"ENG" => {
             count(name, &a, 1, 1)?;
             Ok(text(number(name, &a[0])?.to_eng()?))
         }
-        "HEX" => {
+        b"HEX" => {
             count(name, &a, 1, 1)?;
             let x = number(name, &a[0])?;
             match x.to_hex() {
@@ -346,7 +377,7 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
                 None => err(format!("HEX only works on whole numbers, not {}", fmt_num(&x))),
             }
         }
-        "LEN" => {
+        b"LEN" => {
             count(name, &a, 1, 1)?;
             let n = match &a[0] {
                 Value::Table(t, _) => t.items.len(),
@@ -357,11 +388,11 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
             };
             Ok(Value::int(n as i64))
         }
-        "ERROR" => {
+        b"ERROR" => {
             let msg = a.first().map(display).unwrap_or_else(|| "ERROR was called".into());
             err(msg)
         }
-        "INPUT" => {
+        b"INPUT" => {
             count(name, &a, 0, 1)?;
             let prompt = a.first().map(display).unwrap_or_default();
             if it.repl {
@@ -385,7 +416,7 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
             }
             Ok(text(line))
         }
-        "READ" | "READ_LINES" => {
+        b"READ" | b"READ_LINES" => {
             count(name, &a, 1, 1)?;
             let p = display(&a[0]);
             let s = crate::files::read_to_string(std::path::Path::new(&p)).map_err(|e| fault(format!("couldn't read the file {}: {}", p, e)))?;
@@ -395,13 +426,13 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
                 Ok(Value::new_table(Table::from_values(s.lines().map(text).collect())))
             }
         }
-        "WRITE" => {
+        b"WRITE" => {
             count(name, &a, 2, 2)?;
             let p = display(&a[0]);
             crate::files::write(std::path::Path::new(&p), display(&a[1]).as_bytes()).map_err(|e| fault(format!("couldn't write the file {}: {}", p, e)))?;
             Ok(Value::Null)
         }
-        "DELETE" => {
+        b"DELETE" => {
             count(name, &a, 1, 1)?;
             let p = display(&a[0]);
             match crate::files::is_folder(std::path::Path::new(&p)) {
@@ -413,16 +444,16 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
                 }
             }
         }
-        "EXISTS" => {
+        b"EXISTS" => {
             count(name, &a, 1, 1)?;
             Ok(Value::Bool(crate::files::is_folder(std::path::Path::new(&display(&a[0]))).is_some()))
         }
-        "TYPE" => {
+        b"TYPE" => {
             count(name, &a, 1, 1)?;
             Ok(text(a[0].type_name()))
         }
-        "RANDOM" => random(it, &a),
-        "ROUND" | "FLOOR" | "CEIL" => {
+        b"RANDOM" => random(it, &a),
+        b"ROUND" | b"FLOOR" | b"CEIL" => {
             count(name, &a, 1, 2)?;
             let x = number(name, &a[0])?;
             let d = decimals(opt(&a, 1))?.unwrap_or(0);
@@ -433,7 +464,7 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
             };
             Ok(num_val(x.round(d, mode)?))
         }
-        "TIME" | "DELTA_TIME" => {
+        b"TIME" | b"DELTA_TIME" => {
             count(name, &a, 0, 1)?;
             let t = if name == "TIME" {
                 it.start.elapsed().as_secs_f64()
@@ -448,7 +479,7 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
                 None => Number::from_f64(t)?,
             }))
         }
-        "WAIT" => {
+        b"WAIT" => {
             count(name, &a, 1, 1)?;
             let s = number(name, &a[0])?.to_f64();
             let _ = it.out.flush();
@@ -460,25 +491,25 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
             }
             Ok(Value::Null)
         }
-        "AWAIT" => {
+        b"AWAIT" => {
             count(name, &a, 1, 1)?;
             it.await_tasks(&a[0])
         }
-        "DONE" => {
+        b"DONE" => {
             count(name, &a, 1, 1)?;
             Ok(Value::Bool(it.task_done(&a[0])?))
         }
-        "CANCEL" => {
+        b"CANCEL" => {
             count(name, &a, 1, 1)?;
             it.cancel_task(&a[0])?;
             Ok(Value::Null)
         }
-        "UPPER" | "LOWER" => {
+        b"UPPER" | b"LOWER" => {
             count(name, &a, 1, 1)?;
             let s = display(&a[0]);
             Ok(text(if name == "UPPER" { s.to_uppercase() } else { s.to_lowercase() }))
         }
-        "SPLIT" => {
+        b"SPLIT" => {
             count(name, &a, 2, 2)?;
             let s = match &a[0] {
                 Value::Text(s) => s.clone(),
@@ -492,14 +523,14 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
             };
             Ok(Value::new_table(Table::from_values(parts)))
         }
-        "JOIN" => {
+        b"JOIN" => {
             count(name, &a, 1, 2)?;
             let t = table_arg(name, &a[0])?;
             let sep = opt(&a, 1).map(display).unwrap_or_default();
             let parts: Vec<String> = t.items.iter().map(|s| display(&s.borrow())).collect();
             Ok(text(parts.join(&sep)))
         }
-        "FIND" => {
+        b"FIND" => {
             count(name, &a, 2, 3)?;
             match &a[0] {
                 Value::Text(s) => {
@@ -520,27 +551,27 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
                 o => err(format!("FIND searches text or a table, not a {}", o.type_name())),
             }
         }
-        "ABS" => {
+        b"ABS" => {
             count(name, &a, 1, 1)?;
             Ok(num_val(number(name, &a[0])?.abs()))
         }
-        "MIN" | "MAX" => {
+        b"MIN" | b"MAX" => {
             count(name, &a, 1, usize::MAX)?;
             extreme(name, a, name == "MAX")
         }
-        "TABLE_MIN" | "TABLE_MAX" => {
+        b"TABLE_MIN" | b"TABLE_MAX" => {
             count(name, &a, 1, 2)?;
             let t = table_arg(name, &a[0])?;
             let mut vals = Vec::new();
             collect_values(t, depth_arg(opt(&a, 1))?, &mut vals);
             extreme(&name[6..], vals, name == "TABLE_MAX")
         }
-        "SIN" | "COS" | "TAN" | "CSC" | "SEC" | "COT" | "ASIN" | "ACOS" | "RAD_SIN" | "RAD_COS" | "RAD_TAN"
-        | "RAD_CSC" | "RAD_SEC" | "RAD_COT" | "RAD_ASIN" | "RAD_ACOS" => {
+        b"SIN" | b"COS" | b"TAN" | b"CSC" | b"SEC" | b"COT" | b"ASIN" | b"ACOS" | b"RAD_SIN" | b"RAD_COS" | b"RAD_TAN"
+        | b"RAD_CSC" | b"RAD_SEC" | b"RAD_COT" | b"RAD_ASIN" | b"RAD_ACOS" => {
             count(name, &a, 1, 1)?;
             Ok(num_val(trig(name, &number(name, &a[0])?)?))
         }
-        "ATAN" | "RAD_ATAN" => {
+        b"ATAN" | b"RAD_ATAN" => {
             count(name, &a, 1, 2)?;
             let y = number(name, &a[0])?.to_f64();
             let r = match a.get(1) {
@@ -549,14 +580,14 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
             };
             Ok(num_val(if name == "ATAN" { snap(r.to_degrees())? } else { Number::from_f64(r)? }))
         }
-        "PI" => {
+        b"PI" => {
             count(name, &a, 0, 1)?;
             Ok(num_val(match decimals(opt(&a, 0))? {
                 Some(d) => Number::pi(d)?,
                 None => Number::from_f64(std::f64::consts::PI)?,
             }))
         }
-        "SORT" => {
+        b"SORT" => {
             count(name, &a, 1, 1)?;
             let t = table_arg(name, &a[0])?;
             let vals: Vec<Value> = t.items.iter().map(|s| s.borrow().clone()).collect();
@@ -586,7 +617,7 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
             };
             Ok(with_named(t, sorted))
         }
-        "ALPHA_SORT" => {
+        b"ALPHA_SORT" => {
             count(name, &a, 1, 1)?;
             let t = table_arg(name, &a[0])?;
             let mut keyed: Vec<(String, Value)> =
@@ -594,7 +625,7 @@ pub fn call(it: &mut Interp, name: &'static str, a: Vec<Value>) -> R<Value> {
             keyed.sort_by(|x, y| x.0.to_lowercase().cmp(&y.0.to_lowercase()).then(x.0.cmp(&y.0)));
             Ok(with_named(t, keyed.into_iter().map(|k| k.1).collect()))
         }
-        "KEYS" => {
+        b"KEYS" => {
             count(name, &a, 1, 1)?;
             let t = table_arg(name, &a[0])?;
             let mut keys: Vec<Value> = (1..=t.items.len()).map(|i| Value::int(i as i64)).collect();

@@ -45,12 +45,22 @@ pub fn math_num(v: &Value, op: &str) -> R<Number> {
     }
 }
 
-/// Text used when joining with +: NULL adds nothing.
-fn join_str(v: &Value) -> String {
+/// Adds a value to text, as + does (NULL adds nothing).
+fn push_str(s: &mut String, v: &Value) {
     match v {
-        Value::Null => String::new(),
-        o => display(o),
+        Value::Null => {}
+        Value::Text(t) => s.push_str(t),
+        o => s.push_str(&display(o)),
     }
+}
+
+/// `a + b + c` when that's text: the pieces one after the other.
+pub fn join_three(a: &Value, b: &Value, c: &str) -> Value {
+    let mut s = String::with_capacity(32);
+    push_str(&mut s, a);
+    push_str(&mut s, b);
+    s.push_str(c);
+    Value::text(&s)
 }
 
 fn repeat<T: Clone>(items: &[T], n: i64) -> R<Vec<T>> {
@@ -82,8 +92,8 @@ fn rebuild(t: &Table, items: Vec<Value>) -> Value {
 
 pub fn binop(op: &str, a: Value, b: Value) -> R<Value> {
     use Value::*;
-    match op {
-        "+" => match (&a, &b) {
+    match op.as_bytes() {
+        b"+" => match (&a, &b) {
             (Table(..), Table(..)) => Ok(Value::new_table(crate::value::Table::from_values(vec![copy_val(a.clone()), copy_val(b.clone())]))),
             (Table(t, _), _) => {
                 let mut v = items_of(t);
@@ -95,10 +105,15 @@ pub fn binop(op: &str, a: Value, b: Value) -> R<Value> {
                 v.extend(items_of(t));
                 Ok(rebuild(t, v))
             }
-            (Text(_), _) | (_, Text(_)) => Ok(Value::text(&(join_str(&a) + &join_str(&b)))),
+            (Text(_), _) | (_, Text(_)) => {
+                let mut s = String::with_capacity(32);
+                push_str(&mut s, &a);
+                push_str(&mut s, &b);
+                Ok(Value::text(&s))
+            }
             _ => Ok(Num(math_num(&a, "+")?.add(&math_num(&b, "+")?)?)),
         },
-        "-" => match (&a, &b) {
+        b"-" => match (&a, &b) {
             (Table(t, _), Num(n)) => {
                 let k = whole(n, "the number of items to remove")?;
                 let mut v = items_of(t);
@@ -136,7 +151,7 @@ pub fn binop(op: &str, a: Value, b: Value) -> R<Value> {
             (Num(_) | Null, Text(_)) => err("a number minus text has no meaning"),
             _ => Ok(Num(math_num(&a, "-")?.sub(&math_num(&b, "-")?)?)),
         },
-        "*" => match (&a, &b) {
+        b"*" => match (&a, &b) {
             (Table(t, _), Num(n)) | (Num(n), Table(t, _)) => {
                 let n = whole(n, "the number of repeats")?;
                 Ok(rebuild(t, repeat(&items_of(t), n)?))
@@ -153,7 +168,7 @@ pub fn binop(op: &str, a: Value, b: Value) -> R<Value> {
             (Text(_), _) | (_, Text(_)) => err("text can only be repeated a number of times (the repeat count must be a number)"),
             _ => Ok(Num(math_num(&a, "*")?.mul(&math_num(&b, "*")?)?)),
         },
-        "/" | "%" | "!%" | "^" | "!^" => {
+        b"/" | b"%" | b"!%" | b"^" | b"!^" => {
             let (x, y) = (math_num(&a, op)?, math_num(&b, op)?);
             Ok(Num(match op {
                 "/" => x.div(&y)?,

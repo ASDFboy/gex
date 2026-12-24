@@ -167,6 +167,10 @@ fn whole_val(v: &Value, what: &str) -> R<i64> {
 
 pub fn index_get(b: &Value, i: &Value) -> R<Value> {
     match b {
+        Value::Table(t, _) if matches!(i, Value::Text(_)) => {
+            let Value::Text(n) = i else { unreachable!() };
+            Ok(t.named.get(n).map(|s| s.borrow().clone()).unwrap_or(Value::Null))
+        }
         Value::Table(t, _) => match key_from(i)? {
             Key::Pos(p) => Ok(resolve(p, t.items.len()).map(|x| t.item(x)).unwrap_or(Value::Null)),
             Key::Name(n) => Ok(t.named.get(&n).map(|s| s.borrow().clone()).unwrap_or(Value::Null)),
@@ -743,6 +747,30 @@ impl Interp {
             return None;
         }
         self.self_entry(name)
+    }
+
+    /// Reads a variable where it is (`lookup`, without taking hold of it).
+    #[inline]
+    fn with_var<T>(&self, name: &str, read: impl FnOnce(&Value) -> R<T>) -> R<T> {
+        if !name.starts_with('G') {
+            let f = self.frame();
+            for s in f.scopes.iter().rev() {
+                if let Some(x) = s.get(name) {
+                    return read(&x.borrow());
+                }
+            }
+            let env = f.env.borrow();
+            if let Some(x) = env.get(name) {
+                return read(&x.borrow());
+            }
+        }
+        match self.lookup(name) {
+            Some(s) => {
+                let r = read(&s.borrow());
+                r
+            }
+            None => err(undefined(name)),
+        }
     }
 
     fn lookup_var(&self, name: &str) -> Option<Slot> {
@@ -1633,13 +1661,7 @@ impl Interp {
             Expr::Text(s) => Ok(Value::Text(s.clone())),
             Expr::Bool(b) => Ok(Value::Bool(*b)),
             Expr::Null => Ok(Value::Null),
-            Expr::Var(n) => match self.lookup(n) {
-                Some(s) => {
-                    let v = s.borrow().clone();
-                    Ok(v)
-                }
-                None => err(undefined(n)),
-            },
+            Expr::Var(n) => self.with_var(n, |v| Ok(v.clone())),
             Expr::Builtin(b) => Ok(Value::Builtin(b)),
             Expr::Table(items) => {
                 let mut t = Table::new();
@@ -1653,6 +1675,18 @@ impl Interp {
                 Ok(Value::new_table(t))
             }
             Expr::Field(b, k) => {
+                // A name's own table is read where it is, instead of taking hold of it first.
+                if let Expr::Var(n) = &**b {
+                    let quick = self.with_var(n, |v| {
+                        Ok(match v {
+                            Value::Table(t, _) => Some(t.named.get(k).map(|s| s.borrow().clone()).unwrap_or(Value::Null)),
+                            _ => None,
+                        })
+                    })?;
+                    if let Some(v) = quick {
+                        return Ok(v);
+                    }
+                }
                 let bv = self.eval(b)?;
                 match bv {
                     Value::Table(t, _) => Ok(t.named.get(k).map(|s| s.borrow().clone()).unwrap_or(Value::Null)),
@@ -1667,6 +1701,10 @@ impl Interp {
                 }
             }
             Expr::Index(b, i) => {
+                // (Two names: nothing can change in between, so both are read where they are.)
+                if let (Expr::Var(n), Expr::Var(m)) = (&**b, &**i) {
+                    return self.with_var(n, |bv| self.with_var(m, |iv| index_get(bv, iv)));
+                }
                 let bv = self.eval(b)?;
                 let iv = self.eval(i)?;
                 index_get(&bv, &iv)
@@ -1708,40 +1746,62 @@ impl Interp {
     }
 
     fn binary(&mut self, op: &str, a: &Expr, b: &Expr) -> R<Value> {
-        let res = match op {
-            "&" | "!&" => {
+        // (Matched as bytes: one look at them instead of comparing with each in turn.)
+        let res = match op.as_bytes() {
+            b"&" | b"!&" => {
                 let r = self.truth_of(a)? && self.truth_of(b)?;
                 if op == "!&" { !r } else { r }
             }
-            "&&" | "!&&" => {
+            b"&&" | b"!&&" => {
                 let l = self.truth_of(a)?;
                 let r = self.truth_of(b)?;
                 if op == "!&&" { !(l && r) } else { l && r }
             }
-            "|" | "!|" => {
+            b"|" | b"!|" => {
                 let r = self.truth_of(a)? || self.truth_of(b)?;
                 if op == "!|" { !r } else { r }
             }
-            "||" | "!||" => {
+            b"||" | b"!||" => {
                 let l = self.truth_of(a)?;
                 let r = self.truth_of(b)?;
                 if op == "!||" { !(l || r) } else { l || r }
             }
-            "~" | "!~" => {
+            b"~" | b"!~" => {
                 let l = self.truth_of(a)?;
                 let r = self.truth_of(b)?;
                 if op == "!~" { l == r } else { l != r }
             }
-            "==" | "!==" | "===" | "!===" | "<" | ">" | "<=" | ">=" | "<==" | ">==" => {
+            b"==" | b"!==" | b"===" | b"!===" | b"<" | b">" | b"<=" | b">=" | b"<==" | b">==" => {
                 let x = self.eval(a)?;
                 let y = self.eval(b)?;
-                match op {
-                    "==" => ops::loose_eq(&x, &y),
-                    "!==" => !ops::loose_eq(&x, &y),
-                    "===" => ops::strict_eq(&x, &y),
-                    "!===" => !ops::strict_eq(&x, &y),
+                match op.as_bytes() {
+                    b"==" => ops::loose_eq(&x, &y),
+                    b"!==" => !ops::loose_eq(&x, &y),
+                    b"===" => ops::strict_eq(&x, &y),
+                    b"!===" => !ops::strict_eq(&x, &y),
                     _ => ops::compare(op, &x, &y)?,
                 }
+            }
+            b"+" => {
+                // Text put together from several pieces (a + "," + b) goes in one go, not a new
+                // text for each +.
+                if let Expr::Binary("+", first, second) = a {
+                    let x = self.eval(first)?;
+                    let y = self.eval(second)?;
+                    if matches!((&x, &y), (Value::Text(_), Value::Text(_) | Value::Num(_)) | (Value::Num(_), Value::Text(_))) {
+                        let z = self.eval(b)?;
+                        if let Value::Text(z) = &z {
+                            return Ok(ops::join_three(&x, &y, z));
+                        }
+                        return ops::binop(op, ops::binop(op, x, y)?, z);
+                    }
+                    let x = ops::binop(op, x, y)?;
+                    let y = self.eval(b)?;
+                    return ops::binop(op, x, y);
+                }
+                let x = self.eval(a)?;
+                let y = self.eval(b)?;
+                return ops::binop(op, x, y);
             }
             _ => {
                 let x = self.eval(a)?;

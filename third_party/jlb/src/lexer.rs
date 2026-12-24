@@ -96,8 +96,17 @@ fn snake(word: &str) -> String {
     out
 }
 
+/// A text's characters (quicker than `chars().collect()` for the plain ASCII most scripts are).
+pub fn chars_of(src: &str) -> Vec<char> {
+    if src.is_ascii() {
+        src.bytes().map(|b| b as char).collect()
+    } else {
+        src.chars().collect()
+    }
+}
+
 pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
-    let c: Vec<char> = src.chars().collect();
+    let c = chars_of(src);
     let n = c.len();
     let at = |i: usize| -> char { if i < n { c[i] } else { '\0' } };
     let mut i = 0;
@@ -108,6 +117,16 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
     let fail = |msg: String, line: usize| -> Result<Vec<Token>, LexError> { Err(LexError { msg, line, pos: sp.get() }) };
     // A host may let names have capitals (host::any_case_names).
     let any_case = crate::host::any_case();
+    // Each name is kept once, however often the file has it (quicker to compare: value.rs, same_name).
+    let mut names: std::collections::HashSet<Rc<str>> = std::collections::HashSet::new();
+    let mut name = |word: &str| -> Rc<str> {
+        if let Some(n) = names.get(word) {
+            return n.clone();
+        }
+        let n: Rc<str> = Rc::from(word);
+        names.insert(n.clone());
+        n
+    };
     let small = |c: char| c.is_ascii_lowercase() || (any_case && c.is_ascii_uppercase());
 
     while i < n {
@@ -277,7 +296,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
             let ends = j >= n || at(j) == '\n' || (at(j) == '>' && at(j + 1) == '>');
             let starts = matches!(toks.last(), None | Some(Token { tok: Tok::Newline, .. }));
             if !(stack.is_empty() && starts && ends) {
-                for tok in [Tok::Name(Rc::from("self")), Tok::Op("."), Tok::Name(Rc::from(word.as_str()))] {
+                for tok in [Tok::Name(name("self")), Tok::Op("."), Tok::Name(name(&word))] {
                     toks.push(Token { tok, line, pos: sp.get() });
                 }
             }
@@ -296,7 +315,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
                 match word_op(&word).map(Tok::Op).or_else(|| find_word(&word).map(Tok::Kw)) {
                     Some(t) => t,
                     // (A host can let names have capitals: see host::any_case_names.)
-                    None if any_case => Tok::Name(Rc::from(word.as_str())),
+                    None if any_case => Tok::Name(name(&word)),
                     None => {
                         return fail(
                             format!("{} isn't a command .jlb knows (your own names must be lowercase)", word),
@@ -305,7 +324,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
                     }
                 }
             } else if upper && any_case {
-                Tok::Name(Rc::from(word.as_str()))
+                Tok::Name(name(&word))
             } else if upper {
                 let up = word.to_ascii_uppercase();
                 if find_word(&up).is_some() || word_op(&up).is_some() {
@@ -316,7 +335,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
                     line,
                 );
             } else {
-                Tok::Name(Rc::from(word.as_str()))
+                Tok::Name(name(&word))
             };
             toks.push(Token { tok, line, pos: sp.get() });
             continue;
@@ -324,8 +343,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
         // Operators and punctuation.
         let mut matched: Option<&'static str> = None;
         for op in OPS {
-            let oc: Vec<char> = op.chars().collect();
-            if i + oc.len() <= n && c[i..i + oc.len()] == oc[..] {
+            // (Operators are plain ASCII: a character is a byte.)
+            if i + op.len() <= n && op.bytes().zip(&c[i..]).all(|(o, ch)| o as char == *ch) {
                 matched = Some(op);
                 break;
             }

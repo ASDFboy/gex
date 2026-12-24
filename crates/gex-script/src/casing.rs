@@ -8,8 +8,10 @@
 //! and the ones that import it), since they run as one: a `def play()` in game.jlb is called as
 //! `play()` from a file game.jlb imports.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Mutex;
 
 /// Is `upper` (in capitals) a name JLB or GEX knows: a keyword, a built-in, a word operator
@@ -26,6 +28,9 @@ pub fn source(path: &str, text: String) -> String {
         return text;
     }
     let src = gex_core::neo::source(path, text);
+    if let Some(names) = group_names(Path::new(path), &src) {
+        return upper_with(&src, |w| names.contains(w));
+    }
     let linked = linked_names(Path::new(path), &src);
     upper_builtins_with(&src, &linked)
 }
@@ -98,7 +103,7 @@ pub fn takes_in(script: &Path, file: &Path) -> bool {
 
 /// The files named after these words.
 fn files_after(which: &[&str], src: &str, file: &Path, root: &Path) -> Vec<PathBuf> {
-    let c: Vec<char> = src.chars().collect();
+    let c: Vec<char> = jlb::lexer::chars_of(src);
     let dir = file.parent().unwrap_or(Path::new(""));
     let mut out = Vec::new();
     for w in words(&c) {
@@ -231,39 +236,9 @@ pub fn linked_names(file: &Path, src: &str) -> HashSet<String> {
         _ => file_names(src, &file, &root),
     };
     all.insert(file.clone(), mine);
-    // Imported files outside the project folder count too.
-    let mut k = 0;
-    let mut order: Vec<PathBuf> = all.keys().cloned().collect();
-    while k < order.len() {
-        let imports = all[&order[k]].imports.clone();
-        for i in imports {
-            if !all.contains_key(&i) {
-                if let Some(n) = names_on_disk(&i, &root, seen, None) {
-                    all.insert(i.clone(), n);
-                    order.push(i);
-                }
-            }
-        }
-        k += 1;
-    }
+    add_outside(&mut all, &root, seen);
     drop(guard);
-    // Who is linked to whom, both ways.
-    let mut links: HashMap<&PathBuf, Vec<&PathBuf>> = HashMap::new();
-    for (f, n) in &all {
-        for i in n.imports.iter().filter(|i| all.contains_key(*i)) {
-            links.entry(f).or_default().push(i);
-            links.entry(i).or_default().push(f);
-        }
-    }
-    let mut group: HashSet<&PathBuf> = HashSet::from([&file]);
-    let mut todo = vec![&file];
-    while let Some(f) = todo.pop() {
-        for g in links.get(f).into_iter().flatten() {
-            if group.insert(g) {
-                todo.push(g);
-            }
-        }
-    }
+    let group = group_of(&file, &links_of(&all));
     let mut out = HashSet::new();
     for f in group.into_iter().filter(|f| **f != file) {
         out.extend(all[f].own.iter().cloned());
@@ -271,6 +246,145 @@ pub fn linked_names(file: &Path, src: &str) -> HashSet<String> {
     let outside: Vec<(PathBuf, u64)> = all.keys().filter(|f| **f != file && files.binary_search(f).is_err()).filter_map(|f| Some((f.clone(), stamp(f)?.0))).collect();
     ANSWERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(HashMap::new).insert(file, (key, outside, out.clone()));
     out
+}
+
+/// Imported files outside the project folder count too.
+fn add_outside(all: &mut HashMap<PathBuf, FileNames>, root: &Path, seen: &mut HashMap<PathBuf, (u64, u64, FileNames)>) {
+    let mut k = 0;
+    let mut order: Vec<PathBuf> = all.keys().cloned().collect();
+    while k < order.len() {
+        let imports = all[&order[k]].imports.clone();
+        for i in imports {
+            if !all.contains_key(&i) {
+                if let Some(n) = names_on_disk(&i, root, seen, None) {
+                    all.insert(i.clone(), n);
+                    order.push(i);
+                }
+            }
+        }
+        k += 1;
+    }
+}
+
+/// Who is linked to whom through IMPORT, both ways.
+fn links_of(all: &HashMap<PathBuf, FileNames>) -> HashMap<&PathBuf, Vec<&PathBuf>> {
+    let mut links: HashMap<&PathBuf, Vec<&PathBuf>> = HashMap::new();
+    for (f, n) in all {
+        for i in &n.imports {
+            if let Some((i, _)) = all.get_key_value(i) {
+                links.entry(f).or_default().push(i);
+                links.entry(i).or_default().push(f);
+            }
+        }
+    }
+    links
+}
+
+/// A file and everyone it's linked to, through others too.
+fn group_of<'a>(file: &'a PathBuf, links: &HashMap<&'a PathBuf, Vec<&'a PathBuf>>) -> HashSet<&'a PathBuf> {
+    let mut group: HashSet<&PathBuf> = HashSet::from([file]);
+    let mut todo = vec![file];
+    while let Some(f) = todo.pop() {
+        for g in links.get(f).into_iter().flatten() {
+            if group.insert(g) {
+                todo.push(g);
+            }
+        }
+    }
+    group
+}
+
+// ---------- while scripts load ----------
+
+/// Every script of a project as it was when this load began: the text (as a number) of each, and
+/// the names of its IMPORT group (its own too).
+struct Scan {
+    root: PathBuf,
+    files: HashMap<PathBuf, (u64, Rc<HashSet<String>>)>,
+}
+
+thread_local! {
+    /// How many loads are going on, one inside another, and what they have looked at.
+    static LOADING: RefCell<(usize, Vec<Scan>)> = const { RefCell::new((0, Vec::new())) };
+}
+
+/// While this lives, a project's scripts are looked at once, not again for every file read: a
+/// script that IMPORTs 60 files asks 60 times, and each time every script's time of change was
+/// asked of the disk.
+pub struct Loading(());
+
+impl Loading {
+    pub fn begin() -> Loading {
+        LOADING.with(|l| l.borrow_mut().0 += 1);
+        Loading(())
+    }
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        LOADING.with(|l| {
+            let mut l = l.borrow_mut();
+            l.0 -= 1;
+            if l.0 == 0 {
+                l.1.clear();
+            }
+        });
+    }
+}
+
+/// While scripts load: the names of the group `file` is in, its own included. `None` when nothing's
+/// loading, or its text isn't the one the project was looked at with.
+fn group_names(file: &Path, src: &str) -> Option<Rc<HashSet<String>>> {
+    if file.as_os_str().is_empty() || file.to_string_lossy().starts_with("res://") {
+        return None;
+    }
+    LOADING.with(|l| {
+        let mut l = l.borrow_mut();
+        if l.0 == 0 {
+            return None;
+        }
+        let file = tidy(file);
+        let hash = text_hash(src);
+        if !l.1.iter().any(|s| s.files.contains_key(&file)) {
+            let root = project_root(&file);
+            if l.1.iter().any(|s| s.root == root) {
+                return None;
+            }
+            l.1.push(scan(root));
+        }
+        let (h, names) = l.1.iter().find_map(|s| s.files.get(&file))?;
+        (*h == hash).then(|| names.clone())
+    })
+}
+
+fn scan(root: PathBuf) -> Scan {
+    let mut files = Vec::new();
+    scripts_in(&root, &mut files, 0);
+    files.sort();
+    let mut guard = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let seen = guard.get_or_insert_with(HashMap::new);
+    let mut all: HashMap<PathBuf, FileNames> = HashMap::new();
+    for f in &files {
+        if let Some(n) = names_on_disk(f, &root, seen, None) {
+            all.insert(f.clone(), n);
+        }
+    }
+    add_outside(&mut all, &root, seen);
+    let links = links_of(&all);
+    let mut out: HashMap<PathBuf, (u64, Rc<HashSet<String>>)> = HashMap::new();
+    for f in all.keys() {
+        if out.contains_key(f) {
+            continue;
+        }
+        let group = group_of(f, &links);
+        let names: Rc<HashSet<String>> = Rc::new(group.iter().flat_map(|g| all[*g].own.iter().cloned()).collect());
+        for g in group {
+            if let Some((_, h, _)) = seen.get(g) {
+                out.insert(g.clone(), (*h, names.clone()));
+            }
+        }
+    }
+    Scan { root, files: out }
 }
 
 /// The words of a script outside its text and comments: (start, end) in characters.
@@ -340,13 +454,20 @@ pub fn upper_builtins(src: &str) -> String {
 
 /// `upper_builtins`, with `linked` (names from scripts this one shares names with) winning too.
 pub fn upper_builtins_with(src: &str, linked: &HashSet<String>) -> String {
-    let mut c: Vec<char> = src.chars().collect();
+    let own = own_names(src);
+    upper_with(src, |w| own.contains(w) || linked.contains(w))
+}
+
+/// The same, with `taken`: is this word a name of the script's own (or one it shares)?
+fn upper_with(src: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut c: Vec<char> = jlb::lexer::chars_of(src);
     let ws = words(&c);
     let text = |c: &[char], w: &(usize, usize)| c[w.0..w.1].iter().collect::<String>();
-    let own = own_in(&c, &ws);
+    // (The same few words come up again and again.)
+    let mut known: HashMap<String, bool> = HashMap::new();
     for w in &ws {
         let word = text(&c, w);
-        if word.chars().any(|ch| ch.is_uppercase()) || own.contains(&word) || linked.contains(&word) {
+        if word.chars().any(|ch| ch.is_uppercase()) || taken(&word) {
             continue;
         }
         // self.text, [frame: 3]: names of entries, not built-ins.
@@ -354,7 +475,7 @@ pub fn upper_builtins_with(src: &str, linked: &HashSet<String>) -> String {
             continue;
         }
         let upper = word.to_ascii_uppercase();
-        if is_builtin(&upper) {
+        if *known.entry(word).or_insert_with(|| is_builtin(&upper)) {
             for (i, ch) in upper.chars().enumerate() {
                 c[w.0 + i] = ch;
             }
@@ -365,7 +486,7 @@ pub fn upper_builtins_with(src: &str, linked: &HashSet<String>) -> String {
 
 /// The script's own names (in small letters): these win over a built-in's name.
 pub fn own_names(src: &str) -> HashSet<String> {
-    let c: Vec<char> = src.chars().collect();
+    let c: Vec<char> = jlb::lexer::chars_of(src);
     let ws = words(&c);
     own_in(&c, &ws)
 }
@@ -467,6 +588,17 @@ mod tests {
         // Two steps away (far.jlb is imported by combat.jlb, which game.jlb imports).
         let f = read("scripts/more/far.jlb");
         assert!(f.contains("play(\"far\")"), "{}", f);
+        // Read as part of one load, each file comes out the same, and a text that isn't the one on
+        // disk (being edited) goes by its own names.
+        let one_by_one: Vec<String> = ["scripts/game.jlb", "scripts/combat.jlb", "scripts/more/far.jlb", "scripts/other.jlb"].map(|f| read(f)).to_vec();
+        {
+            let _loading = Loading::begin();
+            let _inside = Loading::begin();
+            assert_eq!(["scripts/game.jlb", "scripts/combat.jlb", "scripts/more/far.jlb", "scripts/other.jlb"].map(|f| read(f)).to_vec(), one_by_one);
+            let edited = source(&dir.join("scripts/other.jlb").to_string_lossy(), "wait = 1\nspawn(2)\nx = wait\n".into());
+            assert_eq!(edited, "wait = 1\nSPAWN(2)\nx = wait\n");
+        }
+        assert!(LOADING.with(|l| l.borrow().1.is_empty()));
         // A file outside the group still gets the command.
         std::fs::write(dir.join("scripts/lone.jlb"), "play(\"x\")\n").unwrap();
         assert!(read("scripts/lone.jlb").starts_with("PLAY("));
