@@ -64,6 +64,9 @@ pub struct Interp {
     imported: HashMap<(usize, PathBuf), std::rc::Weak<RefCell<OrdMap>>>,
     /// How long `imported` gets before the files that are gone are taken out.
     imported_sweep: usize,
+    /// Emptied scopes, ready for the next call or loop: it saves asking for their memory each time.
+    spare: Vec<OrdMap>,
+    spare_lists: Vec<Vec<OrdMap>>,
     /// The folder `res://` paths in IMPORT and LOAD start from (an embedding host's project).
     pub res_root: Option<PathBuf>,
     loaded: HashMap<PathBuf, Value>,
@@ -185,6 +188,26 @@ pub fn index_get(b: &Value, i: &Value) -> R<Value> {
         Value::Null => err("can't use [ ] on NULL"),
         o => err(format!("can't use [ ] on a {}", o.type_name())),
     }
+}
+
+/// Only names, literals, and fields and entries of those: working it out runs nothing.
+fn plain(e: &Expr) -> bool {
+    match e {
+        Expr::Var(_) | Expr::Null | Expr::Text(_) | Expr::Num(_) | Expr::Bool(_) => true,
+        Expr::Field(b, _) => plain(b),
+        Expr::Index(b, i) => plain(b) && plain(i),
+        _ => false,
+    }
+}
+
+fn compare_values(op: &str, x: &Value, y: &Value) -> R<bool> {
+    Ok(match op.as_bytes() {
+        b"==" => ops::loose_eq(x, y),
+        b"!==" => !ops::loose_eq(x, y),
+        b"===" => ops::strict_eq(x, y),
+        b"!===" => !ops::strict_eq(x, y),
+        _ => ops::compare(op, x, y)?,
+    })
 }
 
 fn get_entry(bs: &Slot, key: &Key) -> R<Value> {
@@ -430,6 +453,8 @@ impl Interp {
             shared: HashMap::new(),
             imported: HashMap::new(),
             imported_sweep: 256,
+            spare: Vec::new(),
+            spare_lists: Vec::new(),
             res_root: None,
             loaded: HashMap::new(),
             parsed: HashMap::new(),
@@ -457,6 +482,33 @@ impl Interp {
     }
     fn frame_mut(&mut self) -> &mut Frame {
         self.frames.last_mut().unwrap()
+    }
+
+    fn push_scope(&mut self) {
+        let sc = self.spare.pop().unwrap_or_default();
+        self.frame_mut().scopes.push(sc);
+    }
+    fn pop_scope(&mut self) {
+        if let Some(sc) = self.frame_mut().scopes.pop() {
+            self.keep_scope(sc);
+        }
+    }
+    fn keep_scope(&mut self, mut sc: OrdMap) {
+        if self.spare.len() < 64 {
+            sc.clear();
+            self.spare.push(sc);
+        }
+    }
+    /// A call is done: its frame goes, and its scopes are kept for the next one.
+    fn pop_call(&mut self) {
+        let Some(f) = self.frames.pop() else { return };
+        let mut scopes = f.scopes;
+        while let Some(sc) = scopes.pop() {
+            self.keep_scope(sc);
+        }
+        if self.spare_lists.len() < 64 {
+            self.spare_lists.push(scopes);
+        }
     }
 
     // ---------- files ----------
@@ -657,7 +709,7 @@ impl Interp {
                 v
             }
         };
-        self.set_var(&Rc::from(stem.as_str()), copy_val(v))?;
+        self.set_var(&crate::value::script_name(&stem), copy_val(v))?;
         Ok(())
     }
 
@@ -751,16 +803,16 @@ impl Interp {
 
     /// Reads a variable where it is (`lookup`, without taking hold of it).
     #[inline]
-    fn with_var<T>(&self, name: &str, read: impl FnOnce(&Value) -> R<T>) -> R<T> {
+    fn with_var<T>(&self, name: &Rc<str>, read: impl FnOnce(&Value) -> R<T>) -> R<T> {
         if !name.starts_with('G') {
             let f = self.frame();
             for s in f.scopes.iter().rev() {
-                if let Some(x) = s.get(name) {
+                if let Some(x) = s.get_own(name) {
                     return read(&x.borrow());
                 }
             }
             let env = f.env.borrow();
-            if let Some(x) = env.get(name) {
+            if let Some(x) = env.get_name(name) {
                 return read(&x.borrow());
             }
         }
@@ -771,6 +823,76 @@ impl Interp {
             }
             None => err(undefined(name)),
         }
+    }
+
+    /// Reads a `plain` expression where it is, without taking hold of it. FALSE when it can't (a name
+    /// nothing has, a picture's fields...): `eval` then works it out the long way, or says what's wrong.
+    fn peek(&self, e: &Expr, read: &mut dyn FnMut(&Value)) -> bool {
+        match e {
+            Expr::Null => read(&Value::Null),
+            Expr::Bool(b) => read(&Value::Bool(*b)),
+            Expr::Num(n) => read(&Value::Num(n.clone())),
+            Expr::Text(s) => read(&Value::Text(s.clone())),
+            Expr::Var(n) => {
+                if n.starts_with('G') {
+                    return false;
+                }
+                let f = self.frame();
+                for s in f.scopes.iter().rev() {
+                    if let Some(x) = s.get_own(n) {
+                        read(&x.borrow());
+                        return true;
+                    }
+                }
+                match f.env.borrow().get_name(n) {
+                    Some(x) => read(&x.borrow()),
+                    None => return false,
+                }
+            }
+            Expr::Field(b, k) => {
+                let mut ok = false;
+                self.peek(b, &mut |b| {
+                    if let Value::Table(t, _) = b {
+                        ok = true;
+                        match t.named.get_name(k) {
+                            Some(s) => read(&s.borrow()),
+                            None => read(&Value::Null),
+                        }
+                    }
+                });
+                return ok;
+            }
+            Expr::Index(b, i) => {
+                let mut ok = false;
+                self.peek(b, &mut |b| {
+                    let Value::Table(t, _) = b else { return };
+                    self.peek(i, &mut |i| {
+                        let found = match i {
+                            Value::Text(n) => t.named.get(n),
+                            Value::Num(n) if n.is_integer() => resolve(n.to_i64_saturating(), t.items.len()).map(|p| &t.items[p]),
+                            _ => return,
+                        };
+                        ok = true;
+                        match found {
+                            Some(s) => read(&s.borrow()),
+                            None => read(&Value::Null),
+                        }
+                    });
+                });
+                return ok;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// `a op b` for two `plain` expressions, both read where they are.
+    fn compare_plain(&self, op: &str, a: &Expr, b: &Expr) -> Option<R<bool>> {
+        let mut res = None;
+        self.peek(a, &mut |x| {
+            self.peek(b, &mut |y| res = Some(compare_values(op, x, y)));
+        });
+        res
     }
 
     fn lookup_var(&self, name: &str) -> Option<Slot> {
@@ -1219,7 +1341,7 @@ impl Interp {
                     Some(e) => copy_val(self.eval(e)?),
                     None => Value::Null,
                 };
-                self.frame_mut().scopes[0].insert(name.clone(), new_slot(v));
+                self.frame_mut().scopes[0].put(name, v);
                 Ok(Flow::Normal)
             }
             StmtKind::LocalRef(name, e) => {
@@ -1229,8 +1351,7 @@ impl Interp {
             }
             StmtKind::If(branches, otherwise) => {
                 for (c, b) in branches {
-                    let v = self.eval(c)?;
-                    if truth(&v)? {
+                    if self.truth_of(c)? {
                         return self.exec_block(b);
                     }
                 }
@@ -1241,8 +1362,7 @@ impl Interp {
             }
             StmtKind::While(c, b) => {
                 loop {
-                    let v = self.eval(c)?;
-                    if !truth(&v)? {
+                    if !self.truth_of(c)? {
                         break;
                     }
                     if let Some(f) = self.loop_body(b)? {
@@ -1340,7 +1460,7 @@ impl Interp {
         } else {
             end.sub(&start)?.div(&st)?.round(0, Rounding::Floor)?.to_i64_saturating().saturating_add(1)
         };
-        self.frame_mut().scopes.push(OrdMap::new());
+        self.push_scope();
         let mut result = Ok(Flow::Normal);
         let mut v = start.clone();
         for k in 0..count.max(0) {
@@ -1358,7 +1478,7 @@ impl Interp {
                     }
                 }
             }
-            self.frame_mut().scopes.last_mut().unwrap().insert(var.clone(), new_slot(Value::Num(v.clone())));
+            self.frame_mut().scopes.last_mut().unwrap().put(var, Value::Num(v.clone()));
             match self.loop_body(body) {
                 Ok(None) => {}
                 Ok(Some(f)) => {
@@ -1371,7 +1491,7 @@ impl Interp {
                 }
             }
         }
-        self.frame_mut().scopes.pop();
+        self.pop_scope();
         result
     }
 
@@ -1403,23 +1523,23 @@ impl Interp {
     fn for_in(&mut self, a: &LoopVar, b: Option<&LoopVar>, iter: &Expr, body: &[Stmt]) -> R<Flow> {
         let want = a.shared || b.is_some_and(|x| x.shared);
         let entries = self.loop_entries(iter, want)?;
-        let bind = |lv: &LoopVar, s: &Slot| -> Slot {
+        let bind = |sc: &mut OrdMap, lv: &LoopVar, s: &Slot| {
             if lv.shared {
-                s.clone()
+                sc.insert(lv.name.clone(), s.clone());
             } else {
-                new_slot(copy_val(s.borrow().clone()))
+                sc.put(&lv.name, copy_val(s.borrow().clone()));
             }
         };
-        self.frame_mut().scopes.push(OrdMap::new());
+        self.push_scope();
         let mut result = Ok(Flow::Normal);
         for (key, slot) in entries {
             {
                 let sc = self.frame_mut().scopes.last_mut().unwrap();
                 match b {
-                    None => sc.insert(a.name.clone(), bind(a, &slot)),
+                    None => bind(sc, a, &slot),
                     Some(bv) => {
-                        sc.insert(a.name.clone(), new_slot(key));
-                        sc.insert(bv.name.clone(), bind(bv, &slot));
+                        sc.put(&a.name, key);
+                        bind(sc, bv, &slot);
                     }
                 }
             }
@@ -1435,7 +1555,7 @@ impl Interp {
                 }
             }
         }
-        self.frame_mut().scopes.pop();
+        self.pop_scope();
         result
     }
 
@@ -1675,21 +1795,16 @@ impl Interp {
                 Ok(Value::new_table(t))
             }
             Expr::Field(b, k) => {
-                // A name's own table is read where it is, instead of taking hold of it first.
-                if let Expr::Var(n) = &**b {
-                    let quick = self.with_var(n, |v| {
-                        Ok(match v {
-                            Value::Table(t, _) => Some(t.named.get(k).map(|s| s.borrow().clone()).unwrap_or(Value::Null)),
-                            _ => None,
-                        })
-                    })?;
-                    if let Some(v) = quick {
+                if plain(e) {
+                    let mut got = None;
+                    self.peek(e, &mut |v| got = Some(v.clone()));
+                    if let Some(v) = got {
                         return Ok(v);
                     }
                 }
                 let bv = self.eval(b)?;
                 match bv {
-                    Value::Table(t, _) => Ok(t.named.get(k).map(|s| s.borrow().clone()).unwrap_or(Value::Null)),
+                    Value::Table(t, _) => Ok(t.named.get_name(k).map(|s| s.borrow().clone()).unwrap_or(Value::Null)),
                     Value::Func(f) => {
                         let s = self.func_local(&f, k)?;
                         let v = s.borrow().clone();
@@ -1701,9 +1816,12 @@ impl Interp {
                 }
             }
             Expr::Index(b, i) => {
-                // (Two names: nothing can change in between, so both are read where they are.)
-                if let (Expr::Var(n), Expr::Var(m)) = (&**b, &**i) {
-                    return self.with_var(n, |bv| self.with_var(m, |iv| index_get(bv, iv)));
+                if plain(e) {
+                    let mut got = None;
+                    self.peek(e, &mut |v| got = Some(v.clone()));
+                    if let Some(v) = got {
+                        return Ok(v);
+                    }
                 }
                 let bv = self.eval(b)?;
                 let iv = self.eval(i)?;
@@ -1741,8 +1859,10 @@ impl Interp {
     }
 
     fn truth_of(&mut self, e: &Expr) -> R<bool> {
-        let v = self.eval(e)?;
-        truth(&v)
+        match self.eval(e)? {
+            Value::Bool(b) => Ok(b),
+            v => truth(&v),
+        }
     }
 
     fn binary(&mut self, op: &str, a: &Expr, b: &Expr) -> R<Value> {
@@ -1772,14 +1892,14 @@ impl Interp {
                 if op == "!~" { l == r } else { l != r }
             }
             b"==" | b"!==" | b"===" | b"!===" | b"<" | b">" | b"<=" | b">=" | b"<==" | b">==" => {
-                let x = self.eval(a)?;
-                let y = self.eval(b)?;
-                match op.as_bytes() {
-                    b"==" => ops::loose_eq(&x, &y),
-                    b"!==" => !ops::loose_eq(&x, &y),
-                    b"===" => ops::strict_eq(&x, &y),
-                    b"!===" => !ops::strict_eq(&x, &y),
-                    _ => ops::compare(op, &x, &y)?,
+                let quick = if plain(b) && plain(a) { self.compare_plain(op, a, b) } else { None };
+                match quick {
+                    Some(r) => r?,
+                    None => {
+                        let x = self.eval(a)?;
+                        let y = self.eval(b)?;
+                        compare_values(op, &x, &y)?
+                    }
                 }
             }
             b"+" => {
@@ -1896,15 +2016,17 @@ impl Interp {
             return err("too many function calls inside each other (is a function calling itself forever?)");
         }
         let line = self.frame().line;
+        let mut scopes = self.spare_lists.pop().unwrap_or_default();
+        scopes.push(self.spare.pop().unwrap_or_default());
         self.frames.push(Frame {
             func: Some(func.clone()),
-            scopes: vec![OrdMap::new()],
+            scopes,
             env: func.env.clone(),
             line,
             src: func.src.clone(),
         });
         let r = self.call_body(&func, &decl, vals);
-        self.frames.pop();
+        self.pop_call();
         r
     }
 
@@ -1988,9 +2110,9 @@ impl Interp {
         if args.len() != want {
             return err(format!("{} takes {} inputs, but got {}", name, want, args.len()));
         }
-        let mut extra = Vec::new();
-        for a in &args[1..] {
-            extra.push(self.eval(a)?);
+        let mut extra = [Value::Null, Value::Null];
+        for (i, a) in args[1..].iter().enumerate() {
+            extra[i] = self.eval(a)?;
         }
         if is_lvalue(&args[0]) {
             let s = self.lvalue_slot(&args[0])?;

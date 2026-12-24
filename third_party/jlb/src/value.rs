@@ -1,7 +1,7 @@
 // Runtime values, tables, errors and formatting.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -152,6 +152,31 @@ pub struct OrdMap {
 
 const SMALL: usize = 16;
 
+/// Where names were last found in the big maps (`OrdMap::get_name`): only a hint, checked each time.
+const FOUND: usize = 2048;
+thread_local! {
+    static FOUND_AT: [Cell<u32>; FOUND] = const { [const { Cell::new(0) }; FOUND] };
+    static NAMES: RefCell<(HashSet<Rc<str>>, usize)> = RefCell::new((HashSet::new(), 4096));
+}
+
+/// A name in a script: every place that has it holds the same piece of text, in all files.
+pub fn script_name(word: &str) -> Rc<str> {
+    NAMES.with(|n| {
+        let (names, sweep) = &mut *n.borrow_mut();
+        if let Some(n) = names.get(word) {
+            return n.clone();
+        }
+        // Names nothing uses any more (an editor's half-typed ones) are forgotten now and then.
+        if names.len() >= *sweep {
+            names.retain(|n| Rc::strong_count(n) > 1);
+            *sweep = (names.len() * 2).max(4096);
+        }
+        let n: Rc<str> = Rc::from(word);
+        names.insert(n.clone());
+        n
+    })
+}
+
 /// `a == b` for names: most that differ do in their length or first letter, and one that's the same
 /// is often the very same piece of text (each file's names are kept once, see lexer.rs).
 #[inline]
@@ -222,6 +247,57 @@ impl OrdMap {
     }
     pub fn get(&self, k: &str) -> Option<&Slot> {
         self.find(k).map(|i| &self.entries[i].1)
+    }
+    /// `get` for a name from a script (see `script_name`: the same name is the same piece of
+    /// text), quicker: a big map remembers where it last found it.
+    #[inline]
+    pub fn get_name(&self, k: &Rc<str>) -> Option<&Slot> {
+        let Some(index) = &self.index else {
+            return self.find(k).map(|i| &self.entries[i].1);
+        };
+        let spot = ((k.as_ptr() as usize >> 4) ^ (self as *const OrdMap as usize >> 3)) % FOUND;
+        FOUND_AT.with(|at| {
+            if let Some(e) = self.entries.get(at[spot].get() as usize) {
+                if std::ptr::eq(&*e.0, &**k) {
+                    return Some(&e.1);
+                }
+            }
+            let i = *index.get(k)?;
+            at[spot].set(i as u32);
+            Some(&self.entries[i].1)
+        })
+    }
+    /// Only for a function's own names (its scopes hold nothing but names from scripts): the
+    /// same piece of text or none.
+    #[inline]
+    pub fn get_own(&self, k: &Rc<str>) -> Option<&Slot> {
+        if self.index.is_some() {
+            return self.get_name(k);
+        }
+        self.entries.iter().find(|e| std::ptr::eq(&*e.0, &**k)).map(|e| &e.1)
+    }
+    /// Gives one of a function's own names a new variable holding `v`. (The old one's memory is used
+    /// again when nothing else has hold of it: loops do this all the time.)
+    pub fn put(&mut self, k: &Rc<str>, v: Value) {
+        let at = match self.index {
+            Some(_) => self.find(k),
+            None => self.entries.iter().position(|e| std::ptr::eq(&*e.0, &**k)),
+        };
+        match at {
+            Some(i) => {
+                let s = &mut self.entries[i].1;
+                match Rc::get_mut(s) {
+                    Some(d) => *d = SlotData { v: RefCell::new(v), constant: Cell::new(false), ty: Cell::new(None) },
+                    None => *s = new_slot(v),
+                }
+            }
+            None => self.insert(k.clone(), new_slot(v)),
+        }
+    }
+    /// Empty again, keeping its memory (a function's names, used again by the next call).
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.index = None;
     }
     pub fn insert(&mut self, k: Rc<str>, s: Slot) {
         if let Some(i) = self.find(&k) {
@@ -567,13 +643,17 @@ mod map_tests {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             // It grows to about 60 names, shrinks to none, and again.
             let grow = (step / 500) % 2 == 0;
-            let k = format!("{},{}", (seed >> 40) % 9, (seed >> 50) % 9);
-            let at = list.iter().position(|e| e.0 == k);
+            let k = script_name(&format!("{},{}", (seed >> 40) % 9, (seed >> 50) % 9));
+            let at = list.iter().position(|e| *e.0 == *k);
             if (seed >> 33) % 10 < if grow { 9 } else { 1 } {
-                m.insert(Rc::from(k.as_str()), new_slot(Value::int(step)));
+                if step % 2 == 0 {
+                    m.insert(k.clone(), new_slot(Value::int(step)));
+                } else {
+                    m.put(&k, Value::int(step));
+                }
                 match at {
                     Some(i) => list[i].1 = step,
-                    None => list.push((k.clone(), step)),
+                    None => list.push((k.to_string(), step)),
                 }
             } else {
                 assert_eq!(m.remove(&k).is_some(), at.is_some());
@@ -586,8 +666,12 @@ mod map_tests {
             assert_eq!(now, list.iter().map(|(k, v)| (k.clone(), v.to_string())).collect::<Vec<_>>());
             for (k, v) in &list {
                 assert_eq!(display(&m.get(k).unwrap().borrow()), v.to_string());
+                // (and by a script's name, wherever it was last found: things move)
+                let n = script_name(k);
+                assert_eq!(display(&m.get_name(&n).unwrap().borrow()), v.to_string());
+                assert_eq!(display(&m.get_own(&n).unwrap().borrow()), v.to_string());
             }
-            assert!(m.get("nobody").is_none());
+            assert!(m.get("nobody").is_none() && m.get_name(&script_name("nobody")).is_none());
         }
     }
 }

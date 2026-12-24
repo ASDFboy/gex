@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use crate::number::Number;
+use crate::value::script_name;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
@@ -117,16 +118,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
     let fail = |msg: String, line: usize| -> Result<Vec<Token>, LexError> { Err(LexError { msg, line, pos: sp.get() }) };
     // A host may let names have capitals (host::any_case_names).
     let any_case = crate::host::any_case();
-    // Each name is kept once, however often the file has it (quicker to compare: value.rs, same_name).
-    let mut names: std::collections::HashSet<Rc<str>> = std::collections::HashSet::new();
-    let mut name = |word: &str| -> Rc<str> {
-        if let Some(n) = names.get(word) {
-            return n.clone();
-        }
-        let n: Rc<str> = Rc::from(word);
-        names.insert(n.clone());
-        n
-    };
+    // Each name is kept once, however often scripts have it (quicker to compare: value.rs).
+    let name = script_name;
     let small = |c: char| c.is_ascii_lowercase() || (any_case && c.is_ascii_uppercase());
 
     while i < n {

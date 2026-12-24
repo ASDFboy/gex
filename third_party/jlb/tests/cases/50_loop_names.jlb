@@ -1,0 +1,49 @@
+>> A loop's names and LOCALs are new ones each time round, even though their memory is used again.
+DEF keep() {
+	LOCAL kept = []
+	FOR i IN 1 TO 3 {
+		LOCAL t = [i]
+		LOCAL n = i * 10
+		kept[STR(i)] @= n
+		kept["t" + STR(i)] = t
+		INSERT(t, "later", -1)
+	}
+	RETURN kept
+}
+PRINT(keep())
+DEF shared(list) {
+	FOR @x IN list { x += 1 }
+	FOR x IN list { x += 100 }
+	LOCAL last @= list[1]
+	FOR x IN list { last = x }
+	RETURN list
+}
+PRINT(shared([1, 2, 3]))
+DEF inner(n) {
+	LOCAL x = n
+	IF n > 0 { inner(n - 1) }
+	RETURN x
+}
+FOR x IN [5, 6] { PRINT(inner(3), x) }
+>> The same name in a big table, after others in it have gone
+big = []
+FOR i IN 1 TO 40 { big["k" + STR(i)] = i }
+big.home = "here"
+FOR i IN 1 TO 30 {
+	PRINT(big.home, big.gone)
+	IF i % 10 == 0 { UNDEFINE(big["k" + STR(i)]); big.home = i }
+	IF i < 28 { SKIP }
+	UNDEFINE(big.home)
+	big.home = "back " + STR(i)
+}
+>> Reading things that aren't there
+t = [a: [b: 1], list: [1, 2]]
+k = "a"
+PRINT(t[k].b, t.zz, t["zz"], t.list[9], t.list[-1] === 2, t.a.b !=== NULL, t.list[k])
+DEF where(t) {
+	TRY { IF t.a.b.c === NULL { PRINT("no") } } FAIL e { PRINT(e.message) }
+	TRY { IF nothing === NULL { PRINT("no") } } FAIL e { PRINT(e.message) }
+	TRY { IF t.list[1.5] > 0 { PRINT("no") } } FAIL e { PRINT(e.message) }
+	TRY { IF "a" > NULL { PRINT("no") } } FAIL e { PRINT(e.message) }
+}
+where(t)
