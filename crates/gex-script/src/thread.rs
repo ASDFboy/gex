@@ -276,6 +276,8 @@ impl Runner {
     fn new(project: Project, tree: BlueprintTree, blueprint: String, cancel: Arc<AtomicBool>, tx: Sender<FromGame>, debugging: Option<(Arc<Breakpoints>, Arc<std::sync::Mutex<Receiver<Debug>>>)>) -> Runner {
         let mut game = Game::new(project.clone(), tree, Some(cancel.clone()));
         game.st.borrow_mut().blueprint = blueprint;
+        #[cfg(not(target_arch = "wasm32"))]
+        game.st.borrow_mut().audio.open_early(&project.dir);
         if let Some((bp, debug)) = &debugging {
             let st = game.st.clone();
             game.set_pause_hook(pause_hook(st, bp.clone(), tx.clone(), debug.clone(), cancel.clone()));

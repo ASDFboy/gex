@@ -44,6 +44,9 @@ pub struct PlayerApp {
     /// Slow frames, written down (see hitch.rs), and the game step that arrived this frame.
     hitch: crate::hitch::HitchLog,
     step: Option<gex_script::world::FrameStats>,
+    /// When the player was made, and whether the game's first picture came (its time is logged).
+    made: gex_core::time::Instant,
+    showed: bool,
     tex: Option<egui::TextureId>,
     last: gex_core::time::Instant,
     ended: bool,
@@ -107,13 +110,14 @@ impl PlayerApp {
         gex_script::world::STANDALONE.store(true, std::sync::atomic::Ordering::Relaxed);
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         gex_script::online::set_device(crate::game_center::start);
+        let made = gex_core::time::Instant::now();
         let text = project.read_text(&project.config.main_blueprint)?;
         let tree = gex_core::blueprint::load(&text, &|p: &str| project.read_text(p)).map_err(|e| e.0)?;
         let vfs = gex_assets::Vfs::new(&project.dir, &project.config);
         let (splash, game_name) = (project.config.splash.clone(), project.config.name.clone());
         let show_notices = project.config.error_notices;
         let list = first_list(&tree, &project);
-        Ok(PlayerApp { hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), fingers: Default::default(), pointer: Default::default(), keys: Default::default(), wheel: [0.0; 2], taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices, still: 0 })
+        Ok(PlayerApp { made, showed: false, hitch: crate::hitch::HitchLog::new(&project.config.name), step: None, handle: { let main = project.config.main_blueprint.clone(); gex_script::thread::GameHandle::start(project, tree, &main) }, vfs, list, renderer: None, tex: None, last: gex_core::time::Instant::now(), ended: false, ui_events: Vec::new(), ui_images: HashMap::new(), pads: crate::gamepad::Pads::new(), fingers: Default::default(), pointer: Default::default(), keys: Default::default(), wheel: [0.0; 2], taps: Default::default(), tap_buttons: Default::default(), mouse_delta: [0.0; 2], cursor_locked: false, applied: None, applied_title: None, applied_window: Default::default(), splash, splash_tex: None, splash_start: None, splash_done: false, game_name, last_real_full: None, held: false, pending_full: None, report_full: None, on_frame: None, drawn_size: (egui::Rect::NOTHING, 0.0), notices: Vec::new(), show_notices, still: 0 })
     }
 }
 
@@ -336,6 +340,10 @@ impl eframe::App for PlayerApp {
                     // (Only worth comparing when idle_fps could use it.)
                     self.still = if list.graphics.idle_fps > 0 && list == self.list { self.still.saturating_add(1) } else { 0 };
                     self.list = list;
+                    if !self.showed {
+                        self.showed = true;
+                        log::info!(target: "gex", "the game's first picture came after {:.0} ms (starting its scripts took {:.0} ms)", self.made.elapsed().as_secs_f32() * 1000.0, stats.total_ms);
+                    }
                     self.step = Some(stats);
                     self.note_errors(&logs, ctx.input(|i| i.time));
                     print_logs(logs);

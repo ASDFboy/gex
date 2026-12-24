@@ -46,6 +46,8 @@ winit = { version = "0.30", default-features = false, features = ["android-nativ
 objc2-game-controller = { version = "0.3", default-features = false, features = ["std", "GCController", "GCExtendedGamepad", "GCPhysicalInputProfile", "GCControllerButtonInput", "GCControllerElement", "GCControllerDirectionPad", "GCControllerAxisInput"] }
 
 [target.'cfg(windows)'.dependencies]
+# Memory for the editor and games (lib.rs): Windows' own is slow at many small pieces.
+mimalloc = { version = "0.1", default-features = false }
 # Installers: Start menu shortcuts, the Settings → Apps entry, and error message boxes.
 mslnk = "0.1"
 windows-sys = { version = "0.59", features = ["Win32_System_Registry", "Win32_Foundation", "Win32_Security", "Win32_UI_WindowsAndMessaging"] }

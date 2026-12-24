@@ -425,9 +425,27 @@ impl Output {
     }
 }
 
+/// Is there a sound in this folder or the ones in it (skipping hidden ones, like .git)?
+#[cfg(not(target_arch = "wasm32"))]
+fn has_sounds(dir: &std::path::Path, depth: usize) -> bool {
+    let entries: Vec<_> = gex_core::fs::read_dir(dir).unwrap_or_default().into_iter().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).collect();
+    let is_sound = |e: &gex_core::fs::Entry| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        !e.is_dir() && (gex_assets::formats::is_audio(&name) || gex_core::sfx::is_sfx(&name))
+    };
+    entries.iter().any(is_sound) || depth < 16 && entries.iter().any(|e| e.is_dir() && has_sounds(&e.path(), depth + 1))
+}
+
 pub struct Audio {
     device: Option<Output>,
     tried: bool,
+    /// The sound device being opened ahead of the first sound (see `open_early`).
+    #[cfg(not(target_arch = "wasm32"))]
+    opening: Option<std::sync::mpsc::Receiver<Option<Output>>>,
+    /// Keeps the thread that opened it for as long as the device is used (dropped after it): on
+    /// Windows a device belongs to the thread it was opened on.
+    #[cfg(not(target_arch = "wasm32"))]
+    opener: Option<std::sync::mpsc::Sender<()>>,
     players: HashMap<u64, rodio::Player>,
     /// Sound object → the sound it's playing.
     pub by_object: HashMap<gex_core::ObjectId, u64>,
@@ -450,7 +468,7 @@ pub struct Audio {
 
 impl Default for Audio {
     fn default() -> Self {
-        Audio { device: None, tried: false, players: HashMap::new(), by_object: HashMap::new(), music: None, volumes: HashMap::new(), pitches: HashMap::new(), pans: HashMap::new(), next: 1, master: 1.0, cache: HashMap::new(), held: None }
+        Audio { device: None, tried: false, #[cfg(not(target_arch = "wasm32"))] opening: None, #[cfg(not(target_arch = "wasm32"))] opener: None, players: HashMap::new(), by_object: HashMap::new(), music: None, volumes: HashMap::new(), pitches: HashMap::new(), pans: HashMap::new(), next: 1, master: 1.0, cache: HashMap::new(), held: None }
     }
 }
 
@@ -462,11 +480,48 @@ impl AsRef<[u8]> for Bytes {
 }
 
 impl Audio {
+    /// Opens the sound device as the game starts, beside it, when the game has sounds. Opening
+    /// can take most of a second and a sleeping speaker or headset longer still to wake: left to
+    /// the first sound, that stopped the game and the first sounds weren't heard. (A game with no
+    /// sounds leaves the device alone. In a browser the first sound opens it: before the player
+    /// has pressed something it isn't allowed to play.)
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_early(&mut self, project: &std::path::Path) {
+        let project = project.to_path_buf();
+        self.open_early_with(move || if has_sounds(&project, 0) { Output::open() } else { None });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_early_with(&mut self, open: impl FnOnce() -> Option<Output> + Send + 'static) {
+        if self.tried || self.opening.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (opener, done) = std::sync::mpsc::channel::<()>();
+        let work = move || {
+            let device = open();
+            let opened = device.is_some();
+            if tx.send(device).is_ok() && opened {
+                let _ = done.recv();
+            }
+        };
+        if std::thread::Builder::new().name("sound device".into()).spawn(work).is_ok() {
+            (self.opening, self.opener) = (Some(rx), Some(opener));
+        }
+    }
+
     /// Where sounds are played (None with no sound device, also while it's gone).
     fn device(&mut self) -> Option<&rodio::mixer::Mixer> {
         if !self.tried {
             self.tried = true;
-            self.device = Output::open();
+            // (Opened already, or as good as: only what's left of it is waited for.)
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.device = self.opening.take().and_then(|o| o.recv().ok()).flatten();
+            }
+            if self.device.is_none() {
+                self.device = Output::open();
+            }
         }
         self.device.as_ref().filter(|d| d.sink.is_some()).map(|d| &d.mixer)
     }
@@ -782,6 +837,28 @@ mod tests {
         assert_eq!(tries.get(), 1, "one try, then a wait");
         let on = out.parked.as_mut().unwrap().next().unwrap();
         assert!(heard > 0.2 && on >= heard && on < heard + 0.01, "carries on where it was: {heard} then {on}");
+    }
+
+    /// The first sound plays through the device opened as the game started, and a game with no
+    /// sounds in it doesn't open one.
+    #[test]
+    fn the_device_is_opened_before_the_first_sound() {
+        let mut a = Audio::default();
+        a.open_early_with(|| {
+            let (mixer, source) = rodio::mixer::mixer(2.try_into().unwrap(), 12345.try_into().unwrap());
+            // (A device that's there: rodio's own, without a stream, can't be made.)
+            Some(Output { mixer, sink: None, lost: Default::default(), back: std::sync::mpsc::channel().1, parked: Some(source), since: None })
+        });
+        assert!(a.opening.is_some(), "it's on its way before any sound");
+        a.device();
+        assert_eq!(a.device.as_ref().and_then(|d| d.parked.as_ref()).map(|s| s.sample_rate().get()), Some(12345), "the one opened early is used");
+        let dir = std::env::temp_dir().join(format!("gex-sounds-{}", gex_core::disk::pid()));
+        gex_core::disk::create_dir_all(dir.join("assets/sounds")).unwrap();
+        gex_core::disk::write(dir.join("assets/a.png"), "").unwrap();
+        assert!(!has_sounds(&dir, 0));
+        gex_core::disk::write(dir.join("assets/sounds/coin.wav"), "").unwrap();
+        assert!(has_sounds(&dir, 0));
+        let _ = gex_core::disk::remove_dir_all(&dir);
     }
 
     /// Through the sounds' own mixer and a device's: the same pitch and loudness.

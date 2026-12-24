@@ -14,6 +14,12 @@ pub mod text;
 pub mod touch;
 pub mod ui_layer;
 
+/// Scripts make and drop many small pieces of memory: with Windows' own allocator they took 1.2 to
+/// 1.9 times as long (measured on a real game). Used by every GEX program for Windows.
+#[cfg(windows)]
+#[global_allocator]
+static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// The GEX version a player was built from, as text inside every player (the program, the .wasm,
 /// the .so): Export reads it (`built_from`), so a game never goes into another version's player.
 #[used]

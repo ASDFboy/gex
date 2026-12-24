@@ -44,7 +44,8 @@ struct FileNames {
 
 /// Scripts already looked at, by file (with when they last changed), so loading a game's
 /// scripts reads each file once.
-static SEEN: Mutex<Option<HashMap<PathBuf, (u64, u64, FileNames)>>> = Mutex::new(None);
+static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+type Seen = HashMap<PathBuf, (u64, u64, FileNames)>;
 
 fn text_hash(t: &str) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -55,6 +56,9 @@ fn text_hash(t: &str) -> u64 {
 
 /// `a/./b/../c` as `a/c` (without asking the disk: a browser has none to ask).
 fn tidy(p: &Path) -> PathBuf {
+    // (Windows' full paths, which IMPORT asks for, start with `\\?\`: the same file as without
+    // it. As another file, every script of the project was read and looked at a second time.)
+    let p = &plain(p);
     let mut out = PathBuf::new();
     for c in p.components() {
         match c {
@@ -66,6 +70,16 @@ fn tidy(p: &Path) -> PathBuf {
         }
     }
     out
+}
+
+/// `\\?\C:\game\a.jlb` as `C:\game\a.jlb`, `\\?\UNC\pc\game` as `\\pc\game`.
+fn plain(p: &Path) -> std::borrow::Cow<'_, Path> {
+    let Some(rest) = p.to_str().and_then(|t| t.strip_prefix(r"\\?\")) else { return p.into() };
+    match rest.strip_prefix(r"UNC\") {
+        Some(share) => PathBuf::from(format!(r"\\{share}")).into(),
+        None if rest.as_bytes().get(1) == Some(&b':') => Path::new(rest).into(),
+        None => p.into(),
+    }
 }
 
 /// The project folder a script is in (where project.jproj is), else the script's own folder.
@@ -149,7 +163,7 @@ fn stamp(file: &Path) -> Option<(u64, Option<String>)> {
 }
 
 /// A script file's names, read through the cache.
-fn names_on_disk(file: &Path, root: &Path, seen: &mut HashMap<PathBuf, (u64, u64, FileNames)>, st: Option<(u64, Option<String>)>) -> Option<FileNames> {
+fn names_on_disk(file: &Path, root: &Path, seen: &mut Seen, st: Option<(u64, Option<String>)>) -> Option<FileNames> {
     let (stamp, text) = st.or_else(|| stamp(file))?;
     if let Some((s, _, f)) = seen.get(file) {
         if *s == stamp {
@@ -249,7 +263,7 @@ pub fn linked_names(file: &Path, src: &str) -> HashSet<String> {
 }
 
 /// Imported files outside the project folder count too.
-fn add_outside(all: &mut HashMap<PathBuf, FileNames>, root: &Path, seen: &mut HashMap<PathBuf, (u64, u64, FileNames)>) {
+fn add_outside(all: &mut HashMap<PathBuf, FileNames>, root: &Path, seen: &mut Seen) {
     let mut k = 0;
     let mut order: Vec<PathBuf> = all.keys().cloned().collect();
     while k < order.len() {
@@ -357,12 +371,44 @@ fn group_names(file: &Path, src: &str) -> Option<Rc<HashSet<String>>> {
     })
 }
 
+/// Reads the scripts not looked at yet, on a few threads at once: with a hundred of them it's a
+/// good part of a game's start, most of it waiting for the disk (and, on Windows, for the virus
+/// scanner, which looks at each file as it's opened).
+#[cfg(not(target_arch = "wasm32"))]
+fn look_at_all(files: &[PathBuf], root: &Path, seen: &mut Seen) {
+    let new: Vec<&PathBuf> = files.iter().filter(|f| !seen.contains_key(*f)).collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(new.len() / 4);
+    if threads < 2 {
+        return;
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut mine: Seen = HashMap::new();
+        while let Some(f) = new.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            names_on_disk(f, root, &mut mine, None);
+        }
+        mine
+    };
+    std::thread::scope(|s| {
+        // (One that can't be started, or fails, leaves its files to the caller.)
+        let others: Vec<_> = (1..threads).filter_map(|_| std::thread::Builder::new().name("scripts".into()).spawn_scoped(s, work).ok()).collect();
+        seen.extend(work());
+        for o in others {
+            seen.extend(o.join().unwrap_or_default());
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn look_at_all(_: &[PathBuf], _: &Path, _: &mut Seen) {}
+
 fn scan(root: PathBuf) -> Scan {
     let mut files = Vec::new();
     scripts_in(&root, &mut files, 0);
     files.sort();
     let mut guard = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let seen = guard.get_or_insert_with(HashMap::new);
+    look_at_all(&files, &root, seen);
     let mut all: HashMap<PathBuf, FileNames> = HashMap::new();
     for f in &files {
         if let Some(n) = names_on_disk(f, &root, seen, None) {
@@ -562,6 +608,38 @@ mod tests {
         assert!(upper_builtins("spawn(\"res://a.jblueprint\")").starts_with("SPAWN("));
         // A property set with self. and used bare stays.
         assert!(upper_builtins("self.done = 1\nprint(done)\n").contains("PRINT(done)"));
+    }
+
+    #[test]
+    fn windows_full_paths_are_the_same_file() {
+        let same = |a: &str, b: &str| assert_eq!(plain(Path::new(a)), Path::new(b));
+        same(r"\\?\C:\games\a.jlb", r"C:\games\a.jlb");
+        same(r"\\?\UNC\pc\games\a.jlb", r"\\pc\games\a.jlb");
+        same(r"\\?\Volume{1}\a.jlb", r"\\?\Volume{1}\a.jlb");
+        same("/games/a.jlb", "/games/a.jlb");
+    }
+
+    /// Looked at on several threads, a project's scripts give what one after another gives.
+    #[test]
+    fn scripts_looked_at_together_are_all_seen() {
+        let dir = std::env::temp_dir().join(format!("gex-together-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files: Vec<PathBuf> = (0..40).map(|i| dir.join(format!("s{i}.jlb"))).collect();
+        for (i, f) in files.iter().enumerate() {
+            std::fs::write(f, format!("IMPORT \"s{}.jlb\"\ndef only_{i}() {{\n}}\n", (i + 1) % 40)).unwrap();
+        }
+        let mut seen = Seen::new();
+        look_at_all(&files, &dir, &mut seen);
+        for (i, f) in files.iter().enumerate() {
+            let one = names_on_disk(f, &dir, &mut Seen::new(), None).unwrap();
+            assert!(one.own.contains(&format!("only_{i}")));
+            if let Some((_, _, n)) = seen.get(f) {
+                assert!(n.own == one.own && n.imports == one.imports);
+            }
+        }
+        // (With one processor nothing is looked at ahead.)
+        assert!(seen.len() == 40 || std::thread::available_parallelism().map_or(1, |n| n.get()) < 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

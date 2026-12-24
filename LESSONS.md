@@ -43,6 +43,8 @@ Traps worth knowing before working on GEX. Read first; add one line when you hit
 - Cloud timings wobble 30%: for script speed compare instruction counts (`valgrind --tool=callgrind` on `run_blueprint`), which repeat to a fraction of a percent; `perf` blames parse time on the statement after an IMPORT.
 - Perf work: `perf` is at /usr/lib/linux-tools-*/perf; the stress example's fingerprint Debug-formatting and load show up in profiles: look under Game::step / render_list only.
 
+- Windows is its own case for speed: its allocator made scripts 1.2 to 1.9 times slower (mimalloc now, gex-player lib.rs), and its full paths start with `\\?\`, so a cache keyed by path can miss every file there without any test on Linux noticing. A Windows runner with a real game shows what Linux doesn't.
+
 ## Graphics
 - When the graphics card's driver restarts (Windows TDR, driver update), wgpu doesn't always call the device-lost callback (destroy only reports it on a poll): egui-wgpu's `Renderer::skips_frame` (failed staging buffer) is the sure sign; `gpu_lost::check` uses both. Test without a real crash: `GEX_TEST_LOSE_GPU=<seconds>`.
 
