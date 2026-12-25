@@ -253,6 +253,7 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 | `DISTANCE(a, b)` | how far apart two objects are |
 | `HEIGHT_AT(terrain, x, z)` | how high a terrain Mesh3D's ground is at a world x, z (the world y), or NULL past its edges |
 | `FIND_PATH(tilemap, x1, y1, x2, y2)` | a walkable path through a TileMap2D: a table of [x:, y:] points, or NULL |
+| `GRID_STEPS(cells, from, open, blocked, most)` | how many steps every cell of a grid kept in a table ("x,y" names) is from one of them |
 
 ### Sound
 

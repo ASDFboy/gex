@@ -21,6 +21,7 @@ impl Renderer {
         self.fonts = text::Fonts::default();
         self.sprite_custom.clear();
         self.screen_shaders.clear();
+        self.shader_steps.clear();
         self.post_custom.clear();
         self.materials.clear();
         self.terrains.clear();
@@ -147,6 +148,12 @@ impl Renderer {
     /// video going (idle_fps waits only then).
     pub fn settled(&self) -> bool {
         !self.loading() && self.uploading.is_none() && (self.warm.is_none() || self.warm_done) && self.videos.is_empty()
+    }
+
+    /// Whether a sprite shader's picture is all there at `fps` frames a second while nothing else
+    /// changes: it doesn't use the time, or says how often it steps (see `sprite_shader_steps`).
+    pub fn shader_rests(&self, path: &str, fps: u32) -> bool {
+        matches!(self.shader_steps.get(path), Some(Some(n)) if *n <= fps)
     }
 
     /// Pictures are still on their way (the caller should draw again soon).
@@ -449,8 +456,16 @@ impl Renderer {
 
     /// A custom sprite shader's pipeline for one blend (built once; errors are reported).
     pub(crate) fn ensure_sprite_shader(&mut self, device: &wgpu::Device, vfs: &Vfs, path: &str, blend: Blend) {
+        if path.is_empty() {
+            return;
+        }
+        if !self.shader_steps.contains_key(path) {
+            // (One that can't be read draws as a plain sprite.)
+            let steps = shader_text(vfs, path).map_or(Some(0), |user| sprite_shader_steps(&user));
+            self.shader_steps.insert(path.to_string(), steps);
+        }
         let key = (path.to_string(), blend);
-        if path.is_empty() || self.sprite_custom.contains_key(&key) {
+        if self.sprite_custom.contains_key(&key) {
             return;
         }
         let r = shader_text(vfs, path).and_then(|user| {

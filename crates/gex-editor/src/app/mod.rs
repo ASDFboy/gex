@@ -332,14 +332,13 @@ impl eframe::App for EditorApp {
                 p.axes = axes;
             }
             st.pump_game();
-            let settled = st.renderer.as_ref().is_some_and(|r| r.settled());
             if let Some(p) = &mut st.playing {
                 if p.frozen && p.steps == 0 && !p.handle.waiting {
                     // Paused: nothing moves, so no redrawing until something happens.
                 } else {
                     // A still picture with nothing pressed is drawn less often (idle_fps).
                     let busy = !p.taps.is_empty() || p.axes.values().any(|v| v.abs() > 0.01) || ctx.input(|i| !i.events.is_empty() || !i.keys_down.is_empty() || i.pointer.any_down());
-                    let still = p.still >= gex_player::play::STILL_FRAMES && !busy && gex_player::paint::can_idle(&p.list) && settled;
+                    let still = p.still >= gex_player::play::STILL_FRAMES && !busy && st.renderer.as_ref().is_some_and(|r| r.settled() && gex_player::paint::can_idle(&p.list, &|s| r.shader_rests(s, p.list.graphics.idle_fps)));
                     if still && p.list.graphics.idle_fps > 0 {
                         p.hitch.rest();
                     }

@@ -98,6 +98,10 @@ fn sprite(base: vec4<f32>, uv: vec2<f32>, world: vec2<f32>, time: f32, values: v
 }
 ```
 
+With the graphics setting `idle_fps`, a game draws less often while its picture stays the same. A
+sprite whose shader uses `time` keeps it at full speed, unless the shader moves in steps and says so
+in a comment: `// steps_per_second: 12` (up to `idle_fps`), with `floor(time * 12.0) / 12.0` for its time.
+
 GameMaker shaders port straight over: `texture2D(gm_BaseTexture, v_vTexcoord)` is
 `sprite_texture(uv)`, `v_vColour * texture2D(...)` is `base`, and a uniform is one of `values`.
 

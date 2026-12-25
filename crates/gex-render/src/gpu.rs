@@ -335,3 +335,58 @@ pub(crate) fn sprite_source(path: &str, user: &str) -> String {
 pub(crate) fn reads_screen(user: &str) -> bool {
     user.contains("screen_texture")
 }
+
+/// How many times a second a sprite shader's picture changes by itself: 0 when its code never uses
+/// the time, what a comment `steps_per_second: 12` in it says, or None (all the time).
+pub(crate) fn sprite_shader_steps(user: &str) -> Option<u32> {
+    // The code without its comments (WGSL's /* */ nest), and the comments.
+    let (mut code, mut notes) = (String::new(), String::new());
+    let mut rest = user;
+    let mut deep = 0;
+    while let Some(c) = rest.chars().next() {
+        if deep == 0 && rest.starts_with("//") {
+            let end = rest.find('\n').unwrap_or(rest.len());
+            notes.push_str(&rest[..end]);
+            notes.push('\n');
+            rest = &rest[end..];
+            continue;
+        }
+        let two = rest.get(..2).unwrap_or("");
+        if two == "/*" || (deep > 0 && two == "*/") {
+            deep = if two == "/*" { deep + 1 } else { deep - 1 };
+            code.push(' ');
+            notes.push('\n');
+            rest = &rest[2..];
+            continue;
+        }
+        if deep > 0 { notes.push(c) } else { code.push(c) }
+        rest = &rest[c.len_utf8()..];
+    }
+    if let Some((_, said)) = notes.split_once("steps_per_second:") {
+        let n: String = said.trim_start().chars().take_while(|c| c.is_ascii_digit()).collect();
+        return n.parse().ok().filter(|n| *n > 0);
+    }
+    // The time is sprite's fourth input, whatever it's called; `g` holds it too (GEX's own globals).
+    let inputs = code.split_once("fn sprite(")?.1.split_once(')')?.0.to_string();
+    let time = inputs.split(',').nth(3)?.split(':').next()?.trim().to_string();
+    let code = code.replacen(&inputs, "", 1);
+    let uses = code.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|w| w == time || w == "g");
+    if uses { None } else { Some(0) }
+}
+
+#[cfg(test)]
+mod shader_step_tests {
+    use super::sprite_shader_steps;
+
+    #[test]
+    fn sprite_shaders_say_when_they_move() {
+        let with = |body: &str| format!("// By the time you read this\nfn sprite(base: vec4<f32>, uv: vec2<f32>, world: vec2<f32>, t: f32, values: vec4<f32>) -> vec4<f32> {{\n{body}\n}}");
+        assert_eq!(sprite_shader_steps(&with("return base; // t")), Some(0), "never uses the time");
+        assert_eq!(sprite_shader_steps(&with("/* t /* t */ t */ return base * values.x;")), Some(0));
+        assert_eq!(sprite_shader_steps(&with("return base * sin(t);")), None, "moves all the time");
+        assert_eq!(sprite_shader_steps(&with("return base * g.post.z;")), None, "GEX's own time");
+        assert_eq!(sprite_shader_steps(&with("// steps_per_second: 12\nreturn base * floor(t * 12.0);")), Some(12));
+        assert_eq!(sprite_shader_steps(&with("// steps_per_second: lots\nreturn base * t;")), None);
+        assert_eq!(sprite_shader_steps("not a shader"), None);
+    }
+}

@@ -377,6 +377,8 @@ pub struct Renderer {
     sprite_custom: HashMap<(String, Blend), Result<wgpu::RenderPipeline, String>>,
     /// Sprite shaders that read the picture under them (screen_texture): see reads_screen.
     screen_shaders: std::collections::HashSet<String>,
+    /// How often each sprite shader's picture changes by itself (see sprite_shader_steps).
+    shader_steps: HashMap<String, Option<u32>>,
     /// A game's warm-up (see start_warm): what it found, and the texture generation it's for.
     warm: Option<std::sync::mpsc::Receiver<Warm>>,
     warm_gen: u64,

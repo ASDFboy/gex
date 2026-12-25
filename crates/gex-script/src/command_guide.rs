@@ -333,6 +333,9 @@ pub const GUIDE: &[(&str, &str, &str, &str)] = &[
     ("FIND_PATH", "Tiles",
      "A path through a TileMap2D's empty cells from one world position to another, going around solid tiles: FIND_PATH(tilemap, x1, y1, x2, y2). Gives a table of [x:, y:] points (cell centres) to walk through in order, or NULL when there's no way.",
      "path = FIND_PATH(\"Level\", x, y, GET(\"Player\", \"x\"), GET(\"Player\", \"y\"))\nIF path !== NULL AND LEN(path) > 1 {\n\tnext = path[2]\n}"),
+    ("GRID_STEPS", "Tiles",
+     "How many steps every cell of a grid is from one of them, going right, down, left and up: GRID_STEPS(cells, from, open, blocked, most). For games that keep their level in a table with a name like \"3,-2\" for each cell: cells is that table, from the name of the cell to start at, and open what a cell holds when it can be walked through (or a table of several). A name that's in the blocked table can't be entered, and most is how many steps to go at most; both can be left out. Gives a table of the same names with the steps to each (0 for the start), without those there's no way to. Every enemy can then step to the neighbour with the fewest steps.",
+     "level = [\"0,0\": \"floor\", \"1,0\": \"floor\", \"2,0\": \"door\"]\nsteps = GRID_STEPS(level, \"0,0\", [\"floor\", \"door\"])\nPRINT(steps[\"2,0\"])"),
 
     // ---------------------------------------------------------------- drawing
     ("DRAW_RECT", "Drawing",

@@ -385,6 +385,7 @@ impl Renderer {
             problems: Vec::new(),
             sprite_custom: HashMap::new(),
             screen_shaders: Default::default(),
+            shader_steps: Default::default(),
             warm: None,
             warm_gen: u64::MAX,
             warm_done: false,

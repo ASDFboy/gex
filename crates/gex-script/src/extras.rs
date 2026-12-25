@@ -7,6 +7,49 @@ use gex_core::{ObjectId, BlueprintTree};
 use jlb::embed::{as_f64, list_table, named_table, num};
 use jlb::Value;
 
+/// GRID_STEPS: the steps (right, down, left, up) from `start` to every cell of `cells` ("x,y" -> what's
+/// there) that can be reached through those holding one of `open` and not in `blocked`, up to `most` away.
+pub fn grid_steps(cells: &jlb::value::Table, start: (i32, i32), open: &[Value], blocked: Option<&jlb::value::Table>, most: f64) -> Value {
+    use std::fmt::Write;
+    let is_open = |v: &Value| {
+        open.iter().any(|o| match (o, v) {
+            (Value::Text(a), Value::Text(b)) => a == b,
+            (Value::Bool(a), Value::Bool(b)) => a == b,
+            (Value::Num(a), Value::Num(b)) => a.to_f64() == b.to_f64(),
+            _ => false,
+        })
+    };
+    let mut met = std::collections::HashSet::with_capacity_and_hasher(cells.named.len(), jlb::value::FastHash);
+    met.insert(start);
+    let mut key = format!("{},{}", start.0, start.1);
+    let mut out = jlb::value::Table::new();
+    out.named.reserve(cells.named.len() + 1);
+    out.named.insert(key.as_str().into(), jlb::value::new_slot(jlb::embed::num(0.0)));
+    let (mut ring, mut next) = (vec![start], Vec::new());
+    let mut n = 0.0;
+    while !ring.is_empty() && n < most {
+        n += 1.0;
+        for &(x, y) in &ring {
+            for (dx, dy) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+                let c = (x.wrapping_add(dx), y.wrapping_add(dy));
+                if !met.insert(c) {
+                    continue;
+                }
+                key.clear();
+                let _ = write!(key, "{},{}", c.0, c.1);
+                let there = |t: &jlb::value::Table| t.named.get(&key).is_some_and(|s| !matches!(&*s.borrow(), Value::Null));
+                if cells.named.get(&key).is_some_and(|s| is_open(&s.borrow())) && !blocked.is_some_and(there) {
+                    out.named.insert(key.as_str().into(), jlb::value::new_slot(jlb::embed::num(n)));
+                    next.push(c);
+                }
+            }
+        }
+        std::mem::swap(&mut ring, &mut next);
+        next.clear();
+    }
+    Value::new_table(out)
+}
+
 /// A* over a TileMap2D's grid: solid tiles block, everything else (empty cells too) is
 /// walkable. Gives world-space cell centers from start to goal, or None. Diagonal steps
 /// are allowed when they don't cut a corner. The search stays within the map's bounds

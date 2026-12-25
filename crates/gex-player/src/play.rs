@@ -497,7 +497,7 @@ impl eframe::App for PlayerApp {
         });
         // (Held: drawn again only when something happens, like the window coming back in front.)
         if !self.held {
-            let still = self.still >= STILL_FRAMES && !busy && viewport::can_idle(&self.list) && self.renderer.as_ref().is_some_and(|r| r.settled());
+            let still = self.still >= STILL_FRAMES && !busy && self.renderer.as_ref().is_some_and(|r| r.settled() && viewport::can_idle(&self.list, &|s| r.shader_rests(s, self.list.graphics.idle_fps)));
             if still && self.list.graphics.idle_fps > 0 {
                 self.hitch.rest();
             }
@@ -643,13 +643,15 @@ mod tests {
     fn only_pictures_that_cant_move_by_themselves_idle() {
         let mut l = gex_core::render::RenderList::default();
         l.sprites.push(gex_core::render::Sprite::default());
-        assert!(viewport::can_idle(&l));
+        let moves = |_: &str| false;
+        assert!(viewport::can_idle(&l, &moves));
         assert!(l == l.clone(), "lists compare");
         l.sprites[0].shader = "res://wave.wgsl".into();
-        assert!(!viewport::can_idle(&l), "a sprite shader gets the time");
+        assert!(!viewport::can_idle(&l, &moves), "a sprite shader that uses the time");
+        assert!(viewport::can_idle(&l, &|s| s == "res://wave.wgsl"), "one that doesn't, or steps slowly");
         l.sprites[0].shader.clear();
         l.graphics.post_shader.0 = "res://crt.wgsl".into();
-        assert!(!viewport::can_idle(&l), "full-screen shader");
+        assert!(!viewport::can_idle(&l, &|_| true), "full-screen shader");
     }
 
     #[test]

@@ -70,6 +70,24 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             let p = crate::extras::find_path(&st.tree, id, glam::Vec2::new(n(1), n(2)), glam::Vec2::new(n(3), n(4)));
             Ok(crate::extras::path_value(p))
         }
+        "GRID_STEPS" => {
+            let Some(Value::Table(cells, _)) = a.first() else { return err("GRID_STEPS needs a table of cells named \"x,y\"") };
+            let from = text_arg(name, a, 1)?;
+            let Some(start) = from.split_once(',').and_then(|(x, y)| Some((x.parse::<i32>().ok()?, y.parse::<i32>().ok()?))) else {
+                return err(format!("GRID_STEPS starts from a cell's name like \"3,-2\", not \"{}\"", from));
+            };
+            let open: Vec<Value> = match a.get(2) {
+                Some(Value::Table(t, _)) => t.items.iter().map(|s| s.borrow().clone()).collect(),
+                Some(v) if !matches!(v, Value::Null) => vec![v.clone()],
+                _ => return err("GRID_STEPS needs what an open cell holds, like \"floor\""),
+            };
+            let blocked = match a.get(3) {
+                Some(Value::Table(t, _)) => Some(t),
+                None | Some(Value::Null) => None,
+                Some(o) => return err(format!("GRID_STEPS's blocked cells are a table, not a {}", o.type_name())),
+            };
+            Ok(crate::extras::grid_steps(cells, start, &open, blocked.map(|t| &**t), num_arg(a, 4, f64::INFINITY)))
+        }
         _ => {
             mine = false;
             Ok(Value::Null)

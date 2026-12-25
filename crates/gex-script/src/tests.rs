@@ -2875,3 +2875,22 @@ fn scripts_are_freed_with_their_objects() {
     drop(g);
     assert_eq!(live(), 0, "the left blueprint's");
 }
+
+/// GRID_STEPS: the shortest ways round walls, into negative cells, past what's blocked, up to `most`.
+#[test]
+fn grid_steps_finds_the_way_round() {
+    // Row 0: floor from -2 to 2 with a wall at 1; row 1: floor under it; a door at 3,0.
+    let r = "DEF on_create() {\n    t = []\n    FOR x IN -2 TO 2 { t[STR(x) + \",0\"] = \"floor\"; t[STR(x) + \",1\"] = \"floor\" }\n    t[\"1,0\"] = \"wall\"\n    t[\"3,0\"] = \"door\"\n    a = GRID_STEPS(t, \"0,0\", \"floor\")\n    self.round = a[\"2,0\"]\n    self.left = a[\"-2,0\"]\n    self.start = a[\"0,0\"]\n    self.none = a[\"3,0\"] === NULL & a[\"1,0\"] === NULL\n    self.door = GRID_STEPS(t, \"0,0\", [\"floor\", \"door\"])[\"3,0\"]\n    b = GRID_STEPS(t, \"0,0\", \"floor\", [\"1,1\": \"barrel\"])\n    self.cut = b[\"2,0\"] === NULL & b[\"1,1\"] === NULL\n    self.near = LEN(KEYS(GRID_STEPS(t, \"0,0\", \"floor\", NULL, 1)))\n}\n";
+    let p = project("grid_steps", &[("main.jblueprint", r#"(root: (name: "R", kind: Some(Object2D), scripts: ["res://r.jlb"]))"#), ("r.jlb", r)]);
+    let mut g = Game::from_blueprint(p, "res://main.jblueprint", None).unwrap();
+    g.frame(0.016, HashSet::new(), [0.0; 2], HashSet::new());
+    let errs = errors_of(&mut g);
+    assert!(errs.is_empty(), "{:#?}", errs);
+    let t = g.tree();
+    let root = &t.objects[t.root.unwrap()];
+    for (k, want) in [("round", 4.0), ("left", 2.0), ("start", 0.0), ("door", 5.0), ("near", 3.0)] {
+        assert_eq!(root.num(k, -1.0), want, "{k}");
+    }
+    assert_eq!(root.props.get("none"), Some(&Variant::Bool(true)));
+    assert_eq!(root.props.get("cut"), Some(&Variant::Bool(true)));
+}

@@ -1,5 +1,9 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.19:
+- GRID_STEPS: how many steps every cell of a grid kept in a table is from one of them, for enemies that find their way to you in games that keep their level in a table. It's far quicker than a script doing the same.
+- `idle_fps` (a still picture is drawn less often) also works with sprite shaders that don't use the time, and with those that move in steps and say how often in a comment: `// steps_per_second: 12`. Before, any sprite shader on the screen kept a game drawing at full speed.
+
 New in 0.9.18:
 - The first sounds after a game opens can be heard on laptops whose speakers sleep until there is something to play: a signal too low to hear wakes them as the game opens (Windows).
 - A game's log says when the sound device opened, when the first sound came, and if the device stopped working.

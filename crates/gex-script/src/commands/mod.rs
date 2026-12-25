@@ -115,6 +115,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("SET_TERRAIN", "(object, col, row, type)", "makes a cell an autotile type (NULL clears it): its tile and those around it follow"),
     ("TILE_AT", "(object, x, y)", "the cell under a world position: [col:, row:]"),
     ("FIND_PATH", "(tilemap, x1, y1, x2, y2)", "a walkable path through a TileMap2D: a table of [x:, y:] points, or NULL"),
+    ("GRID_STEPS", "(cells, from, open, blocked, most)", "how many steps every cell of a grid kept in a table (\"x,y\" names) is from one of them"),
     ("SAVE_DATA", "(name, value)", "keeps a value (a table, number, text...) on disk between runs"),
     ("LOAD_DATA", "(name)", "a value kept with SAVE_DATA, or NULL"),
     ("DELETE_DATA", "(name)", "forgets a value kept with SAVE_DATA"),
