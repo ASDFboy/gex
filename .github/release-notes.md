@@ -1,5 +1,9 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.18:
+- The first sounds after a game opens can be heard on laptops whose speakers sleep until there is something to play: a signal too low to hear wakes them as the game opens (Windows).
+- A game's log says when the sound device opened, when the first sound came, and if the device stopped working.
+
 New in 0.9.17:
 - Sounds are heard from the start: the sound device opens as the game starts, not at the first sound (that stopped the game for most of a second, and the first sounds weren't heard).
 - Scripts run about a tenth faster everywhere, and faster again on Windows. Games with many scripts start sooner on Windows.

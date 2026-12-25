@@ -304,6 +304,8 @@ struct Output {
     /// The mixer's sound while there's no device.
     parked: Option<rodio::mixer::MixerSource>,
     since: Option<gex_core::time::Instant>,
+    /// When it was first opened, until the first sound (whose time is logged).
+    opened: Option<gex_core::time::Instant>,
 }
 
 /// The mixer's sound, lent to a device: comes back when it's dropped.
@@ -343,6 +345,22 @@ impl Source for Lent {
     }
 }
 
+/// A signal nobody hears, played for as long as a sound device is open. A laptop's speaker amplifier
+/// (Realtek's, for one) sleeps until something other than silence comes, and then takes a while to
+/// wake: with only silence before them, a game's first sounds went by unheard. It's a 20 Hz tone at
+/// -50 dB (far below what an ear or a speaker does at 20 Hz) with a little noise at -80 dB, for
+/// amplifiers that listen past the low tones. One round of the tone, worked out once.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn wake_signal(rate: rodio::SampleRate) -> Vec<f32> {
+    let n = (rate.get() / 20).max(1);
+    let mut seed = 1u32;
+    let mut noise = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed as f32 / u32::MAX as f32 * 2.0 - 1.0
+    };
+    (0..n).map(|i| (i as f32 / n as f32 * std::f32::consts::TAU).sin() * 0.003 + noise() * 0.0001).collect()
+}
+
 /// Seconds between tries to find a sound device again.
 const SOUND_RETRY: f32 = 2.0;
 
@@ -360,7 +378,7 @@ fn open_sink(lost: &Arc<AtomicBool>) -> Option<rodio::MixerDeviceSink> {
         };
         if gone {
             if !lost.swap(true, Ordering::Relaxed) {
-                eprintln!("the sound device stopped working: {}", e);
+                log::warn!(target: "gex", "the sound device stopped working: {}", e);
             }
             // (The device's own thread would try again at once, using a whole CPU core.)
             #[cfg(not(target_arch = "wasm32"))]
@@ -382,9 +400,11 @@ fn open_sink(lost: &Arc<AtomicBool>) -> Option<rodio::MixerDeviceSink> {
 impl Output {
     fn open() -> Option<Output> {
         let lost = Arc::new(AtomicBool::new(false));
+        let start = gex_core::time::Instant::now();
         let sink = open_sink(&lost)?;
+        log::info!(target: "gex", "the sound device opened in {:.0} ms ({} Hz, {} channels)", start.elapsed().as_secs_f32() * 1000.0, sink.config().sample_rate(), sink.config().channel_count());
         let (mixer, source) = rodio::mixer::mixer(sink.config().channel_count(), sink.config().sample_rate());
-        let mut out = Output { mixer, sink: None, lost, back: std::sync::mpsc::channel().1, parked: Some(source), since: None };
+        let mut out = Output { mixer, sink: None, lost, back: std::sync::mpsc::channel().1, parked: Some(source), since: None, opened: Some(gex_core::time::Instant::now()) };
         out.connect(sink);
         Some(out)
     }
@@ -392,6 +412,8 @@ impl Output {
     fn connect(&mut self, sink: rodio::MixerDeviceSink) {
         let (home, back) = std::sync::mpsc::channel();
         sink.mixer().add(Lent { source: self.parked.take(), home });
+        #[cfg(windows)]
+        sink.mixer().add(rodio::buffer::SamplesBuffer::new(NonZero::new(1).unwrap(), sink.config().sample_rate(), wake_signal(sink.config().sample_rate())).repeat_infinite());
         self.back = back;
         self.sink = Some(sink);
         self.since = None;
@@ -522,6 +544,9 @@ impl Audio {
             if self.device.is_none() {
                 self.device = Output::open();
             }
+        }
+        if let Some(t) = self.device.as_mut().and_then(|d| d.opened.take()) {
+            log::info!(target: "gex", "the first sound came {:.0} ms after the sound device opened", t.elapsed().as_secs_f32() * 1000.0);
         }
         self.device.as_ref().filter(|d| d.sink.is_some()).map(|d| &d.mixer)
     }
@@ -829,7 +854,7 @@ mod tests {
         let heard = (&mut lent).take(300).fold(0.0, f32::max);
         drop(lent);
         let source = back.try_recv().expect("the mixer came back");
-        let mut out = Output { mixer, sink: None, lost: Default::default(), back, parked: Some(source), since: None };
+        let mut out = Output { mixer, sink: None, lost: Default::default(), back, parked: Some(source), since: None, opened: None };
         let tries = std::cell::Cell::new(0);
         for _ in 0..5 {
             assert!(!out.check(|_| { tries.set(tries.get() + 1); None }), "no device yet");
@@ -837,6 +862,20 @@ mod tests {
         assert_eq!(tries.get(), 1, "one try, then a wait");
         let on = out.parked.as_mut().unwrap().next().unwrap();
         assert!(heard > 0.2 && on >= heard && on < heard + 0.01, "carries on where it was: {heard} then {on}");
+    }
+
+    /// What keeps a speaker's amplifier awake is never silent for long, and never loud enough to
+    /// hear: outside its low tone there's next to nothing. It joins up with itself.
+    #[test]
+    fn the_wake_signal_is_there_but_cant_be_heard() {
+        for rate in [44_100, 48_000, 192_000] {
+            let w = wake_signal(NonZero::new(rate).unwrap());
+            assert_eq!(w.len() as u32, rate / 20, "a 20 Hz tone");
+            assert!(w.iter().all(|v| v.abs() < 0.0032));
+            assert!(w.chunks(rate as usize / 100).all(|c| c.iter().any(|v| v.abs() > 0.001)), "something in every 10 ms");
+            let steps = w.iter().zip(w.iter().cycle().skip(1)).map(|(a, b)| (a - b).abs());
+            assert!(steps.fold(0.0, f32::max) < 0.0003, "no clicks, also where it starts again");
+        }
     }
 
     /// The first sound plays through the device opened as the game started, and a game with no
@@ -847,7 +886,7 @@ mod tests {
         a.open_early_with(|| {
             let (mixer, source) = rodio::mixer::mixer(2.try_into().unwrap(), 12345.try_into().unwrap());
             // (A device that's there: rodio's own, without a stream, can't be made.)
-            Some(Output { mixer, sink: None, lost: Default::default(), back: std::sync::mpsc::channel().1, parked: Some(source), since: None })
+            Some(Output { mixer, sink: None, lost: Default::default(), back: std::sync::mpsc::channel().1, parked: Some(source), since: None, opened: None })
         });
         assert!(a.opening.is_some(), "it's on its way before any sound");
         a.device();
