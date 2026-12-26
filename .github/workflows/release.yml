@@ -45,7 +45,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y mingw-w64 libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config zip
-          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+          # 1.101.0 MinGW builds crashed accessing thread-local storage before main on Windows.
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-gnu
+          rustup override set 1.100.1
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --release --workspace
@@ -75,8 +77,33 @@ jobs:
     with:
       test: false
 
+  windows-startup:
+    needs: desktop
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: player-desktop
+          path: dist
+      # windows.yml tests a native build. Exercise the actual cross-built release before shipping.
+      - name: Start the packaged editor and export the check game
+        shell: pwsh
+        run: |
+          Expand-Archive dist/GEX.zip packaged
+          foreach ($pair in @('GEX.exe,gex-windows.exe', 'gex-game.exe,gex-game-windows.exe')) {
+            $zipName, $downloadName = $pair.Split(',')
+            if ((Get-FileHash "packaged/$zipName").Hash -ne (Get-FileHash "dist/$downloadName").Hash) {
+              throw "$zipName differs from $downloadName"
+            }
+          }
+          $p = Start-Process -WindowStyle Hidden ./packaged/GEX.exe -ArgumentList '--export .github/ci/check-game windows portable out' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "GEX export failed with exit code $($p.ExitCode)" }
+          if (!(Test-Path 'out/GEX Check (Windows).zip')) { throw 'Missing Windows export' }
+
   publish:
-    needs: [version, desktop, players]
+    needs: [version, desktop, players, windows-startup]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
