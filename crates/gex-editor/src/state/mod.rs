@@ -102,6 +102,8 @@ pub struct Playing {
     pub key_reader: gex_player::keys::Keys,
     /// Fingers on a touch screen over the game (already placed in the world).
     pub fingers: gex_player::touch::Fingers,
+    /// How much of the game shows, in its own pixels (VIEW_SIZE).
+    pub view: [f32; 2],
     pub ui_events: Vec<gex_script::UiEvent>,
     pub axes: std::collections::HashMap<String, f32>,
     pub mouse: [f32; 2],

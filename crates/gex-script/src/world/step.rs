@@ -35,6 +35,7 @@ impl Game {
             st.wheel_x = input.wheel_x;
             st.mouse_delta = input.mouse_delta;
             st.touches = input.touches;
+            st.view = input.view;
             paused = st.paused;
             // While paused, the objects that still run see real time; the rest is frozen.
             dt = if paused { real_dt } else { real_dt * st.time_scale.max(0.0) };

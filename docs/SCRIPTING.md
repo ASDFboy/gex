@@ -329,6 +329,7 @@ the events. F1 with the cursor on a command in a script opens that command's pag
 | `CLEAR_CANVAS(canvas, color)` | empties a Canvas2D or surface |
 | `SURFACE_CREATE(w, h)` | makes a picture to draw into (`target:`) that keeps what's drawn; gives its name, which `DRAW_SPRITE` and textures take like a file |
 | `SURFACE_FREE(surface)` | lets go of a surface |
+| `VIEW_SIZE()` | how much of the game shows in the window, in its own pixels: `[w:, h:]` (more than its resolution with scale mode expand on a wider or taller window, half of the extra on each side) |
 | `TO_SCREEN(x, y)` / `TO_WORLD(x, y)` | a 2D world point in screen space, and back: `[x:, y:]` |
 | `POST_SHADER(file, [a, b, c, d])` | a full-screen shader over the finished picture (`fn post(color, uv, time, values)`; NULL turns it off) |
 

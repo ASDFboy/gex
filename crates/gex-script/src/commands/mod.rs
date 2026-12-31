@@ -146,6 +146,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("MOUSE_SCREEN_Y", "()", "mouse y in screen space"),
     ("TO_SCREEN", "(x, y)", "a 2D world point in screen space, as [x:, y:]"),
     ("TO_WORLD", "(x, y)", "a screen-space point in the 2D world, as [x:, y:]"),
+    ("VIEW_SIZE", "()", "how much of the game shows in the window, in its own pixels, as [w:, h:]: more than its resolution with scale mode expand on a wider or taller window"),
     ("CLEAR_CANVAS", "(canvas, color)", "empties a Canvas2D or surface (fills it with color, or its clear_color / see-through)"),
     ("SURFACE_CREATE", "(w, h)", "makes a picture to draw into (DRAW_* with target: it) that keeps what's drawn; gives its name, which DRAW_SPRITE / textures take like a file"),
     ("SURFACE_FREE", "(surface)", "lets go of a surface made with SURFACE_CREATE"),

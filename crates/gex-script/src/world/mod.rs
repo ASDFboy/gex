@@ -113,6 +113,8 @@ pub struct FrameInput {
     /// Fingers on a touch screen: (finger id, where in the world, like `mouse`). A finger
     /// lifted within one frame still comes once.
     pub touches: Vec<(u64, [f32; 2])>,
+    /// How much of the game shows in the window, in its own pixels (VIEW_SIZE); zeros: its resolution.
+    pub view: [f32; 2],
     /// The player switched full screen itself (F11, Alt+Enter): the window's new state.
     pub fullscreen: Option<bool>,
     /// The editor's profiler is open: time every event handler (FrameStats::handlers).
@@ -209,6 +211,8 @@ pub struct WorldState {
     pub mouse_delta: [f32; 2],
     /// Fingers on the screen this frame (TOUCHES()).
     pub touches: Vec<(u64, [f32; 2])>,
+    /// How much of the game shows in the window, in its own pixels (VIEW_SIZE); zeros: its resolution.
+    pub view: [f32; 2],
     /// The UI object keys and gamepads act on (FOCUS, Display → ui_navigation).
     pub ui_focus: Option<ObjectId>,
     /// Which way the left stick pointed last frame (a menu step each push).

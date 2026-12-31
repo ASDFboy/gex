@@ -44,6 +44,7 @@ impl EditorState {
             wheel_x: 0.0,
             key_reader: Default::default(),
             fingers: Default::default(),
+            view: [0.0; 2],
             ui_events: Vec::new(),
             axes: Default::default(),
             mouse: [0.0; 2],
@@ -167,6 +168,7 @@ impl EditorState {
                 axes: p.axes.clone(),
                 ui: std::mem::take(&mut p.ui_events),
                 touches: p.fingers.take(|f| [f.x, f.y]),
+                view: p.view,
                 fullscreen: None,
                 profile: p.profiled.is_some_and(|t| t.elapsed().as_secs_f32() < 1.0),
             });

@@ -686,6 +686,9 @@ pub fn viewport(ui: &mut egui::Ui, st: &mut EditorState, rs: Option<&egui_wgpu::
     let view_rect = Rect::from_min_size(rect.min + egui::vec2(gv.rect[0], gv.rect[1]) / ppp, egui::vec2(gv.rect[2], gv.rect[3]) / ppp);
     let cams = if game_cam { Cameras::for_game(&list, gv.render, design) } else { Cameras::for_editor(st.mode_3d, &st.cam2, &st.cam3, px) };
     // A game that draws its own pointer (SET_CURSOR) hides the system's over its picture.
+    if let Some(p) = &mut st.playing {
+        p.view = if game_cam { ui_visible(&list.display, Vec2::new(design[0] as f32, design[1] as f32), view_rect).into() } else { [0.0; 2] };
+    }
     if game_cam && list.hide_cursor && ui.rect_contains_pointer(view_rect) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::None);
     }

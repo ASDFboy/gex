@@ -1,5 +1,8 @@
 **Windows:** download `GEX.zip`, unzip it and run `GEX.exe`. It's one file with no installer; the docs and templates are built in. GEX updates itself when it starts (Settings → Updates).
 
+New in 0.9.21:
+- VIEW_SIZE: a script can ask how much of the game shows in the window. A game that shows more on longer phones and wider windows (scale mode expand) can put its own things at the screen's edges, and tell which of them each finger is on.
+
 New in 0.9.20:
 - Fixes a Windows crash before the project library opened in 0.9.18 and 0.9.19. If GEX cannot open to update itself, download GEX.zip and extract both programs into your GEX folder with GEX closed.
 

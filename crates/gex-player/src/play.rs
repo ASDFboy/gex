@@ -463,6 +463,7 @@ impl eframe::App for PlayerApp {
                     axes,
                     ui: std::mem::take(&mut self.ui_events),
                     touches: self.fingers.take(|p| to_world(p).into()),
+                    view: viewport::ui_visible(d, gex_core::glam::Vec2::new(design[0] as f32, design[1] as f32), view).into(),
                     fullscreen: self.report_full.take(),
                     profile: false,
                 });

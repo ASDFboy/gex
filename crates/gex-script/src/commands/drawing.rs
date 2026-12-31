@@ -285,6 +285,13 @@ pub(super) fn run(st: &mut WorldState, _it: &mut Interp, name: &'static str, a: 
             let p = m.transform_point3(glam::Vec3::new(num_arg(a, 0, 0.0) as f32, num_arg(a, 1, 0.0) as f32, 0.0));
             Ok(jlb::embed::named_table(vec![("x", num(p.x as f64)), ("y", num(p.y as f64))]))
         }
+        "VIEW_SIZE" => {
+            let [w, h] = match st.view {
+                [w, h] if w > 0.0 && h > 0.0 => [w as f64, h as f64],
+                _ => st.project.config.display.size().map(f64::from),
+            };
+            Ok(jlb::embed::named_table(vec![("w", num(w)), ("h", num(h))]))
+        }
         "CLEAR_CANVAS" => {
             let key = canvas_target(st, a.first().unwrap_or(&Value::Null))?;
             let c = a.get(1).filter(|v| !matches!(v, Value::Null)).map(|v| color_arg(Some(v)));
